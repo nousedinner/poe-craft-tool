@@ -86,6 +86,7 @@ internal static class AppearanceChecks
             hideout.LoadSettings(JsonSerializer.SerializeToElement(new { enabled = true }));
             potion.LoadSettings(JsonSerializer.SerializeToElement(new { enabled = true }));
             keyLoop.Slots[0].Enabled = true;
+            keyLoop.Slots[1].DelaySeconds = 0.16;
             window = new MainWindow(registry, host) { ShowActivated = false, ShowInTaskbar = false };
             var settingsBeforeShow = File.ReadAllBytes(Path.Combine(host.Storage.DataDir, "settings.json"));
             CheckFirstFrameSwitches(window, window.Show);
@@ -268,7 +269,11 @@ internal static class AppearanceChecks
                             "默认尺寸展开十槽后，收起按钮仍须完整可见");
                 }
                 if (content.Content is PotionPage potionPage)
+                {
+                    Require(host.Storage.LoadSettings()["keyloop"]!["slots"]![1]!["delay_s"]!.GetValue<double>() == 0.16,
+                        "切出按键循环页面后仍应保留原精度");
                     CheckPotionPage(window, potionPage, potion, host);
+                }
                 Snapshot(window, $"T11-WPF-{tools[index].Id}.png");
             }
             CheckFirstFrameSwitches(window, () => nav.SelectedIndex = 0);

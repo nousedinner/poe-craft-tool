@@ -1,6 +1,7 @@
 using ShiKe.Tools.Craft;
 using ShiKe.Tools.Clicker;
 using ShiKe.Tools.KeyLoop;
+using ShiKe.Tools.Potion;
 using ShiKe.Services;
 using ShiKe.Tools.Hideout;
 using ShiKe.Tools.Settings;
@@ -119,6 +120,7 @@ var tests = new (string Name, Action Run)[]
     ("分节更新不会丢失其他设置", SectionUpdatePreservesOtherSections),
     ("缺少数据文件仍使用正常默认值", MissingDataFilesRemainSupported),
     ("损坏设置不迁移也不覆盖", DamagedSettingsAreNotOverwritten),
+    ("药剂槽位支持旧布尔值和现行对象", LegacyAndCurrentPotionSlotsLoad),
     ("错误坐标不返回部分结果也不覆盖", InvalidCoordinatesAreNotOverwritten),
     ("损坏规则和预设不覆盖并兼容字典词缀", InvalidRulesAndPresetsAreProtected),
     ("文件占用和只读保存失败保留原件", InaccessibleFilesRemainIntact),
@@ -152,6 +154,7 @@ var tests = new (string Name, Action Run)[]
     ("洗装等待后失焦不得发送点击或复制", InputAuditFixChecks.CraftSendBoundaryRejectsForegroundLossAfterWaiting),
     ("洗装等待后取消不得发送点击或复制", InputAuditFixChecks.CraftSendBoundaryRejectsCancellationAfterWaiting),
     ("洗装发送门禁保留准备与发送顺序", InputAuditFixChecks.CraftSendBoundaryPreservesPreparationAndSendOrder),
+    ("连点取消前门禁和失焦暂停保留鼠标释放", InputAuditFixChecks.ClickerSendBoundaryPreservesCancellationAndRelease),
     ("一次性按键失去目标前台直接停止", InputAuditFixChecks.OneShotTapsReturnWhenTargetIsNotForeground),
     ("扫描码保留普通键与小键盘键", InputAuditFixChecks.KeyboardScanDescriptionsPreserveOrdinaryAndNumpadKeys),
     ("方向导航和Win键保留扩展扫描码身份", InputAuditFixChecks.KeyboardScanDescriptionsDistinguishExtendedKeys),
@@ -162,6 +165,7 @@ var tests = new (string Name, Action Run)[]
     ("侧键发送编码与按键循环槽位放行", MouseHotkeyChecks.MouseButtonEncodingAndKeyLoopSlots),
     ("设置页与槽位均捕获鼠标侧键", MouseHotkeyChecks.SettingsPageCapturesMouseButtons),
     ("按键循环槽位键与全局热键互相判冲突", MouseHotkeyChecks.KeyLoopSlotKeysConflictWithHotkeys),
+    ("循环与药剂槽双向检查冲突且允许解除旧冲突", KeyLoopAndPotionShareSlotConflicts),
     ("按键循环侧键槽位可启动并派发原始键名", MouseHotkeyChecks.KeyLoopEngineRunsMouseSlot),
     ("裸侧键与组合侧键同时派发", MouseHotkeyChecks.OverlappingModifierCombosBothDispatch),
     ("侧键按住松开必需修饰键立即停止", MouseHotkeyChecks.MouseHoldStopsWhenRequiredModifierReleased),
@@ -681,6 +685,7 @@ static void DamagedSettingsAreNotOverwritten()
         foreach (var (text, kind) in new (string, StorageFailureKind)[]
         {
             ("{", StorageFailureKind.InvalidJson),
+            ("{\"host\":{\"auto_detect_poe\":true,\"auto_detect_poe\":false}}", StorageFailureKind.InvalidJson),
             ("[]", StorageFailureKind.InvalidData),
             ("null", StorageFailureKind.InvalidData),
             ("{\"host\":[]}", StorageFailureKind.InvalidData),
@@ -696,6 +701,12 @@ static void DamagedSettingsAreNotOverwritten()
             ("{\"keyloop\":{\"slots\":[null]}}", StorageFailureKind.InvalidData),
             ("{\"keyloop\":{\"slots\":[{\"enabled\":1}]}}", StorageFailureKind.InvalidData),
             ("{\"keyloop\":{\"slots\":[{\"delay_s\":\"1\"}]}}", StorageFailureKind.InvalidData),
+            ("{\"potion\":{\"enabled\":true,\"slots\":\"bad\"}}", StorageFailureKind.InvalidData),
+            ("{\"potion\":{\"enabled\":null}}", StorageFailureKind.InvalidData),
+            ("{\"potion\":{\"hotkey\":10}}", StorageFailureKind.InvalidData),
+            ("{\"potion\":{\"slots\":[null]}}", StorageFailureKind.InvalidData),
+            ("{\"potion\":{\"slots\":[{\"enabled\":\"true\"}]}}", StorageFailureKind.InvalidData),
+            ("{\"potion\":{\"slots\":[{\"key\":1}]}}", StorageFailureKind.InvalidData),
             ("{\"delay_ms\":null}", StorageFailureKind.InvalidData),
             ("{\"key_loop_slots\":[false]}", StorageFailureKind.InvalidData),
             ("{\"clicker_interval_ms\":\"wrong\"}", StorageFailureKind.InvalidData),
@@ -708,6 +719,27 @@ static void DamagedSettingsAreNotOverwritten()
             Equal(text, File.ReadAllText(path), "读取和后续保存均不得覆盖原始损坏设置");
             False(File.Exists(path + ".bak"), "未成功解析的内容不得触发迁移");
         }
+    });
+}
+
+static void LegacyAndCurrentPotionSlotsLoad()
+{
+    WithTempDirectory(directory =>
+    {
+        File.WriteAllText(Path.Combine(directory, "settings.json"), """
+            {"potion":{"enabled":true,"slots":[true,false,{"enabled":true,"key":"Oem3"}]}}
+            """);
+        var storage = new StorageService(directory);
+        var tool = new PotionTool();
+        tool.LoadSettings(JsonSerializer.SerializeToElement(storage.LoadSettings()["potion"]));
+        True(tool.IsEnabled && tool.IsSlotEnabled(0) && !tool.IsSlotEnabled(1) && tool.IsSlotEnabled(2),
+            "同一数组中的旧版和现行槽位均须加载启用状态");
+        Equal("1", tool.SlotKey(0), "旧版布尔槽位使用原默认键位");
+        Equal("Oem3", tool.SlotKey(2), "现行槽位保存自定义键位");
+        ToolSettingsPersistence.SaveSections(storage, [tool]);
+        var saved = storage.LoadSettings()["potion"]!["slots"]!;
+        True(saved[0]!["enabled"]!.GetValue<bool>() && !saved[1]!["enabled"]!.GetValue<bool>() &&
+             saved[2]!["key"]!.GetValue<string>() == "Oem3", "保存转换为现行格式后仍保留药剂槽设置");
     });
 }
 
@@ -1113,6 +1145,68 @@ static void KeyLoopValidatesEnabledSlots()
     tool.Slots[0].DelaySeconds = 0.1;
     True(tool.ValidateSlots() is null, "合法槽位配置应允许启动");
 }
+
+static void KeyLoopAndPotionShareSlotConflicts() => RunInSta(() => WithTempDirectory(directory =>
+{
+    var registry = new ToolRegistry();
+    var keyLoop = new KeyLoopTool();
+    var potion = new PotionTool();
+    registry.Register(keyLoop);
+    registry.Register(potion);
+    var storage = new StorageService(directory);
+    var host = new ToolHost(registry, storage);
+    host.Hotkeys.RegistrationOverride = _ => [];
+    keyLoop.Initialize(host);
+    potion.Initialize(host);
+    try
+    {
+        keyLoop.LoadSettings(JsonSerializer.SerializeToElement(new { enabled = true }));
+        potion.LoadSettings(JsonSerializer.SerializeToElement(new { enabled = true }));
+        keyLoop.Slots[0].Enabled = true;
+        keyLoop.Slots[0].Key = "6";
+        keyLoop.Slots[1].Key = "2"; // 仍在停用的旧槽位
+        ToolSettingsPersistence.SaveSections(storage, registry.Tools);
+
+        var path = Path.Combine(directory, "settings.json");
+        var saved = File.ReadAllText(path);
+        True(IdentifiesSlots(keyLoop.UpdateSlot(0, key: "1"), "按键循环槽位 1", "药剂槽 1"),
+            "循环录制应拒绝药剂已用的同一物理键");
+        True(IdentifiesSlots(keyLoop.UpdateSlot(1, enabled: true), "按键循环槽位 2", "药剂槽 2"),
+            "旧槽位从停用切到启用也须检查药剂冲突");
+        Throws<InvalidOperationException>(() => potion.SetSlotKey(0, "6"), "药剂录制应拒绝按键循环已用的键");
+        True(keyLoop.Slots[0].Key == "6" && !keyLoop.Slots[1].Enabled && potion.SlotKey(0) == "1" &&
+             File.ReadAllText(path) == saved, "拒绝的修改不得改变运行配置和磁盘文件");
+
+        keyLoop.Slots[0].Key = "1"; // 模拟从旧版加载的冲突，不能进入运行。
+        keyLoop.Slots[1].Enabled = true;
+        True(IdentifiesSlots(keyLoop.ValidateSlots(), "按键循环槽位 1", "药剂槽 1"), "启动也须检查旧配置冲突");
+        True(keyLoop.UpdateSlot(0, key: string.Empty) is null && keyLoop.Slots[0].Key == string.Empty,
+            "旧配置存在冲突时仍可清空键位");
+        True(keyLoop.UpdateSlot(1, enabled: false) is null && !keyLoop.Slots[1].Enabled,
+            "旧配置存在冲突时仍可停用槽位");
+
+        True(potion.SetEnabled(false).Success && keyLoop.UpdateSlot(0, key: "1") is null && keyLoop.ValidateSlots() is null,
+            "已停用工具的药剂槽不参与冲突检测");
+        True(!potion.SetEnabled(true).Success && !potion.IsEnabled, "尝试启用药剂工具时必须检查新生效的槽位冲突");
+        True(keyLoop.SetEnabled(false).Success && potion.SetEnabled(true).Success,
+            "先停用循环即可启用药剂");
+        True(!keyLoop.SetEnabled(true).Success && !keyLoop.IsEnabled, "尝试启用循环工具时同样检查冲突");
+    }
+    finally
+    {
+        keyLoop.OnShutdown();
+        potion.OnShutdown();
+        host.Hotkeys.UnregisterAll();
+        host.Foreground.Dispose();
+        host.Sound.Dispose();
+        host.Notification.Dispose();
+        host.Network.Dispose();
+    }
+
+    static bool IdentifiesSlots(string? message, string first, string second)
+        => message is not null && message.Contains(first, StringComparison.Ordinal) &&
+           message.Contains(second, StringComparison.Ordinal);
+}));
 
 static void HideoutCommandRoundTrip()
 {

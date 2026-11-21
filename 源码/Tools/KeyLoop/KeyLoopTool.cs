@@ -151,46 +151,45 @@ public sealed partial class KeyLoopTool : ITool, IEnableableTool, IHotkeySlotCon
         }
         if (enabledCount == 0) return "请至少启用一个按键槽位";
 
-        // 槽位键与全局热键、槽位与槽位都不能共用同一个触发器，否则一次按键会同时触发两条路径。
-        return HotkeyConflictRules.ValidateSlotKeyConflicts(RegisteredHotkeyBindings(), SlotKeyBindings(null))
-            .FirstOrDefault();
+        return HotkeyConflictRules.FindToolSlotConflict(_host, this, SlotKeyBindings());
     }
 
-    /// <summary>录制槽位键时的即时校验：候选键不能与全局热键或其他已启用槽位重复。</summary>
-    internal string? ValidateSlotKey(int index, string key)
+    /// <summary>只提交本次编辑的槽位；返回冲突提示，保存失败时恢复先前的值。</summary>
+    internal string? UpdateSlot(int index, bool? enabled = null, string? key = null)
     {
-        if (string.IsNullOrWhiteSpace(key)) return null;
-        return HotkeyConflictRules.ValidateSlotKeyConflicts(RegisteredHotkeyBindings(), SlotKeyBindings(index, key))
-            .FirstOrDefault();
+        var slot = Slots[index];
+        var previous = (slot.Enabled, slot.Key);
+        var candidate = (Enabled: enabled ?? slot.Enabled, Key: key ?? slot.Key);
+        if (candidate == previous) return null;
+
+        if ((enabled == true || key is not null) && HotkeyConflictRules.FindToolSlotConflict(_host, this,
+            [($"按键循环槽位 {index + 1}", candidate.Key)], SlotKeyBindings(index)) is { } conflict)
+            return conflict;
+
+        (slot.Enabled, slot.Key) = candidate;
+        try { SaveSettingsToStorage(); }
+        catch
+        {
+            (slot.Enabled, slot.Key) = previous;
+            throw;
+        }
+        return null;
     }
 
-    private IReadOnlyList<(string Name, string Key, HotkeyMode Mode)> RegisteredHotkeyBindings()
-        => _host is null
-            ? []
-            : _host.BuildHotkeyRequests()
-                .Where(request => !string.IsNullOrWhiteSpace(request.Key))
-                .Select(request => (request.DisplayName, request.Key, request.Mode))
-                .ToList();
-
-    /// <summary>启用中的槽位键；<paramref name="editingIndex"/> 用候选键替换该槽位当前值。</summary>
-    private List<(string Name, string Key)> SlotKeyBindings(int? editingIndex, string? candidateKey = null)
+    private List<(string Name, string Key)> SlotKeyBindings(int? exceptIndex = null)
     {
         var bindings = new List<(string, string)>();
         for (var index = 0; index < Slots.Count; index++)
         {
             var slot = Slots[index];
-            var key = index == editingIndex ? candidateKey : slot.Key;
-            if (!slot.Enabled || string.IsNullOrWhiteSpace(key)) continue;
-            bindings.Add(($"槽位 {index + 1}", key));
+            if (index != exceptIndex && slot.Enabled && !string.IsNullOrWhiteSpace(slot.Key))
+                bindings.Add(($"按键循环槽位 {index + 1}", slot.Key));
         }
-        // 录制一个尚未启用的槽位时，它本身也要参与校验。
-        if (editingIndex is { } target && Slots[target] is { Enabled: false } && !string.IsNullOrWhiteSpace(candidateKey))
-            bindings.Add(($"槽位 {target + 1}", candidateKey));
         return bindings;
     }
 
     IReadOnlyList<(string Name, string Key)> IHotkeySlotConflictProvider.GetEnabledHotkeySlots()
-        => SlotKeyBindings(null);
+        => SlotKeyBindings();
 
     bool IHotkeySlotConflictProvider.IsCapturingHotkeySlot => _hotkeysPausedForCapture;
 

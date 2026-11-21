@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using ShiKe.Services;
 using ShiKe.Tools.KeyLoop;
@@ -109,11 +110,18 @@ internal static class UiAuditFixChecks
         var row = (Grid)((Border)panel.Children[1]).Child;
         var input = row.Children.OfType<TextBox>().Single();
         var previous = tool.Slots[1].DelaySeconds;
+        Require(previous == 0.16 && KeyLoopPage.TryParseDelay(input.Text, out var initial) && initial == previous,
+            "打开按键循环页不能改写精确延时");
+        var otherRow = (Grid)((Border)panel.Children[2]).Child;
+        var otherSwitch = otherRow.Children.OfType<ToggleButton>().Single();
+        otherSwitch.IsChecked = true;
+        Require(storage.LoadSettings()["keyloop"]!["slots"]![1]!["delay_s"]!.GetValue<double>() == previous,
+            "保存其他槽位的启用状态不能降低延时精度");
+        otherSwitch.IsChecked = false;
         foreach (var text in new[] { "NaN", "1e999", "-Infinity", "abc" })
         {
             input.Text = text;
-            page.CollectSettingsFromUi();
-            Require(tool.Slots[1].DelaySeconds == previous, "收集非法输入不能污染原槽位");
+            Require(tool.Slots[1].DelaySeconds == previous, "输入非法值不能污染原槽位");
             input.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
             Require(tool.Slots[1].DelaySeconds == previous &&
                     KeyLoopPage.TryParseDelay(input.Text, out var shown) && shown == previous,

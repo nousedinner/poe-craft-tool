@@ -143,11 +143,7 @@ public sealed class SettingsTool : ITool, IEditableHotkeyProvider, IPassiveTool
         var providers = host.RegisteredTools.OfType<IHotkeySlotConflictProvider>().ToArray();
         if (providers.Any(provider => provider.IsCapturingHotkeySlot))
             return "正在录制输入按键，请先完成或取消录制后再修改全局热键。";
-        var slots = host.RegisteredTools
-            .Where(tool => tool is not IEnableableTool enableable || enableable.IsEnabled)
-            .OfType<IHotkeySlotConflictProvider>()
-            .SelectMany(provider => provider.GetEnabledHotkeySlots())
-            .ToArray();
+        var slots = HotkeyConflictRules.GetEnabledSlots(host);
         if (slots.Length == 0) return null;
 
         var entry = hotkeys.GetEntries().Single(candidate => candidate.Id == id);

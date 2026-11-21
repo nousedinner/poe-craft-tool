@@ -246,6 +246,43 @@ internal static class InputAuditFixChecks
         }
     }
 
+    public static void ClickerSendBoundaryPreservesCancellationAndRelease()
+    {
+        var beforeDown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var events = new List<string>();
+        using var stopBeforeDown = new CancellationTokenSource();
+        var cancelled = Click(_ => beforeDown.Task, () => true, () => Task.CompletedTask, stopBeforeDown.Token);
+        stopBeforeDown.Cancel();
+        beforeDown.SetResult();
+        ExpectCancelled(cancelled.WaitAsync(TimeSpan.FromSeconds(2)));
+        Require(events.Count == 0, "前台等待结束前已停止，不能发送鼠标按下或释放");
+
+        using var stopAfterDown = new CancellationTokenSource();
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pressed = Click(_ => Task.CompletedTask, () => true, () => hold.Task, stopAfterDown.Token);
+        Require(events.SequenceEqual(["down"]), "停止之前应已发送鼠标按下");
+        stopAfterDown.Cancel();
+        hold.SetResult();
+        pressed.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        Require(events.SequenceEqual(["down", "up"]), "取消时已按下的鼠标必须抬起");
+
+        events.Clear();
+        var onReturn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waits = 0;
+        var foreground = false;
+        var paused = Click(_ => ++waits == 1 ? Task.CompletedTask : onReturn.Task,
+            () => foreground, () => Task.CompletedTask, CancellationToken.None);
+        Require(waits == 2 && events.Count == 0, "准备结束时已失焦，须继续暂停且无输入");
+        foreground = true;
+        onReturn.SetResult();
+        paused.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        Require(events.SequenceEqual(["down", "up"]), "恢复目标前台后才执行本轮的一次点击");
+
+        Task Click(Func<CancellationToken, Task> wait, Func<bool> isForeground, Func<Task> holdPressed,
+            CancellationToken token) => InputSendBoundary.ClickWhenForegroundAsync(wait, isForeground,
+                () => { }, () => events.Add("down"), holdPressed, () => events.Add("up"), token);
+    }
+
     public static void OneShotTapsReturnWhenTargetIsNotForeground()
     {
         using var emergency = new CancellationTokenSource();

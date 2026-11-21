@@ -1,17 +1,39 @@
 namespace ShiKe.Services;
 
-/// <summary>所有准备等待结束后，再确认本次按下仍可发送；失焦不等待恢复后补发。</summary>
+/// <summary>所有准备等待结束后，再确认本次按下仍可发送。</summary>
 internal static class InputSendBoundary
 {
     internal static async Task WaitThenSendAsync(Task preparation, Func<bool> isTargetForeground,
         Action checkEmergencyStop, Action send, CancellationToken token)
     {
         await preparation.ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        if (!isTargetForeground())
+        if (!TrySend(isTargetForeground, checkEmergencyStop, send, token))
             throw new InputSimulationException("输入前游戏失去前台，已停止本次输入");
+    }
+
+    /// <summary>连点失焦时暂停，取消时停止；已按下的鼠标键始终完成释放。</summary>
+    internal static async Task ClickWhenForegroundAsync(Func<CancellationToken, Task> waitForForeground,
+        Func<bool> isTargetForeground, Action checkEmergencyStop, Action press, Func<Task> holdPressed,
+        Action release, CancellationToken token)
+    {
+        do
+        {
+            token.ThrowIfCancellationRequested();
+            await waitForForeground(token).ConfigureAwait(false);
+        } while (!TrySend(isTargetForeground, checkEmergencyStop, press, token));
+
+        try { await holdPressed().ConfigureAwait(false); }
+        finally { release(); }
+    }
+
+    private static bool TrySend(Func<bool> isTargetForeground, Action checkEmergencyStop,
+        Action send, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!isTargetForeground()) return false;
         checkEmergencyStop();
         token.ThrowIfCancellationRequested();
         send();
+        return true;
     }
 }

@@ -393,37 +393,23 @@ public sealed class InputSimulator
     }
 
     /// <summary>普通左键点击（当前位置）。down/up 间不可取消（原子）。</summary>
-    public async Task ClickAsync(int delayMs, CancellationToken token)
-    {
-        await EnsureForegroundForInputAsync(token);
-        CheckClickerSafetyStop();
-        SendMouseOrThrow(MOUSEEVENTF_LEFTDOWN, "鼠标左键按下");
-        try
-        {
-            await Task.Delay(20, CancellationToken.None);
-        }
-        finally
-        {
-            SendMouseOrThrow(MOUSEEVENTF_LEFTUP, "鼠标左键抬起");
-        }
-        if (delayMs > 0) await Task.Delay(delayMs, token);
-    }
+    public Task ClickAsync(int delayMs, CancellationToken token)
+        => ClickAtCursorAsync(MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+            "鼠标左键按下", "鼠标左键抬起", delayMs, token);
 
     /// <summary>右键点击（当前位置）。down/up 间不可取消（原子）。</summary>
-    public async Task RightClickAsync(int delayMs, CancellationToken token)
+    public Task RightClickAsync(int delayMs, CancellationToken token)
+        => ClickAtCursorAsync(MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+            "鼠标右键按下", "鼠标右键抬起", delayMs, token);
+
+    private async Task ClickAtCursorAsync(uint down, uint up, string pressDescription, string releaseDescription,
+        int delayMs, CancellationToken token)
     {
-        await EnsureForegroundForInputAsync(token);
-        CheckClickerSafetyStop();
-        SendMouseOrThrow(MOUSEEVENTF_RIGHTDOWN, "鼠标右键按下");
-        try
-        {
-            await Task.Delay(20, CancellationToken.None);
-        }
-        finally
-        {
-            SendMouseOrThrow(MOUSEEVENTF_RIGHTUP, "鼠标右键抬起");
-        }
-        if (delayMs > 0) await Task.Delay(delayMs, token);
+        await InputSendBoundary.ClickWhenForegroundAsync(EnsureForegroundForInputAsync, _foreground.IsTargetForeground,
+            CheckClickerSafetyStop, () => SendMouseOrThrow(down, pressDescription),
+            static () => Task.Delay(20, CancellationToken.None), () => SendMouseOrThrow(up, releaseDescription),
+            token).ConfigureAwait(false);
+        if (delayMs > 0) await Task.Delay(delayMs, token).ConfigureAwait(false);
     }
 
     // ── Shift 管理 ──

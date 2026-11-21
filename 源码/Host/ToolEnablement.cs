@@ -132,11 +132,7 @@ public static class ToolEnablement
             return "正在录制输入按键，请先完成或取消录制后再修改工具启用状态。";
         if (!enabling) return null;
 
-        var slots = host.RegisteredTools
-            .Where(tool => tool is not IEnableableTool enableable || enableable.IsEnabled)
-            .OfType<IHotkeySlotConflictProvider>()
-            .SelectMany(provider => provider.GetEnabledHotkeySlots())
-            .ToArray();
+        var slots = HotkeyConflictRules.GetEnabledSlots(host);
         if (slots.Length == 0) return null;
 
         var hotkeys = host.BuildHotkeyRequests()

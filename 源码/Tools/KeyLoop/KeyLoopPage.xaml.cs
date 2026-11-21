@@ -42,7 +42,6 @@ public partial class KeyLoopPage : UserControl
         PublishStatus(initialStatus);
         _loading = false;
         RefreshEnabledPresentation();
-        CollectSettingsFromUi(); // 使初始显示的延时格式与后续运行配置一致，不提前落盘。
         tool.StatusUpdated += PublishStatus;
         _statusPresentation.Disposed += () => tool.StatusUpdated -= PublishStatus;
         Loaded += Page_Loaded;
@@ -91,7 +90,7 @@ public partial class KeyLoopPage : UserControl
             };
             var delay = new TextBox
             {
-                Text = slot.DelaySeconds.ToString("0.0", CultureInfo.InvariantCulture),
+                Text = slot.DelaySeconds.ToString(CultureInfo.InvariantCulture),
                 Width = 70,
                 Height = 27,
                 Margin = new Thickness(8, 0, 4, 0),
@@ -142,8 +141,8 @@ public partial class KeyLoopPage : UserControl
             SlotPanel.Children.Add(root);
             _rows.Add(new SlotRow { Root = root, Enabled = enabled, KeyButton = keyButton, Delay = delay, Count = count });
 
-            enabled.Checked += (_, _) => SaveRowChange();
-            enabled.Unchecked += (_, _) => SaveRowChange();
+            enabled.Checked += (_, _) => ChangeSlotEnabled(capturedIndex, true);
+            enabled.Unchecked += (_, _) => ChangeSlotEnabled(capturedIndex, false);
             keyButton.Click += (_, _) => StartCapture(capturedIndex);
             clearButton.Click += (_, _) => ClearKey(capturedIndex);
             delay.TextChanged += (_, _) => SynchronizeDelay(capturedIndex);
@@ -155,19 +154,6 @@ public partial class KeyLoopPage : UserControl
                 Keyboard.ClearFocus();
                 e.Handled = true;
             };
-        }
-    }
-
-    public void CollectSettingsFromUi()
-    {
-        for (var index = 0; index < _rows.Count; index++)
-        {
-            var row = _rows[index];
-            var slot = _tool.Slots[index];
-            slot.Enabled = row.Enabled.IsChecked == true;
-            slot.Key = row.KeyButton.Tag as string ?? slot.Key;
-            if (TryParseDelay(row.Delay.Text, out var seconds))
-                slot.DelaySeconds = Math.Clamp(seconds, 0.1, 999.0);
         }
     }
 
@@ -204,11 +190,19 @@ public partial class KeyLoopPage : UserControl
             ThemedMessageBox.Show(owner, result.Message, "无法修改启用状态", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
-    private void SaveRowChange()
+    private void ChangeSlotEnabled(int index, bool enabled)
     {
         if (_loading) return;
-        CollectSettingsFromUi();
-        _tool.SaveSettingsToStorage();
+        var slotSwitch = _rows[index].Enabled;
+        string? conflict;
+        try { conflict = _tool.UpdateSlot(index, enabled: enabled); }
+        finally
+        {
+            _loading = true;
+            try { slotSwitch.IsChecked = _tool.Slots[index].Enabled; }
+            finally { _loading = false; }
+        }
+        if (conflict is not null) ShowWarning(conflict);
     }
 
     private void StartCapture(int index)
@@ -248,10 +242,8 @@ public partial class KeyLoopPage : UserControl
         if (_tool.IsRunning) return;
         // 统一结束当前录制；如果正在录制其他行，也要恢复那一行的按钮显示。
         CancelCapture(interactive: false);
-        _tool.Slots[index].Key = string.Empty;
-        _rows[index].KeyButton.Tag = string.Empty;
+        _tool.UpdateSlot(index, key: string.Empty);
         RefreshKeyButton(index);
-        SaveRowChange();
     }
 
     /// <summary>放弃本次录制，保留原键位并立即恢复全局热键。</summary>
@@ -324,33 +316,18 @@ public partial class KeyLoopPage : UserControl
 
     private void CommitCapturedKey(int index, string name)
     {
-        if (_tool.ValidateSlotKey(index, name) is { } error)
-        {
-            _captureIndex = null;
-            RefreshKeyButton(index);
-            HideCaptureHint();
-            // 这条路径已经要弹冲突提示，把恢复异常合并进去，避免再叠一个通知。
-            var restoreIssues = _tool.EndSlotCapture(notify: false);
-            ShowWarning(restoreIssues.Count == 0 ? error : error + "\n\n" + RestoreFailureMessage(restoreIssues));
-            return;
-        }
-
-        _tool.Slots[index].Key = name;
-        _rows[index].KeyButton.Tag = name;
         _captureIndex = null;
-        RefreshKeyButton(index);
         HideCaptureHint();
-        try
-        {
-            SaveRowChange();
-        }
+        string? conflict = null;
+        IReadOnlyList<string> restoreIssues;
+        try { conflict = _tool.UpdateSlot(index, key: name); }
         finally
         {
-            // 保存抛异常（磁盘满、只读目录等）时也必须恢复热键：
-            // 此时录制状态已经清空，再走 CancelCapture 也救不回来，热键会一直停着。
-            // 恢复失败由工具内部通知，不会因为这里抛异常而掩盖保存失败的原因。
-            _tool.EndSlotCapture();
+            restoreIssues = _tool.EndSlotCapture(notify: conflict is null);
+            RefreshKeyButton(index);
         }
+        if (conflict is not null)
+            ShowWarning(restoreIssues.Count == 0 ? conflict : conflict + "\n\n" + RestoreFailureMessage(restoreIssues));
     }
 
     private static string RestoreFailureMessage(IReadOnlyList<string> issues)
@@ -368,7 +345,6 @@ public partial class KeyLoopPage : UserControl
     private void RefreshKeyButton(int index)
     {
         var key = _tool.Slots[index].Key;
-        _rows[index].KeyButton.Tag = key;
         _rows[index].KeyButton.Content = string.IsNullOrWhiteSpace(key) ? "点击设置" : HotkeySetting.Display(key);
     }
 
@@ -379,8 +355,8 @@ public partial class KeyLoopPage : UserControl
             seconds = _tool.Slots[index].DelaySeconds;
         seconds = Math.Clamp(seconds, 0.1, 999.0);
         _tool.Slots[index].DelaySeconds = seconds;
-        row.Delay.Text = seconds.ToString("0.0", CultureInfo.InvariantCulture);
-        SaveRowChange();
+        row.Delay.Text = seconds.ToString(CultureInfo.InvariantCulture);
+        _tool.SaveSettingsToStorage();
     }
 
     // 编辑值进入工具的配置状态；仍只在原来的提交/切页/退出时机落盘。

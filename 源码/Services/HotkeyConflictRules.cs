@@ -7,6 +7,25 @@ namespace ShiKe.Services;
 /// </summary>
 public static class HotkeyConflictRules
 {
+    internal static (string Name, string Key)[] GetEnabledSlots(ToolHost host, ITool? except = null)
+        => host.RegisteredTools
+            .Where(tool => !ReferenceEquals(tool, except) && (tool is not IEnableableTool enableable || enableable.IsEnabled))
+            .OfType<IHotkeySlotConflictProvider>()
+            .SelectMany(provider => provider.GetEnabledHotkeySlots())
+            .ToArray();
+
+    // 校验一个工具或正在编辑的槽位。其他槽位参与比较，已有的无关冲突仍可逐个修正。
+    internal static string? FindToolSlotConflict(ToolHost? host, ITool owner,
+        IReadOnlyList<(string Name, string Key)> slots, IEnumerable<(string Name, string Key)>? siblingSlots = null)
+    {
+        IEnumerable<HotkeyRequest> requests = host?.BuildHotkeyRequests() ?? [];
+        if (host is not null && owner is IEnableableTool { IsEnabled: false })
+            requests = requests.Concat(owner.GetHotkeyRequests());
+        var hotkeys = requests.Select(request => (request.DisplayName, request.Key, request.Mode)).ToArray();
+        var otherTools = host is null ? [] : GetEnabledSlots(host, owner);
+        return ValidateSlotKeyConflicts(hotkeys, slots, otherTools.Concat(siblingSlots ?? [])).FirstOrDefault();
+    }
+
     /// <summary>
     /// 输入槽位键与全局热键、其他槽位之间的冲突检测。
     /// 键盘槽位发送的合成按键仍可能触发 RegisterHotKey Toggle，所以同一虚拟键要忽略修饰键比较；
@@ -15,6 +34,12 @@ public static class HotkeyConflictRules
     public static IReadOnlyList<string> ValidateSlotKeyConflicts(
         IReadOnlyList<(string Name, string Key, HotkeyMode Mode)> hotkeys,
         IReadOnlyList<(string Name, string Key)> slots)
+        => ValidateSlotKeyConflicts(hotkeys, slots, []);
+
+    private static IReadOnlyList<string> ValidateSlotKeyConflicts(
+        IReadOnlyList<(string Name, string Key, HotkeyMode Mode)> hotkeys,
+        IReadOnlyList<(string Name, string Key)> slots,
+        IEnumerable<(string Name, string Key)> otherSlots)
     {
         var errors = new List<string>();
         var parsedSlots = new List<(string Name, string Key, ParsedHotkey Trigger)>();
@@ -45,10 +70,16 @@ public static class HotkeyConflictRules
             }
         }
 
+        foreach (var slot in otherSlots)
+        {
+            if (HotkeyParser.ParseHold(slot.Key) is { } trigger && parsedSlots.Any(candidate => candidate.Trigger == trigger))
+                parsedSlots.Add((slot.Name, slot.Key, trigger));
+        }
+
         foreach (var group in parsedSlots.GroupBy(slot => slot.Trigger).Where(group => group.Count() > 1))
         {
-            var names = string.Join("、", group.Select(slot => slot.Name));
-            errors.Add($"输入槽位{names}使用了相同的按键“{group.First().Key}”");
+            var names = string.Join("、", group.Select(slot => $"「{slot.Name}」"));
+            errors.Add($"{names}使用了相同的按键“{group.First().Key}”");
         }
 
         return errors;
