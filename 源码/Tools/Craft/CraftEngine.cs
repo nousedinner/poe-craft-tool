@@ -226,6 +226,10 @@ public sealed class CraftEngine
             {
                 try { await diagnostics.CompleteAsync().WaitAsync(TimeSpan.FromMilliseconds(300)); }
                 catch (TimeoutException) { _environment.Log("[Mode3诊断] 关闭时未能及时保存待写样本"); }
+                catch (Exception error)
+                {
+                    _environment.Log($"[Mode3诊断] 后台写入异常结束: {error.GetType().Name}: {error.Message}");
+                }
             }
         }
     }

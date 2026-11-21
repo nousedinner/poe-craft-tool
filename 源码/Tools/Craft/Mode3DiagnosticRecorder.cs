@@ -36,8 +36,9 @@ internal sealed class Mode3DiagnosticRecorder
                     batch.Add(sample);
 
                 try { saveBatch(batch); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                catch (Exception error)
                 {
+                    // 诊断属于尽力记录，单批异常后仍继续处理后续样本。
                     LogFailure(log, error);
                 }
                 finally { batch.Clear(); }
@@ -73,7 +74,11 @@ internal sealed class Mode3DiagnosticRecorder
     }
 
     private static void LogFailure(Action<string> log, Exception error)
-        => log($"[Mode3诊断] 样本保存失败: {error.GetType().Name}: {error.Message}");
+    {
+        var message = $"[Mode3诊断] 样本保存失败: {error.GetType().Name}: {error.Message}";
+        try { log(message); }
+        catch { System.Diagnostics.Debug.WriteLine(message); }
+    }
 
     private static string BuildContents(Mode3DiagnosticSample sample)
     {

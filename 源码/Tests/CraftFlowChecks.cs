@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Windows;
 using ShiKe.Services;
 using ShiKe.Tools.Craft;
@@ -60,6 +61,39 @@ internal static class CraftFlowChecks
             "Mode 2 只选择一次改造，空复制只重试复制且增幅走配对通货");
         Require(environment.ShiftHolds == 1 && environment.ShiftReleases == 1 && !environment.IsShiftHeld,
             "Mode 2 配对操作应连续保持 Shift 并在结束时释放");
+    }
+
+    public static void FracturedReportCountsConsecutiveUnchangedClicks(string directory)
+    {
+        const int firstStreak = 12;
+        const int secondStreak = 2;
+        var baseline = CraftLoopChecks.FracturedAmulet;
+        const string lockedMod = "+62(60-64) 最大魔力";
+        var changed = baseline.Replace(lockedMod,
+            lockedMod + "\n{ 后缀属性 \"样本\" }\n+12 力量", StringComparison.Ordinal);
+        var matched = changed.Replace("+12 力量", "+20% 冰霜抗性", StringComparison.Ordinal);
+        var replies = new[] { baseline }
+            .Concat(Enumerable.Repeat(baseline, firstStreak * 2))
+            .Append(changed)
+            .Concat(Enumerable.Repeat(changed, secondStreak * 2))
+            .Append(matched)
+            .ToArray();
+
+        foreach (var mode in new[] { CraftMode.Single, CraftMode.AltAug })
+        {
+            var dataDirectory = Path.Combine(directory, mode.ToString());
+            var copies = new Queue<string>(replies);
+            var environment = new CraftTestEnvironment(dataDirectory) { CopyReply = (_, _) => copies.Dequeue() };
+            Run(Rules(mode, "冰霜抗性"), environment);
+
+            var reportPath = Directory.GetFiles(Path.Combine(dataDirectory, "craft-runs"), "run-*.json").Single();
+            using var report = JsonDocument.Parse(File.ReadAllText(reportPath));
+            var summary = report.RootElement.GetProperty("summary");
+            Require(copies.Count == 0 && summary.GetProperty("sentClicks").GetInt32() == firstStreak + secondStreak + 2 &&
+                    summary.GetProperty("confirmedTransitions").GetInt32() == 2 &&
+                    summary.GetProperty("longestUnchangedResultStreak").GetInt32() == firstStreak,
+                $"{mode} 必须按点击累计相同结果，确认变化后重新计数，且仍执行原有流程");
+        }
     }
 
     public static void Mode3KeepsCurrencyOrderAndWritesMiss(string directory)
@@ -129,6 +163,30 @@ internal static class CraftFlowChecks
         Require(paths.Length == 30 && File.Exists(personal) &&
                 Enumerable.Range(6, 30).All(index => paths.Any(path => path.EndsWith($"-use{index}.txt", StringComparison.Ordinal))),
             "排空后磁盘保留最近 30 份诊断且不清理其他文件");
+    }
+
+    public static void Mode3DiagnosticsContinuesAfterUnexpectedBatchFailure()
+    {
+        var failureReported = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saved = new List<int>();
+        var recorder = new Mode3DiagnosticRecorder(batch =>
+        {
+            if (batch[0].UseCount == 1) throw new InvalidOperationException("受控非 I/O 写入异常");
+            saved.AddRange(batch.Select(sample => sample.UseCount));
+        }, message => failureReported.TrySetResult(message));
+        var sample = new Mode3DiagnosticSample(DateTimeOffset.Now, "样本", Rules(CraftMode.AltAugRegal, "冰霜抗性"),
+            new AffixCheckResult(), 2, 1, 1, 1);
+
+        try
+        {
+            recorder.Enqueue(sample);
+            Await(failureReported.Task);
+            Require(failureReported.Task.Result.Contains("受控非 I/O 写入异常", StringComparison.Ordinal),
+                "后台样本写入异常须记录实际失败原因");
+            recorder.Enqueue(sample with { UseCount = 2 });
+        }
+        finally { Await(recorder.CompleteAsync()); }
+        Require(saved.SequenceEqual([2]), "诊断线程应能在后续批次继续保存样本");
     }
 
     private static void Run(CraftRules rules, CraftTestEnvironment environment, bool useExalt = false)

@@ -9,6 +9,7 @@ internal sealed record CraftRunSummary(
     double ElapsedMs, double ForegroundPauseMs, double ActiveMs,
     int SentClicks, int ConfirmedTransitions, int MatchedCycles,
     int CopyAttempts, int ClipboardReads, int RejectedCopies, int UnchangedCopies,
+    int LongestUnchangedResultStreak,
     int EmptyCopies, int SyncFailures, double ConfirmedPerSecond, double MatchedPerSecond,
     double? MatchCycleMedianMs, double? MatchCycleP95Ms, string StopReason);
 
@@ -45,6 +46,8 @@ internal sealed class CraftRunMeasurement
     private int _reads;
     private int _rejected;
     private int _unchanged;
+    private int _unchangedResultStreak;
+    private int _longestUnchangedResultStreak;
     private int _empty;
     private int _syncFailures;
 
@@ -142,6 +145,12 @@ internal sealed class CraftRunMeasurement
     private void FinishStep(AffixCheckResult? result)
     {
         if (_step is null) return;
+        if (_step.ClickSent)
+        {
+            // 有物品结果但未确认转换的记录来自破碎改造的相同文本放行，按点击计数。
+            _unchangedResultStreak = !_step.Confirmed && _step.AfterText is not null ? _unchangedResultStreak + 1 : 0;
+            _longestUnchangedResultStreak = Math.Max(_longestUnchangedResultStreak, _unchangedResultStreak);
+        }
         var finishedAt = result is null && _step.ConfirmedActiveMs.HasValue
             ? _step.ConfirmedActiveMs.Value : ActiveMs;
         var sample = new CraftRunSample(_step.Number, _step.Currency, _step.ClickSent,
@@ -164,7 +173,7 @@ internal sealed class CraftRunMeasurement
         double? Percentile(double proportion) => ordered.Length == 0 ? null
             : ordered[Math.Clamp((int)Math.Ceiling(ordered.Length * proportion) - 1, 0, ordered.Length - 1)];
         return new(Now - _started, PauseMs, activeMs, _sentClicks, _confirmed, _matched,
-            _copies, _reads, _rejected, _unchanged, _empty, _syncFailures,
+            _copies, _reads, _rejected, _unchanged, _longestUnchangedResultStreak, _empty, _syncFailures,
             activeMs <= 0 ? 0 : _confirmed * 1000d / activeMs,
             activeMs <= 0 ? 0 : _matched * 1000d / activeMs,
             Percentile(0.5), Percentile(0.95), reason);
@@ -185,6 +194,8 @@ internal sealed class CraftRunMeasurement
     {
         var message = $"完成判定{summary.MatchedCycles}次，任务平均{summary.MatchedPerSecond:0.00}次/秒；" +
                       $"转换失败{summary.SyncFailures}次，拒绝{summary.RejectedCopies}次，空复制{summary.EmptyCopies}次。";
+        if (summary.LongestUnchangedResultStreak > 0)
+            message += $"破碎改造连续相同结果最长{summary.LongestUnchangedResultStreak}次。";
         try
         {
             var directory = System.IO.Path.Combine(dataDirectory, "craft-runs");
