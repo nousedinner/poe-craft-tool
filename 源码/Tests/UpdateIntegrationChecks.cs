@@ -97,7 +97,7 @@ internal static class UpdateIntegrationChecks
         var host = new ToolHost(new ToolRegistry());
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var engine = new CraftEngine(host, async (_, _, _) =>
+        var engine = new CraftEngine(host, async (_, _) =>
         {
             entered.TrySetResult();
             await finish.Task;

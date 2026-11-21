@@ -24,6 +24,7 @@ public partial class KeyLoopPage : UserControl
     private readonly LatestPageState<KeyLoopStatus> _statusPresentation;
     private readonly List<SlotRow> _rows = [];
     private int? _captureIndex;
+    private IDisposable? _captureInputMethod;
     private bool _allSlotsShown;
     private bool _loading = true;
     private Window? _ownerWindow;
@@ -46,6 +47,10 @@ public partial class KeyLoopPage : UserControl
         _statusPresentation.Disposed += () => tool.StatusUpdated -= PublishStatus;
         Loaded += Page_Loaded;
         Unloaded += Page_Unloaded;
+        IsKeyboardFocusWithinChanged += (_, args) =>
+        {
+            if (args.NewValue is false && _captureIndex is not null) CancelCapture(interactive: false);
+        };
     }
 
     internal void PublishStatus(KeyLoopStatus status) => _statusPresentation.Publish(status);
@@ -222,10 +227,13 @@ public partial class KeyLoopPage : UserControl
 
         if (_captureIndex is { } previous && previous != index)
             RefreshKeyButton(previous);
+        RestoreInputMethodAfterCapture();
         _captureIndex = index;
-        _rows[index].KeyButton.Content = "按下按键或侧键（Esc 取消）";
-        _rows[index].KeyButton.Focus();
-        ShowCaptureHint(index);
+        var button = _rows[index].KeyButton;
+        button.Content = "按下按键或侧键（Esc 取消）";
+        _captureInputMethod = KeyboardKeyName.SuspendInputMethod(button);
+        if (button.Focus()) ShowCaptureHint(index);
+        else CancelCapture();
     }
 
     /// <summary>录制期间热键是暂停的，状态必须一直可见，不能只靠按钮文字暗示。</summary>
@@ -255,6 +263,7 @@ public partial class KeyLoopPage : UserControl
             _captureIndex = null;
             RefreshKeyButton(index);
         }
+        RestoreInputMethodAfterCapture();
         // 即使没有待提交的录制，也要兜一次：保存异常可能让热键还停在暂停状态。
         // 交互路径自己弹对话框，其余路径交给工具的默认通知。
         var issues = _tool.EndSlotCapture(notify: !interactive);
@@ -279,17 +288,22 @@ public partial class KeyLoopPage : UserControl
     private void Page_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (_captureIndex is not { } index) return;
-        if (e.Key == Key.Escape)
+        var key = KeyboardKeyName.Resolve(e);
+        e.Handled = true;
+        if (key == Key.Escape)
         {
-            e.Handled = true;
             CancelCapture();
             return;
         }
 
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var name = KeyToName(key);
-        e.Handled = true;
-        if (name is null) return;
+        if (name is null)
+        {
+            CaptureHint.Text = key == Key.None
+                ? "请切换英文输入模式后重试，按 Esc 可取消录制"
+                : $"暂不支持 {key}，请换一个键，按 Esc 可取消录制";
+            return;
+        }
 
         CommitCapturedKey(index, name);
     }
@@ -318,6 +332,7 @@ public partial class KeyLoopPage : UserControl
     {
         _captureIndex = null;
         HideCaptureHint();
+        RestoreInputMethodAfterCapture();
         string? conflict = null;
         IReadOnlyList<string> restoreIssues;
         try { conflict = _tool.UpdateSlot(index, key: name); }
@@ -332,6 +347,12 @@ public partial class KeyLoopPage : UserControl
 
     private static string RestoreFailureMessage(IReadOnlyList<string> issues)
         => "热键恢复失败：\n" + string.Join("\n", issues);
+
+    private void RestoreInputMethodAfterCapture()
+    {
+        _captureInputMethod?.Dispose();
+        _captureInputMethod = null;
+    }
 
     private void ShowWarning(string message, string title = "按键冲突")
     {

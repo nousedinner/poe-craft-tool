@@ -24,7 +24,6 @@ public sealed class PotionTool : ITool, IEnableableTool, IToolRuntime,
     private bool _running;
     private CancellationTokenSource? _runCts;
     private Task? _runTask;
-    private bool _hotkeysPausedForCapture;
 
     public string Id => "potion";
     public string Name => "一键吃药";
@@ -35,7 +34,6 @@ public sealed class PotionTool : ITool, IEnableableTool, IToolRuntime,
     public string Hotkey { get => _hotkey; set => _hotkey = value?.Trim() ?? string.Empty; }
 
     void IToolRuntime.RequestStop() => Stop();
-    bool IHotkeySlotConflictProvider.IsCapturingHotkeySlot => _hotkeysPausedForCapture;
     IReadOnlyList<(string Name, string Key)> IHotkeySlotConflictProvider.GetEnabledHotkeySlots()
         => GetSelectedSlots();
     void IEditableHotkeyProvider.RefreshSettingsPresentation() => _page?.RefreshSettingsPresentation();
@@ -107,8 +105,7 @@ public sealed class PotionTool : ITool, IEnableableTool, IToolRuntime,
         {
             if (_host is { } host)
             {
-                if (host.RegisteredTools.OfType<IHotkeySlotConflictProvider>()
-                    .Any(provider => !ReferenceEquals(provider, this) && provider.IsCapturingHotkeySlot))
+                if (host.HotkeyCapture.IsActive && !host.HotkeyCapture.IsOwnedBy(this))
                     throw new InvalidOperationException("正在录制输入按键，请先完成或取消录制后再修改一键吃药设置。");
                 if ((nextEnabled || key is not null) && HotkeyConflictRules.FindToolSlotConflict(host, this,
                     [($"药剂槽 {index + 1}", nextKey)], GetSelectedSlots(index)) is { } conflict)
@@ -203,43 +200,12 @@ public sealed class PotionTool : ITool, IEnableableTool, IToolRuntime,
     internal string? TryBeginSlotCapture()
     {
         if (_host is null) return "一键吃药尚未初始化";
-        if (_hotkeysPausedForCapture) return null;
         if (IsRunning) return "一键吃药正在执行，请完成后再设置药剂按键";
-        if (_host.RegisteredTools.OfType<IHotkeySlotConflictProvider>()
-            .Any(provider => !ReferenceEquals(provider, this) && provider.IsCapturingHotkeySlot))
-            return "另一个输入槽位正在录制，请先完成或取消录制后重试";
-        if (ToolCapabilities.RunningToolsMessage(_host, "设置药剂按键", Id) is { } running)
-            return running;
-
-        _host.Hotkeys.UnregisterAll();
-        _hotkeysPausedForCapture = true;
-        Diag.Log("[一键吃药] 槽位录制开始：已临时暂停全局热键");
-        return null;
+        return _host.HotkeyCapture.TryBegin(this, "设置药剂按键");
     }
 
     internal IReadOnlyList<string> EndSlotCapture(bool notify = true)
-    {
-        if (_host is null || !_hotkeysPausedForCapture) return [];
-
-        List<string> issues;
-        try
-        {
-            issues = _host.Hotkeys.ReRegister(_host.BuildHotkeyRequests());
-            _hotkeysPausedForCapture = false;
-        }
-        catch (Exception error)
-        {
-            Diag.Log($"[一键吃药] 槽位录制结束但恢复热键抛出异常：{error.GetType().Name}: {error.Message}");
-            issues = [$"恢复热键时发生异常：{error.Message}"];
-        }
-
-        Diag.Log(issues.Count == 0
-            ? "[一键吃药] 槽位录制结束：已恢复全局热键"
-            : "[一键吃药] 槽位录制结束但恢复异常：" + string.Join(" | ", issues));
-        if (notify && issues.Count > 0)
-            _host.Notification.ShowError("槽位录制结束后恢复热键失败：\n" + string.Join("\n", issues));
-        return issues;
-    }
+        => _host?.HotkeyCapture.End(this, notify) ?? [];
 
     private string? ValidateSelectedSlotValues()
     {

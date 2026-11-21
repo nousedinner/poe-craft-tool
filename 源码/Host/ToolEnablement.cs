@@ -127,8 +127,7 @@ public static class ToolEnablement
 
     private static string? ValidateHotkeySlotState(ToolHost host, bool enabling)
     {
-        var providers = host.RegisteredTools.OfType<IHotkeySlotConflictProvider>().ToArray();
-        if (providers.Any(provider => provider.IsCapturingHotkeySlot))
+        if (host.HotkeyCapture.IsActive)
             return "正在录制输入按键，请先完成或取消录制后再修改工具启用状态。";
         if (!enabling) return null;
 

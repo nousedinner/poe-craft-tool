@@ -2,7 +2,12 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using ShiKe.Host;
+using ShiKe.Tools.Clicker;
+using ShiKe.Tools.Craft;
+using ShiKe.Tools.Hideout;
 using ShiKe.Tools.KeyLoop;
+using ShiKe.Tools.Potion;
+using ShiKe.Tools.Settings;
 
 // 只注入受控异步动作；不注册热键、不发送按键、不访问网络。
 internal static class KeyLoopAuditFixChecks
@@ -394,6 +399,47 @@ internal static class KeyLoopAuditFixChecks
             keyLoop.EndSlotCapture(notify: false);
             keyLoop.OnShutdown();
         }
+    });
+
+    public static void SharedCaptureKeepsOneOwnerAndAllowsRestoreRetry() => WithRegistry((host, registry) =>
+    {
+        var keyLoop = new KeyLoopTool();
+        var potion = new PotionTool();
+        var settings = new SettingsTool(new CraftTool(), new ClickerTool(), keyLoop, new HideoutTool());
+        foreach (var tool in new ITool[] { keyLoop, potion, settings })
+        {
+            registry.Register(tool);
+            tool.Initialize(host);
+        }
+
+        try
+        {
+            Require(settings.BeginHotkeyCapture().Success && settings.OwnsHotkeyCapture,
+                "设置页应取得会话");
+            Require(keyLoop.TryBeginSlotCapture() is not null && potion.TryBeginSlotCapture() is not null,
+                "全局热键录制期间，两个槽位入口都必须拒绝暂停热键");
+            var registrations = 0;
+            host.Hotkeys.RegistrationOverride = _ =>
+            {
+                if (++registrations == 1) throw new IOException("模拟恢复错误");
+                return [];
+            };
+            Require(keyLoop.EndSlotCapture(notify: false).Count == 0 && registrations == 0,
+                "其他页面离开时不能恢复所属设置会话");
+            Require(settings.EndHotkeyCapture().Count == 1 && settings.OwnsHotkeyCapture,
+                "恢复异常时应保留归属以便重试");
+            Require(settings.EndHotkeyCapture().Count == 0 && !host.HotkeyCapture.IsActive && registrations == 2,
+                "原页面重试成功后应释放会话");
+
+            Require(potion.TryBeginSlotCapture() is null && !settings.BeginHotkeyCapture().Success &&
+                    keyLoop.TryBeginSlotCapture() is not null && !keyLoop.SetEnabled(true).Success,
+                "槽位录制期间，其他录制与工具开关都要使用同一会话门禁");
+            Require(potion.EndSlotCapture(notify: false).Count == 0 && keyLoop.TryBeginSlotCapture() is null,
+                "药剂恢复后按键循环可接管会话");
+            Require(keyLoop.EndSlotCapture(notify: false).Count == 0 && registrations == 4 && !host.HotkeyCapture.IsActive,
+                "每次完成录制只恢复一次热键");
+        }
+        finally { keyLoop.OnShutdown(); }
     });
 
     private static void WithRegistry(Action<ToolHost, ToolRegistry> check)

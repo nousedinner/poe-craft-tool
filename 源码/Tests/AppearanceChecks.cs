@@ -259,6 +259,7 @@ internal static class AppearanceChecks
                 {
                     var loopPage = (FrameworkElement)content.Content;
                     UiAuditFixChecks.InvalidDelayEditKeepsPrevious((KeyLoopPage)loopPage, keyLoop, host.Storage);
+                    CheckKeyLoopInputMethod(loopPage, keyLoop, host);
                     Find<Button>(loopPage, "MoreButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     Pump();
                     Require(Find<StackPanel>(loopPage, "SlotPanel").Children.Cast<Border>().All(row => row.IsVisible), "加载更多应显示十个槽位");
@@ -817,6 +818,31 @@ internal static class AppearanceChecks
         finally
         {
             page.CancelCapture(interactive: false);
+            host.Hotkeys.RegistrationOverride = null;
+        }
+    }
+
+    private static void CheckKeyLoopInputMethod(FrameworkElement page, KeyLoopTool tool, ToolHost host)
+    {
+        var slot = (Grid)((Border)Find<StackPanel>(page, "SlotPanel").Children[0]).Child;
+        var key = slot.Children.OfType<Button>().First();
+        var wasEnabled = InputMethod.GetIsInputMethodEnabled(key);
+        var registrations = 0;
+        host.Hotkeys.RegistrationOverride = _ => { registrations++; return []; };
+        try
+        {
+            key.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Require(tool.HotkeysPausedForCapture && !InputMethod.GetIsInputMethodEnabled(key),
+                "按键循环录制应和药剂槽一样暂停热键和输入法");
+            key.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(key)!,
+                Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Require(registrations == 1 && !tool.HotkeysPausedForCapture &&
+                    InputMethod.GetIsInputMethodEnabled(key) == wasEnabled,
+                "Esc 应同时恢复热键和原输入法状态");
+        }
+        finally
+        {
+            tool.EndSlotCapture(notify: false);
             host.Hotkeys.RegistrationOverride = null;
         }
     }

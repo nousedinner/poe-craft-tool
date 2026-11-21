@@ -23,8 +23,7 @@ public partial class SettingsPage : UserControl
     private bool _refreshing;
     private Window? _ownerWindow;
     private bool _hasActivated;
-    private bool _captureInputMethodStateSaved;
-    private bool _inputMethodWasEnabled;
+    private IDisposable? _captureInputMethod;
 
     private sealed record NamedOption(string Label, string Value)
     {
@@ -81,7 +80,7 @@ public partial class SettingsPage : UserControl
 
     internal void DeactivatePage()
     {
-        CancelCapture();
+        CancelCapture(notify: true);
         HideResult();
     }
 
@@ -99,7 +98,7 @@ public partial class SettingsPage : UserControl
 
     private void CancelCaptureBecauseWindowInactive()
     {
-        if (_capturing is null) return;
+        if (!_tool.OwnsHotkeyCapture) return;
         var restoreIssues = CancelCapture();
         if (restoreIssues.Count == 0)
             HideResult();
@@ -131,7 +130,7 @@ public partial class SettingsPage : UserControl
             CraftPopupCheck.IsChecked = draft.CraftPopupEnabled;
             ClickerNotificationCheck.IsChecked = draft.ClickerNotificationsEnabled;
             KeyLoopNotificationCheck.IsChecked = draft.KeyLoopNotificationsEnabled;
-            CancelCapture();
+            if (_capturing is not null) CancelCapture(notify: true);
         }
         finally
         {
@@ -189,14 +188,11 @@ public partial class SettingsPage : UserControl
         }
         _capturing = id;
         _capturedMainKey = false;
-        _inputMethodWasEnabled = InputMethod.GetIsInputMethodEnabled(this);
-        _captureInputMethodStateSaved = true;
-        InputMethod.SetIsInputMethodEnabled(this, false);
+        _captureInputMethod = KeyboardKeyName.SuspendInputMethod(this);
         button.Content = "请按新热键…";
         button.BorderBrush = Brushes.Orange;
         ShowCaptureStatus();
-        Focus();
-        Keyboard.Focus(this);
+        if (!Focus()) CancelCapture(notify: true);
     }
 
     private void Page_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -320,7 +316,7 @@ public partial class SettingsPage : UserControl
         }
     }
 
-    private IReadOnlyList<string> CancelCapture()
+    private IReadOnlyList<string> CancelCapture(bool notify = false)
     {
         var wasCapturing = _capturing is not null;
         if (wasCapturing && _hotkeyButtons.TryGetValue(_capturing!, out var button))
@@ -331,16 +327,13 @@ public partial class SettingsPage : UserControl
         _capturing = null;
         _capturedMainKey = false;
         RestoreInputMethodAfterCapture();
-        return wasCapturing
-            ? _tool.EndHotkeyCapture(hotkeysAlreadyRegistered: false)
-            : [];
+        return _tool.EndHotkeyCapture(notify: notify);
     }
 
     private void RestoreInputMethodAfterCapture()
     {
-        if (!_captureInputMethodStateSaved) return;
-        InputMethod.SetIsInputMethodEnabled(this, _inputMethodWasEnabled);
-        _captureInputMethodStateSaved = false;
+        _captureInputMethod?.Dispose();
+        _captureInputMethod = null;
     }
 
     private SettingsDraft BuildDraft()

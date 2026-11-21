@@ -13,7 +13,6 @@ public sealed partial class KeyLoopTool : ITool, IEnableableTool, IHotkeySlotCon
     private KeyLoopEngine? _engine;
     private KeyLoopPage? _page;
     private bool _lastReportedRunning;
-    private bool _hotkeysPausedForCapture;
     private readonly MissingTargetReminder _missingTargetReminder = new();
 
     public string Id => "keyloop";
@@ -191,69 +190,16 @@ public sealed partial class KeyLoopTool : ITool, IEnableableTool, IHotkeySlotCon
     IReadOnlyList<(string Name, string Key)> IHotkeySlotConflictProvider.GetEnabledHotkeySlots()
         => SlotKeyBindings();
 
-    bool IHotkeySlotConflictProvider.IsCapturingHotkeySlot => _hotkeysPausedForCapture;
-
-    /// <summary>
-    /// 进入槽位录制：临时注销全部全局热键。
-    /// 否则按下的侧键或功能键会先触发热键（例如连点器按住），录制界面被连点冲刷，配置落不下来。
-    /// 因此其他工具运行期间必须拒绝开始录制——和设置页修改热键的规则一致：
-    /// 注销期间洗装的停止热键、连点器的热键都会失效，任务却还在跑。
-    /// 返回非空表示拒绝原因，调用方负责展示。
-    /// </summary>
     internal string? TryBeginSlotCapture()
     {
         if (_host is null) return "按键循环尚未初始化";
-        if (_hotkeysPausedForCapture) return null;
-        if (_host.RegisteredTools.OfType<IHotkeySlotConflictProvider>()
-            .Any(provider => !ReferenceEquals(provider, this) && provider.IsCapturingHotkeySlot))
-            return "另一个输入槽位正在录制，请先完成或取消录制后重试";
-        if (ToolCapabilities.RunningToolsMessage(_host, "设置槽位按键", Id) is { } running)
-            return running;
-        _host.Hotkeys.UnregisterAll();
-        _hotkeysPausedForCapture = true;
-        Diag.Log("[按键循环] 槽位录制开始：已临时暂停全局热键");
-        return null;
+        return _host.HotkeyCapture.TryBegin(this, "设置槽位按键");
     }
 
-    /// <summary>
-    /// 结束槽位录制并恢复全局热键；可重复调用。
-    /// 默认在恢复失败时直接通知用户——这样即使调用点漏掉返回值，也不会变成静默失败；
-    /// 需要自己弹对话框的调用方传 <paramref name="notify"/> = false 并消费返回值。
-    /// </summary>
     internal IReadOnlyList<string> EndSlotCapture(bool notify = true)
-    {
-        if (_host is null || !_hotkeysPausedForCapture) return [];
+        => _host?.HotkeyCapture.End(this, notify) ?? [];
 
-        List<string> issues;
-        try
-        {
-            issues = _host.Hotkeys.ReRegister(_host.BuildHotkeyRequests());
-            // 只有把注册流程走完才解除暂停：中途抛异常时保留标志，后续出口还能重试，
-            // 否则标志先被清掉，之后所有恢复路径都成了空操作，热键再也回不来。
-            _hotkeysPausedForCapture = false;
-        }
-        catch (Exception ex)
-        {
-            Diag.Log($"[按键循环] 槽位录制结束但恢复热键抛出异常：{ex.GetType().Name}: {ex.Message}");
-            issues = [$"恢复热键时发生异常：{ex.Message}"];
-        }
-
-        Diag.Log(issues.Count == 0
-            ? "[按键循环] 槽位录制结束：已恢复全局热键"
-            : "[按键循环] 槽位录制结束但恢复异常：" + string.Join(" | ", issues));
-        if (notify) NotifyRestoreFailure(issues);
-        return issues;
-    }
-
-    internal bool HotkeysPausedForCapture => _hotkeysPausedForCapture;
-
-    /// <summary>恢复失败必须让用户看见：只写日志会出现“录制结束了，但热键其实没回来”。</summary>
-    private void NotifyRestoreFailure(IReadOnlyList<string> issues)
-    {
-        if (issues.Count == 0) return;
-        _host?.Notification.ShowError("槽位录制结束后恢复热键失败：\n" + string.Join("\n", issues));
-    }
-
+    internal bool HotkeysPausedForCapture => _host?.HotkeyCapture.IsOwnedBy(this) == true;
 
     public void SaveSettingsToStorage()
     {

@@ -105,6 +105,9 @@ public sealed class InputSimulator
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT pt);
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
     [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint uCode, uint uMapType);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+
+    internal static bool IsKeyDown(ushort virtualKey) => (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
 
     // ── 紧急停止（对应 Python FAILSAFE：光标到屏幕角落 = 强制停止）──
 
@@ -460,10 +463,7 @@ public sealed class InputSimulator
 
     // ── 键盘 ──
 
-    /// <summary>Ctrl+C（PoE 3.29高级物品文本；Shift保持按住）。剪贴板到达由调用方轮询。</summary>
-    public Task CtrlCAsync(int _, CancellationToken token)
-        => CopyItemTextAsync(20, 20, withAlt: false, captureClipboardSequence: false, token);
-
+    /// <summary>发送高级物品复制组合键，保持调用方的 Shift 状态。剪贴板由调用方轮询。</summary>
     internal async Task<uint> CopyItemTextAsync(int beforeMs, int afterMs, bool withAlt,
         bool captureClipboardSequence, CancellationToken token)
     {

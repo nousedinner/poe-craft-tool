@@ -21,7 +21,6 @@ public sealed class SettingsTool : ITool, IEditableHotkeyProvider, IPassiveTool
     private readonly HideoutTool _hideout;
     private ToolHost? _host;
     private SettingsPage? _page;
-    private bool _hotkeysSuspendedForCapture;
 
     public SettingsTool(CraftTool craft, ClickerTool clicker, KeyLoopTool keyLoop, HideoutTool hideout)
     {
@@ -66,37 +65,15 @@ public sealed class SettingsTool : ITool, IEditableHotkeyProvider, IPassiveTool
     internal SettingsApplyResult BeginHotkeyCapture()
     {
         var host = _host ?? throw new InvalidOperationException("SettingsTool 尚未初始化");
-        if (host.RegisteredTools.OfType<IHotkeySlotConflictProvider>().Any(provider => provider.IsCapturingHotkeySlot))
-            return SettingsApplyResult.Fail("正在录制输入槽位按键，请先完成或取消录制后再修改全局热键。");
-        if (RunningToolsMessage("修改热键") is { } runningMessage)
-            return SettingsApplyResult.Fail(runningMessage);
-        if (_hotkeysSuspendedForCapture)
-            return SettingsApplyResult.Ok("正在捕获热键");
-
-        host.Hotkeys.UnregisterAll();
-        _hotkeysSuspendedForCapture = true;
-        Diag.Log("[设置页] 热键捕获开始：已临时暂停全局热键");
-        return SettingsApplyResult.Ok("正在捕获热键");
+        return host.HotkeyCapture.TryBegin(this, "修改热键") is { } refusal
+            ? SettingsApplyResult.Fail(refusal)
+            : SettingsApplyResult.Ok("正在捕获热键");
     }
 
-    internal IReadOnlyList<string> EndHotkeyCapture(bool hotkeysAlreadyRegistered)
-    {
-        if (!_hotkeysSuspendedForCapture) return [];
-        _hotkeysSuspendedForCapture = false;
-        if (hotkeysAlreadyRegistered)
-        {
-            Diag.Log("[设置页] 热键捕获结束：新热键已由设置事务注册");
-            return [];
-        }
+    internal bool OwnsHotkeyCapture => _host?.HotkeyCapture.IsOwnedBy(this) == true;
 
-        var host = _host;
-        if (host is null) return ["热键服务尚未初始化"];
-        var issues = host.Hotkeys.ReRegister(host.BuildHotkeyRequests());
-        Diag.Log(issues.Count == 0
-            ? "[设置页] 热键捕获结束：已恢复全局热键"
-            : "[设置页] 热键捕获结束但恢复异常：" + string.Join(" | ", issues));
-        return issues;
-    }
+    internal IReadOnlyList<string> EndHotkeyCapture(bool hotkeysAlreadyRegistered = false, bool notify = false)
+        => _host?.HotkeyCapture.End(this, notify, hotkeysAlreadyRegistered) ?? [];
 
     public SettingsDraft CaptureDraft()
     {
@@ -140,8 +117,7 @@ public sealed class SettingsTool : ITool, IEditableHotkeyProvider, IPassiveTool
     {
         var host = _host;
         if (host is null) return null;
-        var providers = host.RegisteredTools.OfType<IHotkeySlotConflictProvider>().ToArray();
-        if (providers.Any(provider => provider.IsCapturingHotkeySlot))
+        if (host.HotkeyCapture.IsActive && !OwnsHotkeyCapture)
             return "正在录制输入按键，请先完成或取消录制后再修改全局热键。";
         var slots = HotkeyConflictRules.GetEnabledSlots(host);
         if (slots.Length == 0) return null;

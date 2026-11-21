@@ -15,8 +15,7 @@ public partial class PotionPage : UserControl
     private readonly Button[] _keyButtons;
     private int? _captureIndex;
     private bool _loading = true;
-    private bool _inputMethodWasEnabled;
-    private Button? _inputMethodTarget;
+    private IDisposable? _captureInputMethod;
     private Window? _ownerWindow;
 
     public PotionPage(PotionTool tool)
@@ -123,9 +122,7 @@ public partial class PotionPage : UserControl
         }
 
         _captureIndex = index;
-        _inputMethodTarget = button;
-        _inputMethodWasEnabled = InputMethod.GetIsInputMethodEnabled(button);
-        InputMethod.SetIsInputMethodEnabled(button, false);
+        _captureInputMethod = KeyboardKeyName.SuspendInputMethod(button);
         if (button.Focus()) RefreshEnabledPresentation();
         else CancelCapture(interactive: true);
     }
@@ -205,9 +202,8 @@ public partial class PotionPage : UserControl
 
     private void RestoreInputMethodAfterCapture()
     {
-        if (_inputMethodTarget is null) return;
-        InputMethod.SetIsInputMethodEnabled(_inputMethodTarget, _inputMethodWasEnabled);
-        _inputMethodTarget = null;
+        _captureInputMethod?.Dispose();
+        _captureInputMethod = null;
     }
 
     private void ShowFailure(string message)

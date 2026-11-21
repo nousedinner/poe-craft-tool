@@ -237,6 +237,10 @@ var tests = new (string Name, Action Run)[]
     ("Mode3 增幅达标后必须进入富豪", Mode3AugmentationAlwaysProceedsToRegal),
     ("Mode3 启动稀有度判定矩阵", Mode3StartDecisionMatrix),
     ("Mode3 只记录两词缀未达阈值样本", Mode3DiagnosticCapturePolicy),
+    ("单通货和庄园只重试复制且使用各自坐标", () => WithTempDirectory(CraftFlowChecks.SingleAndHarvestRetryCopyWithoutRepeatingClick)),
+    ("Mode2 完整洗装流程保持 Shift 和备用复制", () => WithTempDirectory(CraftFlowChecks.Mode2ReusesAltCopyDuringShift)),
+    ("Mode3 完整洗装流程与后台诊断", () => WithTempDirectory(CraftFlowChecks.Mode3KeepsCurrencyOrderAndWritesMiss)),
+    ("Mode3 慢写盘时缓冲最新样本", () => WithTempDirectory(CraftFlowChecks.Mode3DiagnosticsBufferNewestSamples)),
     ("单通货旧数量统一为主1次0且保留排除规则", SingleCurrencyUsesOnePrimaryHit),
     ("剪贴板只接受合法物品文本头", ClipboardItemHeaderValidation),
     ("输入层点击间隔计算", CraftClickIntervalSemantics),
@@ -244,6 +248,7 @@ var tests = new (string Name, Action Run)[]
     ("Clicker 和 KeyLoop 仅保留热键运行入口", ToolPagesUseHotkeysForRuntimeStart),
     ("滑块开关包含缓动动画", SwitchStyleContainsMotionAnimation),
     ("设置热键捕获成对暂停和恢复注册", SettingsHotkeyCaptureIsSymmetric),
+    ("三个按键录制入口共用归属与恢复重试", KeyLoopAuditFixChecks.SharedCaptureKeepsOneOwnerAndAllowsRestoreRetry),
     ("热键注册器替换钩子只在用例中使用", HotkeyRegistrationOverrideStaysTestOnly),
     ("启动性能覆盖首帧和 Craft 初始化", StartupTimingMarkersCoverFirstRender),
     ("启动测量不能在日常目录或未标记副本绕过单实例", StartupProfilesRequireOwnedCopy),
@@ -1406,7 +1411,7 @@ static void HotkeyRegistrationOverrideStaysTestOnly()
 static void HarvestAsyncUsesAreaSlotAndLoop()
 {
     var root = FindProjectRoot();
-    var engine = File.ReadAllText(Path.Combine(root, "Tools", "Craft", "CraftEngine.cs"));
+    var engine = File.ReadAllText(Path.Combine(root, "Tools", "Craft", "CraftRun.cs"));
     var start = engine.IndexOf("private async Task HarvestAsync", StringComparison.Ordinal);
     var end = engine.IndexOf("private async Task ClickHarvestBenchAsync", StringComparison.Ordinal);
     True(start >= 0 && end > start, "必须能定位 HarvestAsync 方法体");
@@ -1422,13 +1427,13 @@ static void HarvestAsyncUsesAreaSlotAndLoop()
 static void SettingsHotkeyCaptureIsSymmetric()
 {
     var root = FindProjectRoot();
-    var tool = File.ReadAllText(Path.Combine(root, "Tools", "Settings", "SettingsTool.cs"));
+    var session = File.ReadAllText(Path.Combine(root, "Host", "HotkeyCaptureSession.cs"));
     var page = File.ReadAllText(Path.Combine(root, "Tools", "Settings", "SettingsPage.xaml.cs"));
-    True(tool.Contains("BeginHotkeyCapture", StringComparison.Ordinal) &&
-         tool.Contains("host.Hotkeys.UnregisterAll()", StringComparison.Ordinal),
+    True(page.Contains("BeginHotkeyCapture", StringComparison.Ordinal) &&
+         session.Contains("host.Hotkeys.UnregisterAll()", StringComparison.Ordinal),
         "开始捕获时必须暂停已注册热键");
-    True(tool.Contains("EndHotkeyCapture", StringComparison.Ordinal) &&
-         tool.Contains("host.Hotkeys.ReRegister(host.BuildHotkeyRequests())", StringComparison.Ordinal),
+    True(page.Contains("EndHotkeyCapture", StringComparison.Ordinal) &&
+         session.Contains("host.Hotkeys.ReRegister(host.BuildHotkeyRequests())", StringComparison.Ordinal),
         "结束或取消捕获时必须恢复当前热键集合");
     True(page.Contains("CancelCaptureBecauseWindowInactive", StringComparison.Ordinal) &&
          page.Contains("DeactivatePage", StringComparison.Ordinal),

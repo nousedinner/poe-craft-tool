@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Input;
 
 namespace ShiKe.Services;
@@ -5,6 +6,8 @@ namespace ShiKe.Services;
 /// <summary>热键录制与按键槽位共用的 WPF 键名映射。</summary>
 public static class KeyboardKeyName
 {
+    internal static IDisposable SuspendInputMethod(DependencyObject target) => new InputMethodScope(target);
+
     public static string? FromKey(Key key, bool lowercase = false)
     {
         string Named(string value) => lowercase ? value.ToLowerInvariant() : value;
@@ -57,4 +60,19 @@ public static class KeyboardKeyName
         Key.ImeProcessed or Key.DeadCharProcessed => Key.None,
         _ => args.Key,
     };
+
+    private sealed class InputMethodScope : IDisposable
+    {
+        private readonly DependencyObject _target;
+        private readonly bool _wasEnabled;
+
+        internal InputMethodScope(DependencyObject target)
+        {
+            _target = target;
+            _wasEnabled = InputMethod.GetIsInputMethodEnabled(target);
+            target.SetCurrentValue(InputMethod.IsInputMethodEnabledProperty, false);
+        }
+
+        public void Dispose() => _target.SetCurrentValue(InputMethod.IsInputMethodEnabledProperty, _wasEnabled);
+    }
 }
