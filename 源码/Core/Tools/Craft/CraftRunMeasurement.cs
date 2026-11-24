@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 
 namespace ShiKe.Tools.Craft;
@@ -50,6 +51,7 @@ internal sealed class CraftRunMeasurement
     private int _longestUnchangedResultStreak;
     private int _empty;
     private int _syncFailures;
+    private object? _affixFailureEvidence;
 
     private sealed class Step
     {
@@ -78,6 +80,7 @@ internal sealed class CraftRunMeasurement
     private double ActiveMs => Math.Max(0, Now - _started - PauseMs);
 
     internal int SentClicks => _sentClicks;
+    internal bool HasAffixFailureEvidence => _affixFailureEvidence is not null;
 
     public void PauseForeground()
     {
@@ -92,6 +95,22 @@ internal sealed class CraftRunMeasurement
     }
 
     public void RecordBaseline(string text) => _lastText = text;
+
+    internal void RecordAffixFailure(CraftTransitionReason reason, CraftItemSnapshot item)
+    {
+        Span<byte> buffer = stackalloc byte[2048];
+        Encoding.UTF8.GetEncoder().Convert(item.Text.AsSpan(), buffer, flush: true, out var charsUsed, out _, out _);
+        _affixFailureEvidence = new
+        {
+            reasonCode = reason.ToString(),
+            item.Parsed.HeaderLineCount,
+            item.Parsed.RecognizedExplicitHeaderCount,
+            itemText = item.Text[..charsUsed],
+        };
+
+        // 改造已确认文本变化、但词缀判定无法继续时，失败原文统一保存在有大小限制的证据字段。
+        if (_step is { } step && step.AfterText == item.Text) step.AfterText = null;
+    }
 
     public void BeginClick(string currency)
     {
@@ -189,7 +208,7 @@ internal sealed class CraftRunMeasurement
         sampleLimit = SampleLimit, sampleCount = _samples.Count,
         samplesTruncated = _stepNumber > _samples.Count,
         percentileScope = "前10000次已完成匹配循环；仅确认转换及失败循环不参与",
-        samples = _samples, recentItemStates = _traces.ToArray(),
+        samples = _samples, recentItemStates = _traces.ToArray(), affixFailureEvidence = _affixFailureEvidence,
     }, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
 
     public CraftRunReport SaveReport(CraftRunSummary summary, object context, string dataDirectory)

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using ShiKe.Services;
@@ -63,6 +65,163 @@ internal static class CraftFlowChecks
             "Mode 2 配对操作应连续保持 Shift 并在结束时释放");
     }
 
+    public static void TransmutationKeepsMissingHeaderEvidenceThroughRetries(string directory)
+    {
+        var baseline = Item("普通");
+        var withoutHeaders = Item("魔法") + "+51 最大生命";
+        var stale = Item("魔法", "+80 最大生命");
+        var environment = new CraftTestEnvironment(directory);
+        var postClickAttempts = 0;
+        environment.CopyReply = (_, _) =>
+        {
+            if (environment.Clicks.Count == 0) return baseline;
+            postClickAttempts++;
+            environment.KeepCopySequence = postClickAttempts == 2;
+            return postClickAttempts switch
+            {
+                1 => withoutHeaders,
+                2 => stale,
+                3 => null,
+                _ => baseline,
+            };
+        };
+        var message = Run(Rules(CraftMode.AltAugRegal, "最大生命"), environment,
+            expectSuccess: false, exhaustionThreshold: 2);
+        AssertTransitionMessage(message, "未获取到高级词缀头", "普通", 1);
+        Require(environment.Selections.SequenceEqual([60]) && environment.Clicks.SequenceEqual([(60, false)]) &&
+                postClickAttempts == 4 && environment.SequenceChecks.All(checkedSequence => checkedSequence) &&
+                environment.CopyShortcuts.SequenceEqual([(false, false), (false, true), (true, false),
+                    (true, true), (true, false), (true, false)]),
+            $"蜕变只点击一次，备用复制的旧写入应拒绝，空读与回读基线后停止。复制次数={postClickAttempts}");
+        Require(environment.LogMessages.Any(log => log.Contains("本次复制未收到物品文本", StringComparison.Ordinal)) &&
+                environment.LogMessages.Any(log => log.Contains("收到物品文本但无高级词缀头", StringComparison.Ordinal)),
+            "日志应区分空读和收到无属性头的新文本");
+        AssertSavedAffixEvidence(directory, "MissingAdvancedAffixHeaders", 0, withoutHeaders);
+    }
+
+    public static void AugmentationKeepsUnrecognizedHeaderEvidenceThroughRetries(string directory)
+    {
+        var altered = Item("魔法", "+51 最大生命");
+        var unrecognized = Item("魔法") + "  { 基底属性 }\n+51 最大生命";
+        var replies = new Queue<string?>([Item("魔法", "+50 最大生命"), altered, unrecognized, null, altered]);
+        var environment = new CraftTestEnvironment(directory) { CopyReply = (_, _) => replies.Dequeue() };
+        var message = Run(Rules(CraftMode.AltAug, "最大生命", "冰霜抗性"), environment,
+            expectSuccess: false, exhaustionThreshold: 2);
+        AssertTransitionMessage(message, "有属性头但未识别到显式前缀或后缀", "魔法", 2);
+        Require(replies.Count == 0 && environment.Selections.SequenceEqual([20]) &&
+                environment.Clicks.SequenceEqual([(20, false), (20, true)]) &&
+                environment.CopyShortcuts.SequenceEqual([(false, false), (true, false), (true, false), (true, false), (true, true)]),
+            "有头文本不触发备用复制，只有随后的空读触发现有备用，仍只点击一次增幅");
+        AssertSavedAffixEvidence(directory, "NoRecognizedExplicitAffixHeaders", 1, unrecognized);
+    }
+
+    public static void AlterationKeepsExistingStopWithEvidence(string directory)
+    {
+        var unrecognized = Item("魔法") + "{ 基底属性 }\n+51 最大生命";
+        var replies = new Queue<string>([Item("魔法", "+50 最大生命"), unrecognized]);
+        var environment = new CraftTestEnvironment(directory) { CopyReply = (_, _) => replies.Dequeue() };
+        var message = Run(Rules(CraftMode.AltAug, "最大生命"), environment, expectSuccess: false);
+        AssertTransitionMessage(message, "有属性头但未识别到显式前缀或后缀", "魔法", 1);
+        Require(replies.Count == 0 && environment.Selections.SequenceEqual([20]) &&
+                environment.Clicks.SequenceEqual([(20, false)]) &&
+                environment.CopyShortcuts.SequenceEqual([(false, false), (true, false)]),
+            "有头但未识别的改造结果按原次数读取并停机");
+        AssertSavedAffixEvidence(directory, "NoRecognizedExplicitAffixHeaders", 1, unrecognized);
+    }
+
+    public static void Mode2RejectsHeaderlessBaselineBeforeSelecting(string directory)
+        => AssertMode2BaselineStop(directory, Item("魔法") + "+50 最大生命",
+            "未获取到高级词缀头", [(false, false), (false, true)]);
+
+    public static void Mode2RejectsUnrecognizedBaselineBeforeSelecting(string directory)
+        => AssertMode2BaselineStop(directory, Item("魔法") + "{ 基底属性 }\n+50 最大生命",
+            "有属性头但未识别到显式前缀或后缀", [(false, false)]);
+
+    private static void AssertMode2BaselineStop(string directory, string baseline, string reason,
+        (bool Shift, bool Alt)[] expectedCopies)
+    {
+        var environment = new CraftTestEnvironment(directory)
+        {
+            CopyReply = (shift, _) => shift ? Item("魔法", "+51 最大生命") : baseline,
+        };
+        var message = Run(Rules(CraftMode.AltAug, "最大生命"), environment, expectSuccess: false);
+        Require(environment.Selections.Count == 0 && environment.ShiftHolds == 0 && environment.Clicks.Count == 0,
+            $"启动应零选币、零 Shift、零点击。实际选币 {environment.Selections.Count}，Shift {environment.ShiftHolds}，" +
+            $"点击 {environment.Clicks.Count}；停止信息：{message}");
+        Require(message.Contains($"启动时无法确认显式词缀数量（{reason}），通货点击 0 次，请核查复制文本", StringComparison.Ordinal),
+            $"实际停止信息：{message}");
+        Require(environment.CopyShortcuts.SequenceEqual(expectedCopies), "只对无头基线尝试一次备用复制");
+        Console.WriteLine($"INFO {message}");
+    }
+
+    public static void HeaderlessCopyRetriesWithAlternateAndKeepsCurrencyOrder(string directory)
+    {
+        var environment = new CraftTestEnvironment(directory);
+        environment.CopyReply = (shift, alt) => (shift, alt, environment.Clicks.Count) switch
+        {
+            (false, true, _) => Item("魔法", "+50 最大生命"),
+            (true, true, 1) => Item("魔法", "+51 最大生命"),
+            (true, true, 2) => Item("魔法", "+51 最大生命", "+20% 冰霜抗性"),
+            _ => Item("魔法") + "+49 最大生命",
+        };
+        var message = Run(Rules(CraftMode.AltAug, "最大生命", "冰霜抗性"), environment, expectSuccess: false);
+        Require(environment.CopyShortcuts.SequenceEqual([(false, false), (false, true), (true, false), (true, true), (true, true)]),
+            $"实际复制组合：{string.Join(", ", environment.CopyShortcuts)}；停止信息：{message}");
+        Require(message.StartsWith("匹配成功!", StringComparison.Ordinal) &&
+                environment.Selections.SequenceEqual([20]) && environment.Clicks.SequenceEqual([(20, false), (20, true)]),
+            "基线备用成功仍以 Ctrl+C 首试 Shift，Shift 下备用成功后只切换剪贴板组合");
+        Require(environment.LogMessages.Any(message => message.Contains("收到物品文本但无高级词缀头", StringComparison.Ordinal)) &&
+                environment.SequenceChecks.All(checkedSequence => checkedSequence),
+            "记录收到无头文本，所有尝试仍须验证写入序号");
+        Console.WriteLine($"INFO 复制组合 (Shift, Alt) 为 {string.Join(", ", environment.CopyShortcuts)}");
+    }
+
+    public static void AffixStopReportStoresBoundedOriginalTextAndHeaderCounts(string directory)
+    {
+        var raw = Item("魔法") + "  { 基底属性 }\r\n" + string.Concat(Enumerable.Repeat("词😀", 400)) +
+                  "\n{ 附魔 }\n后面的头也要计数";
+        var environment = new CraftTestEnvironment(directory)
+        {
+            CopyReply = (shift, _) => shift ? Item("魔法", "+51 最大生命") : raw,
+        };
+        Run(Rules(CraftMode.AltAug, "最大生命"), environment, expectSuccess: false);
+        AssertSavedAffixEvidence(directory, "NoRecognizedExplicitAffixHeaders", 2, raw);
+
+        var occupied = Path.Combine(directory, "不能作为报告目录");
+        File.WriteAllText(occupied, "占用路径");
+        var failing = new CraftTestEnvironment(occupied) { CopyReply = (_, _) => raw };
+        var message = Run(Rules(CraftMode.AltAug, "最大生命"), failing, expectSuccess: false);
+        Require(message.Contains("启动时无法确认显式词缀数量", StringComparison.Ordinal) && failing.Clicks.Count == 0 &&
+                failing.LogMessages.Any(message => message.Contains("报告未保存", StringComparison.Ordinal)),
+            "报告写入失败时仍完成原本的安全停机");
+    }
+
+    private static void AssertTransitionMessage(string message, string reason, string beforeRarity, int clicks)
+    {
+        Require(message.Contains(reason, StringComparison.Ordinal) &&
+                message.Contains($"稀有度 {beforeRarity} → 魔法（期望 {beforeRarity} → 魔法）", StringComparison.Ordinal) &&
+                message.Contains($"已发送 {clicks} 次通货点击", StringComparison.Ordinal),
+            $"实际停止信息：{message}");
+        Console.WriteLine($"INFO {message}");
+    }
+
+    private static void AssertSavedAffixEvidence(string directory, string reason, int headers, string raw)
+    {
+        var reportPath = Directory.GetFiles(Path.Combine(directory, "craft-runs"), "run-*.json").Single();
+        using var report = JsonDocument.Parse(File.ReadAllText(reportPath));
+        Require(report.RootElement.TryGetProperty("affixFailureEvidence", out var evidence), "craft-runs 报告没有 affixFailureEvidence");
+        Require(evidence.GetProperty("reasonCode").GetString() == reason &&
+                evidence.GetProperty("headerLineCount").GetInt32() == headers &&
+                evidence.GetProperty("recognizedExplicitHeaderCount").GetInt32() == 0,
+            $"报告必须保存原始证据的分类和计数。实际：{evidence}");
+        var saved = evidence.GetProperty("itemText").GetString()!;
+        const int maxBytes = 2048;
+        Require(raw.StartsWith(saved, StringComparison.Ordinal) && Encoding.UTF8.GetByteCount(saved) <= maxBytes &&
+                (saved.Length == raw.Length || Encoding.UTF8.GetByteCount(raw[..saved.Length] +
+                     Rune.GetRuneAt(raw, saved.Length)) > maxBytes),
+            "报告应逐字符保留原文前缀，UTF-8 最多 2 KB");
+    }
+
     public static void FracturedReportCountsConsecutiveUnchangedClicks(string directory)
     {
         const int firstStreak = 12;
@@ -101,6 +260,7 @@ internal static class CraftFlowChecks
         var items = new Queue<string>([
             Item("稀有", "+9 最大魔力", "+8 力量", "+12 闪避"),
             Item("普通"),
+            Item("普通"), // 普通物品可没有属性头，重铸后的备用复制仍读取同一件底材。
             Item("魔法", "+9 最大魔力", "+8 力量"),
             Item("魔法", "+10 最大魔力", "+8 力量"),
             Item("魔法", "+51 最大生命"),
@@ -189,19 +349,26 @@ internal static class CraftFlowChecks
         Require(saved.SequenceEqual([2]), "诊断线程应能在后续批次继续保存样本");
     }
 
-    private static void Run(CraftRules rules, CraftTestEnvironment environment, bool useExalt = false)
+    private static string Run(CraftRules rules, CraftTestEnvironment environment, bool useExalt = false,
+        bool expectSuccess = true, int exhaustionThreshold = 10)
     {
         var engine = new CraftEngine(environment);
         var stopped = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? error = null;
+        engine.ErrorOccurred += message => error = message;
         engine.Stopped += reason => stopped.TrySetResult(reason);
         try
         {
-            engine.Start(rules, Coordinates, 10, false, false, "", 10, false, useExalt);
+            engine.Start(rules, Coordinates, 10, false, false, "", exhaustionThreshold, false, useExalt);
             Await(stopped.Task);
-            Require(stopped.Task.Result.StartsWith("匹配成功!", StringComparison.Ordinal), stopped.Task.Result);
-            Require(engine.UseCount == environment.Clicks.Count + environment.BenchClicks.Count &&
-                    engine.MatchCount == rules.PrimaryHitCount,
-                "停止后仍能读取本轮点击和命中计数");
+            if (expectSuccess)
+            {
+                Require(stopped.Task.Result.StartsWith("匹配成功!", StringComparison.Ordinal), stopped.Task.Result);
+                Require(engine.UseCount == environment.Clicks.Count + environment.BenchClicks.Count &&
+                        engine.MatchCount == rules.PrimaryHitCount,
+                    "停止后仍能读取本轮点击和命中计数");
+            }
+            return error ?? stopped.Task.Result;
         }
         finally { Require(engine.Shutdown(TimeSpan.FromSeconds(2)), "模式回归须完整关闭引擎"); }
     }
@@ -232,6 +399,8 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     private int _selected;
 
     internal Func<bool, bool, string?> CopyReply { get; set; } = (_, _) => null;
+    internal bool KeepCopySequence { get; set; }
+    internal ConcurrentQueue<string> LogMessages { get; } = new();
     internal List<(bool Shift, bool Alt)> CopyShortcuts { get; } = [];
     internal List<(int X, int Y)> CopyPositions { get; } = [];
     internal List<(int X, int Y)> BenchClicks { get; } = [];
@@ -250,7 +419,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     public bool IsKeyDown(ushort virtualKey) => false;
     public void ResetEmergencyStop() { }
     public void ResetCraftClickInterval() { }
-    public void Log(string message) { }
+    public void Log(string message) => LogMessages.Enqueue(message);
     public void PlayCompletionSound(string name) { }
     public void ShowCompletionNotification(string message) { }
     public Task<ForegroundWaitResult> WaitForTargetForegroundAsync(CancellationToken token) => Task.FromResult(default(ForegroundWaitResult));
@@ -315,7 +484,8 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         var sequence = _sequence;
         CopyShortcuts.Add((IsShiftHeld, withAlt));
         _clipboard = CopyReply(IsShiftHeld, withAlt);
-        if (_clipboard is not null) _sequence++;
+        if (_clipboard is not null && !KeepCopySequence) _sequence++;
+        KeepCopySequence = false;
         return Task.FromResult(captureClipboardSequence ? sequence : 0);
     }
 

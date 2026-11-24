@@ -7,11 +7,11 @@ namespace ShiKe.Tools.Craft;
 internal sealed record Mode3DiagnosticSample(DateTimeOffset CapturedAt, string ItemText,
     CraftRules Rules, AffixCheckResult Result, int ExplicitAffixCount, int Threshold, int RunId, int UseCount);
 
-/// <summary>在独立任务中写 Mode 3 诊断，限制待写样本和磁盘历史。</summary>
+/// <summary>在独立任务中写 Mode 3 样本和停机证据报告，限制待写队列与 Mode 3 样本历史。</summary>
 internal sealed class Mode3DiagnosticRecorder
 {
     private const int MaxSamples = 30;
-    private readonly Channel<Mode3DiagnosticSample> _samples;
+    private readonly Channel<(Mode3DiagnosticSample? Sample, Action? SaveReport)> _pending;
     private readonly Task _writer;
 
     internal Mode3DiagnosticRecorder(string dataDirectory, Action<string> log)
@@ -21,7 +21,7 @@ internal sealed class Mode3DiagnosticRecorder
 
     internal Mode3DiagnosticRecorder(Action<IReadOnlyList<Mode3DiagnosticSample>> saveBatch, Action<string> log)
     {
-        _samples = Channel.CreateBounded<Mode3DiagnosticSample>(new BoundedChannelOptions(MaxSamples)
+        _pending = Channel.CreateBounded<(Mode3DiagnosticSample?, Action?)>(new BoundedChannelOptions(MaxSamples)
         {
             SingleReader = true,
             FullMode = BoundedChannelFullMode.DropOldest,
@@ -30,11 +30,23 @@ internal sealed class Mode3DiagnosticRecorder
         _writer = Task.Run(async () =>
         {
             var batch = new List<Mode3DiagnosticSample>(MaxSamples);
-            while (await _samples.Reader.WaitToReadAsync())
+            while (await _pending.Reader.WaitToReadAsync())
             {
-                while (batch.Count < MaxSamples && _samples.Reader.TryRead(out var sample))
-                    batch.Add(sample);
-
+                for (var i = 0; i < MaxSamples && _pending.Reader.TryRead(out var entry); i++)
+                {
+                    if (entry.Sample is { } sample) batch.Add(sample);
+                    else if (entry.SaveReport is { } save)
+                    {
+                        FlushSamples();
+                        try { save(); }
+                        catch (Exception error) { LogFailure(log, error, "[洗装报告] 后台写入失败"); }
+                    }
+                }
+                FlushSamples();
+            }
+            void FlushSamples()
+            {
+                if (batch.Count == 0) return;
                 try { saveBatch(batch); }
                 catch (Exception error)
                 {
@@ -46,11 +58,13 @@ internal sealed class Mode3DiagnosticRecorder
         });
     }
 
-    internal void Enqueue(Mode3DiagnosticSample sample) => _samples.Writer.TryWrite(sample);
+    internal void Enqueue(Mode3DiagnosticSample sample) => _pending.Writer.TryWrite((sample, null));
+
+    internal void EnqueueReport(Action saveReport) => _pending.Writer.TryWrite((null, saveReport));
 
     internal Task CompleteAsync()
     {
-        _samples.Writer.TryComplete();
+        _pending.Writer.TryComplete();
         return _writer;
     }
 
@@ -73,9 +87,9 @@ internal sealed class Mode3DiagnosticRecorder
         TrimOldestSamples(directory);
     }
 
-    private static void LogFailure(Action<string> log, Exception error)
+    private static void LogFailure(Action<string> log, Exception error, string operation = "[Mode3诊断] 样本保存失败")
     {
-        var message = $"[Mode3诊断] 样本保存失败: {error.GetType().Name}: {error.Message}";
+        var message = $"{operation}: {error.GetType().Name}: {error.Message}";
         try { log(message); }
         catch { System.Diagnostics.Debug.WriteLine(message); }
     }

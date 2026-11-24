@@ -290,8 +290,8 @@ public sealed class CraftEngine
             var summary = run.Measurement.Stop(reason);
             try { await _releaseKeys(CancellationToken.None); } catch { }
             _environment.Log($"[引擎] Loop: finally 兜底释放完成, runId={request.Id}");
-            var report = run.Measurement.SaveReport(summary, runContext, _environment.DataDirectory);
-            _environment.Log($"[洗装报告] {report.Text} report={report.Path ?? "未保存"}");
+            if (run.Measurement.HasAffixFailureEvidence) Diagnostics.EnqueueReport(SaveReport);
+            else SaveReport();
 
             lock (_gate)
             {
@@ -305,6 +305,12 @@ public sealed class CraftEngine
                     Stopped?.Invoke(reason);
                 }
                 if (_pendingRun is not null) _wakeSignal.Set();
+            }
+
+            void SaveReport()
+            {
+                var report = run.Measurement.SaveReport(summary, runContext, _environment.DataDirectory);
+                _environment.Log($"[洗装报告] {report.Text} report={report.Path ?? "未保存"}");
             }
         }
     }
@@ -364,9 +370,8 @@ public sealed class CraftEngine
         }
     }
 
-    private void RecordMode3Miss(Mode3DiagnosticSample sample)
-    {
-        _diagnostics ??= new Mode3DiagnosticRecorder(_environment.DataDirectory, _environment.Log);
-        _diagnostics.Enqueue(sample);
-    }
+    private Mode3DiagnosticRecorder Diagnostics
+        => _diagnostics ??= new Mode3DiagnosticRecorder(_environment.DataDirectory, _environment.Log);
+
+    private void RecordMode3Miss(Mode3DiagnosticSample sample) => Diagnostics.Enqueue(sample);
 }

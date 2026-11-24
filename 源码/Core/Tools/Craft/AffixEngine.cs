@@ -63,6 +63,17 @@ public static class AffixEngine
     public static ItemParseResult ParseItem(string clipboardText)
         => ParseItem(clipboardText, includeFracturedAffixes: false);
 
+    // 复制组合选择只检查属性头是否存在，完整解析留到比较物品文本之后。
+    internal static bool HasAffixHeaderLine(string clipboardText)
+    {
+        var text = clipboardText.AsSpan();
+        foreach (var line in text.Split('\n'))
+        {
+            if (text[line].TrimStart().StartsWith("{", StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
     internal static ItemParseResult ParseItem(string clipboardText, bool includeFracturedAffixes)
     {
         var result = new ItemParseResult();
