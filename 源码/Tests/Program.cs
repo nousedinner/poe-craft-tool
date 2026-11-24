@@ -239,6 +239,8 @@ var tests = new (string Name, Action Run)[]
     ("Mode3 只记录两词缀未达阈值样本", Mode3DiagnosticCapturePolicy),
     ("单通货和庄园只重试复制且使用各自坐标", () => WithTempDirectory(CraftFlowChecks.SingleAndHarvestRetryCopyWithoutRepeatingClick)),
     ("Mode2 完整洗装流程保持 Shift 和备用复制", () => WithTempDirectory(CraftFlowChecks.Mode2ReusesAltCopyDuringShift)),
+    ("词缀证据统计全部属性头并独立于破碎开关", CraftLoopChecks.AffixEvidenceCountsAllHeadersBeforeFracturedFiltering),
+    ("词缀证据用结构化原因区分 A/B 与数量不符", CraftLoopChecks.TransitionReasonsDistinguishMissingHeadersAndCountMismatch),
     ("破碎改造连续相同结果按实际点击统计", () => WithTempDirectory(CraftFlowChecks.FracturedReportCountsConsecutiveUnchangedClicks)),
     ("Mode3 完整洗装流程与后台诊断", () => WithTempDirectory(CraftFlowChecks.Mode3KeepsCurrencyOrderAndWritesMiss)),
     ("Mode3 慢写盘时缓冲最新样本", () => WithTempDirectory(CraftFlowChecks.Mode3DiagnosticsBufferNewestSamples)),

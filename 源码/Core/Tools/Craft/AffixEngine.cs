@@ -119,7 +119,9 @@ public static class AffixEngine
             var header = rawLines[i].Trim();
             if (!header.StartsWith('{')) continue;
             var fracturedChinese = ChineseFracturedHeader.IsMatch(header);
-            if (!fracturedChinese && !IsExplicitAffixHeader(header)) continue;
+            var recognized = fracturedChinese || IsExplicitAffixHeader(header);
+            result.RecordHeaderLine(recognized);
+            if (!recognized) continue;
             result.IsFractured |= fracturedChinese || EnglishFracturedHeader.IsMatch(header);
             if (fracturedChinese && !includeFracturedAffixes) continue;
 

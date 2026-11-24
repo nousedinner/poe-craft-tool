@@ -284,6 +284,80 @@ internal static class CraftLoopChecks
         throw new InvalidOperationException($"预期{typeof(T).Name}异常");
     }
 
+    public static void AffixEvidenceCountsAllHeadersBeforeFracturedFiltering()
+    {
+        const string item = """
+            物品类别: 项链
+            稀有度: 魔法
+            测试样本
+            --------
+              { 基底属性 }
+            +10 敏捷
+            { 破碎的 前缀属性 "样本" }
+            +50 最大生命
+            { 後綴屬性 "樣本" }
+            +20% 冰霜抗性
+            { Suffix Modifier "Sample" }
+            +12 Strength
+            """;
+
+        var excluded = AffixEngine.ParseItem(item);
+        var included = AffixEngine.ParseItem(item, includeFracturedAffixes: true);
+        AssertCounts(excluded, 4, 3, 2);
+        AssertCounts(included, 4, 3, 3);
+        AssertCounts(AffixEngine.ParseItem(item.Replace("魔法", "通货", StringComparison.Ordinal)), 0, 0, 0);
+
+        static void AssertCounts(ItemParseResult parsed, int headers, int recognized, int counted)
+        {
+            Equal(headers, parsed.HeaderLineCount, "所有 Trim 后以 { 开头的行都应计入证据");
+            Equal(recognized, parsed.RecognizedExplicitHeaderCount, "破碎开关不能改变已识别的头数");
+            Equal(counted, parsed.ExplicitAffixCount, "保留原有显式词缀计数含义");
+        }
+    }
+
+    public static void TransitionReasonsDistinguishMissingHeadersAndCountMismatch()
+    {
+        const string normal = "物品类别: 项链\n稀有度: 普通\n测试样本\n--------\n";
+        const string missing = "物品类别: 项链\n稀有度: 魔法\n测试样本\n--------\n+10 敏捷";
+        var unrecognized = missing.Replace("+10 敏捷", "{ 基底属性 }\n+10 敏捷", StringComparison.Ordinal);
+        var recognized = missing.Replace("+10 敏捷", "{ 前缀属性 \"样本\" }\n+10 敏捷", StringComparison.Ordinal);
+        var magic = recognized.Replace("+10 敏捷", "+9 敏捷", StringComparison.Ordinal);
+
+        AssertCheck(CraftCurrencyOperation.Transmutation, normal, missing, false,
+            CraftTransitionReason.MissingAdvancedAffixHeaders, ItemRarity.Magic, ItemRarity.Magic, 0, 0);
+        AssertCheck(CraftCurrencyOperation.Transmutation, normal, unrecognized, false,
+            CraftTransitionReason.NoRecognizedExplicitAffixHeaders, ItemRarity.Magic, ItemRarity.Magic, 1, 0);
+        AssertCheck(CraftCurrencyOperation.Augmentation, magic, recognized, false,
+            CraftTransitionReason.AffixCountMismatch, ItemRarity.Magic, ItemRarity.Magic, 1, 1);
+        AssertCheck(CraftCurrencyOperation.Transmutation, normal, normal.Replace("测试样本", "另一件", StringComparison.Ordinal), false,
+            CraftTransitionReason.RarityMismatch, ItemRarity.Magic, ItemRarity.Normal, 0, 0);
+        AssertCheck(CraftCurrencyOperation.Augmentation, recognized, recognized, false,
+            CraftTransitionReason.UnchangedText, ItemRarity.Magic, ItemRarity.Magic, 1, 1);
+        AssertCheck(CraftCurrencyOperation.Alteration, magic, unrecognized, true,
+            CraftTransitionReason.NoRecognizedExplicitAffixHeaders, ItemRarity.Magic, ItemRarity.Magic, 1, 0);
+        AssertCheck(CraftCurrencyOperation.Scouring, magic, normal, true,
+            CraftTransitionReason.None, ItemRarity.Normal, ItemRarity.Normal, 0, 0);
+        Equal(CraftTransitionReason.None, CraftDecisions.GetAffixHeaderIssue(AffixEngine.ParseItem(normal)),
+            "普通物品无头时，证据门禁允许继续");
+        Equal(CraftTransitionReason.NoRecognizedExplicitAffixHeaders,
+            CraftDecisions.GetAffixHeaderIssue(AffixEngine.ParseItem(normal + "{ 基底属性 }\n+10 敏捷")),
+            "已有属性头但未识别时仍按证据分类");
+
+        static void AssertCheck(CraftCurrencyOperation operation, string beforeText, string afterText, bool accepted,
+            CraftTransitionReason reason, ItemRarity expectedRarity, ItemRarity actualRarity, int headers, int recognizedHeaders)
+        {
+            var before = new CraftItemSnapshot(beforeText);
+            var after = new CraftItemSnapshot(afterText);
+            var check = CraftStateSync.CheckTransition(operation, before.State, after.State, before.HasChangedTo(afterText), after.Parsed);
+            Equal(accepted, check.Accepted, $"{operation} 的转换条件保持");
+            Equal(reason, check.Reason, $"{operation} 应返回结构化原因");
+            Equal(expectedRarity, check.ExpectedRarity, $"{operation} 应记录期望稀有度");
+            Equal(actualRarity, check.ActualRarity, $"{operation} 应记录实际稀有度");
+            Equal(headers, check.HeaderLineCount, $"{operation} 应保留头计数");
+            Equal(recognizedHeaders, check.RecognizedExplicitHeaderCount, $"{operation} 应保留识别计数");
+        }
+    }
+
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);

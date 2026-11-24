@@ -77,6 +77,8 @@ internal sealed class CraftRunMeasurement
     private double PauseMs => _pausedMs + (_pauseStarted.HasValue ? Now - _pauseStarted.Value : 0);
     private double ActiveMs => Math.Max(0, Now - _started - PauseMs);
 
+    internal int SentClicks => _sentClicks;
+
     public void PauseForeground()
     {
         if (!_stopped.HasValue) _pauseStarted ??= _clock();

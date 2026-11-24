@@ -217,6 +217,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         var anyChange = operation == CraftCurrencyOperation.AnyChange;
         var before = baseline.State;
         var lastReason = "未收到有效物品文本";
+        (CraftTransitionCheck Check, CraftItemSnapshot Item)? affixEvidence = null;
         var allowUnchanged = startedOnFracturedItem &&
             CraftStateSync.CanAcceptUnchangedAlteration(Request.Rules.Mode, operation, baseline);
         var unchangedCopies = 0;
@@ -234,7 +235,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             var changed = baseline.HasChangedTo(candidate);
             var observed = changed ? CreateItemSnapshot(candidate) : baseline;
             var after = observed.State;
-            var check = CraftStateSync.CheckTransition(operation, before, after, changed);
+            var check = CraftStateSync.CheckTransition(operation, before, after, changed, observed.Parsed);
             if (check.Accepted)
             {
                 _environment.Log(anyChange
@@ -260,7 +261,17 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
             rejectedCopies++;
             Measurement.RejectCopy(unchanged: !changed);
-            lastReason = check.Reason;
+            if (IsAffixHeaderIssue(check.Reason))
+            {
+                affixEvidence ??= (check, observed);
+                lastReason = DescribeAffixHeaderIssue(check.Reason);
+            }
+            else
+            {
+                lastReason = check.Reason == CraftTransitionReason.UnchangedText
+                    ? "完整物品文本仍与点击前相同"
+                    : $"状态转换不符合 {operation}：{before.Rarity}/{before.ExplicitAffixCount} → {after.Rarity}/{after.ExplicitAffixCount}";
+            }
             _environment.Log(anyChange
                 ? $"[同步] Mode1 仍为点击前状态: total={stopwatch.ElapsedMilliseconds}ms, attempt={attempts}"
                 : $"[同步] {operationLabel} 尚未观察到预期转换: total={stopwatch.ElapsedMilliseconds}ms, " +
@@ -283,10 +294,40 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         }
 
         _environment.Log($"[同步] {operationLabel} 状态转换确认失败: total={stopwatch.ElapsedMilliseconds}ms, " +
-                         $"attempts={attempts}, rejected={rejectedCopies}, empty={emptyCopies}, reason={lastReason}");
+                         $"attempts={attempts}, rejected={rejectedCopies}, empty={emptyCopies}, " +
+                         $"reason={affixEvidence?.Check.Reason.ToString() ?? lastReason}");
+        if (affixEvidence is { } evidence)
+            throw CreateAffixTransitionFailure(operationLabel, before.Rarity, evidence.Check.ExpectedRarity,
+                evidence.Check.Reason, evidence.Item);
         throw new InvalidOperationException(
             $"{operationLabel}后未观察到预期物品变化（{lastReason}）；已安全停止，未继续使用其他通货");
     }
+
+    private static bool IsAffixHeaderIssue(CraftTransitionReason reason)
+        => reason is CraftTransitionReason.MissingAdvancedAffixHeaders or CraftTransitionReason.NoRecognizedExplicitAffixHeaders;
+
+    private static string DescribeAffixHeaderIssue(CraftTransitionReason reason)
+        => reason == CraftTransitionReason.MissingAdvancedAffixHeaders
+            ? "未获取到高级词缀头"
+            : "有属性头但未识别到显式前缀或后缀";
+
+    private InvalidOperationException CreateAffixTransitionFailure(string operationLabel, ItemRarity before,
+        ItemRarity expected, CraftTransitionReason reason, CraftItemSnapshot observed)
+    {
+        var clicks = Measurement.SentClicks == 0 ? "通货点击 0 次" : $"已发送 {Measurement.SentClicks} 次通货点击";
+        return new InvalidOperationException(
+            $"{operationLabel}后无法确认显式词缀数量（{DescribeAffixHeaderIssue(reason)}），" +
+            $"稀有度 {RarityLabel(before)} → {RarityLabel(observed.Parsed.Rarity)}（期望 {RarityLabel(before)} → {RarityLabel(expected)}），" +
+            $"{clicks}，请核查复制文本");
+    }
+
+    private static string RarityLabel(ItemRarity rarity) => rarity switch
+    {
+        ItemRarity.Normal => "普通",
+        ItemRarity.Magic => "魔法",
+        ItemRarity.Rare => "稀有",
+        _ => rarity.ToString(),
+    };
 
     private (AffixCheckResult Result, int AffixCount) CheckItem(CraftItemSnapshot item)
     {
@@ -488,10 +529,14 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 await AwaitForegroundAsync(workToken);
                 await ClickItemAsync(itemCoord, workToken);
                 UseCount++;
+                var beforeRarity = text.Parsed.Rarity;
                 text = await WaitForExpectedTransitionAsync(text,
                     CraftCurrencyOperation.Alteration, "改造石", workToken, startedOnFracturedItem);
                 var (result, _) = CheckItem(text);
                 MatchCount = result.TotalHits;
+                var issue = CraftDecisions.GetAffixHeaderIssue(text.Parsed);
+                if (IsAffixHeaderIssue(issue))
+                    throw CreateAffixTransitionFailure("改造石", beforeRarity, ItemRarity.Magic, issue, text);
                 return new Mode2AlterationStep(text, result);
             },
             async workToken =>

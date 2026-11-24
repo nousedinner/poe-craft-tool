@@ -136,6 +136,9 @@ public enum ItemRarity
 /// </summary>
 public sealed class ItemParseResult
 {
+    private int _headerLineCount;
+    private int _recognizedExplicitHeaderCount;
+
     public ItemRarity Rarity { get; set; }
     /// <summary>名称行（稀有度之后第一段的第一行）；通货即道具名，装备即装备名。</summary>
     public string ItemName { get; set; } = "";
@@ -143,7 +146,15 @@ public sealed class ItemParseResult
     public List<ItemMatchCandidate> MatchCandidates { get; } = [];
     public List<ParsedItemAffix> ExplicitAffixes { get; } = [];
     public int ExplicitAffixCount => ExplicitAffixes.Count;
+    public int HeaderLineCount => _headerLineCount;
+    public int RecognizedExplicitHeaderCount => _recognizedExplicitHeaderCount;
     internal bool IsFractured { get; set; }
+
+    internal void RecordHeaderLine(bool recognized)
+    {
+        _headerLineCount++;
+        if (recognized) _recognizedExplicitHeaderCount++;
+    }
 
     /// <summary>可堆叠通货/道具的正文是效果列表与使用说明，不是词缀，只能按名称匹配。</summary>
     public bool IsCurrencyItem => Rarity == ItemRarity.Currency;
@@ -175,6 +186,13 @@ public enum Mode3StartDecision
 
 public static class CraftDecisions
 {
+    internal static CraftTransitionReason GetAffixHeaderIssue(ItemParseResult item)
+    {
+        if (item.RecognizedExplicitHeaderCount > 0) return CraftTransitionReason.None;
+        if (item.HeaderLineCount > 0) return CraftTransitionReason.NoRecognizedExplicitAffixHeaders;
+        return item.Rarity == ItemRarity.Normal ? CraftTransitionReason.None : CraftTransitionReason.MissingAdvancedAffixHeaders;
+    }
+
     /// <summary>
     /// 保持原改造命中门槛：没有命中或排除命中继续；一词缀有命中去增幅，
     /// 两词缀直接终检。未识别词缀数量不能被当作一条而误用增幅。

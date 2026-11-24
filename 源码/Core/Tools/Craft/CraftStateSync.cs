@@ -16,8 +16,19 @@ public enum CraftCurrencyOperation
 /// <summary>用于通货转换校验的最小物品状态。</summary>
 public readonly record struct CraftItemState(ItemRarity Rarity, int ExplicitAffixCount);
 
-/// <summary>通货转换校验结果；Reason 用于日志和安全停止提示。</summary>
-public readonly record struct CraftTransitionCheck(bool Accepted, string Reason);
+public enum CraftTransitionReason
+{
+    None,
+    UnchangedText,
+    RarityMismatch,
+    MissingAdvancedAffixHeaders,
+    NoRecognizedExplicitAffixHeaders,
+    AffixCountMismatch,
+}
+
+/// <summary>通货转换校验结果与观测证据。改造的同步校验通过时也可带有词缀头问题。</summary>
+public readonly record struct CraftTransitionCheck(bool Accepted, CraftTransitionReason Reason,
+    ItemRarity ExpectedRarity, ItemRarity ActualRarity, int HeaderLineCount, int RecognizedExplicitHeaderCount);
 
 /// <summary>
 /// Craft 物品状态同步策略。仅包含纯函数和时序常量，便于在不发送真实输入的情况下回归验证。
@@ -59,41 +70,56 @@ public static class CraftStateSync
     /// 先要求完整文本发生变化，再检查稀有度和真实显式词缀数。
     /// </summary>
     public static CraftTransitionCheck CheckTransition(CraftCurrencyOperation operation,
-        CraftItemState before, CraftItemState after, bool textChanged)
+        CraftItemState before, CraftItemState after, bool textChanged, ItemParseResult? observed = null)
     {
-        if (!textChanged)
-            return new(false, "完整物品文本仍与点击前相同");
+        var expectedRarity = operation switch
+        {
+            CraftCurrencyOperation.Alteration or CraftCurrencyOperation.Augmentation or CraftCurrencyOperation.Transmutation => ItemRarity.Magic,
+            CraftCurrencyOperation.Scouring => ItemRarity.Normal,
+            CraftCurrencyOperation.Alchemy or CraftCurrencyOperation.Regal or CraftCurrencyOperation.Exalted => ItemRarity.Rare,
+            _ => ItemRarity.Unknown,
+        };
 
-        var accepted = operation switch
+        if (!textChanged)
+            return Result(false, CraftTransitionReason.UnchangedText);
+
+        var beforeRarityMatches = operation switch
         {
             CraftCurrencyOperation.AnyChange => true,
-            CraftCurrencyOperation.Alteration =>
-                before.Rarity == ItemRarity.Magic && after.Rarity == ItemRarity.Magic,
-            CraftCurrencyOperation.Augmentation =>
-                before.Rarity == ItemRarity.Magic && before.ExplicitAffixCount == 1 &&
-                after.Rarity == ItemRarity.Magic && after.ExplicitAffixCount == 2,
-            CraftCurrencyOperation.Scouring =>
-                before.Rarity is ItemRarity.Magic or ItemRarity.Rare &&
-                after.Rarity == ItemRarity.Normal && after.ExplicitAffixCount == 0,
-            CraftCurrencyOperation.Transmutation =>
-                before.Rarity == ItemRarity.Normal &&
-                after.Rarity == ItemRarity.Magic && after.ExplicitAffixCount is 1 or 2,
-            CraftCurrencyOperation.Alchemy =>
-                before.Rarity == ItemRarity.Normal &&
-                after.Rarity == ItemRarity.Rare && after.ExplicitAffixCount > 0,
-            CraftCurrencyOperation.Regal =>
-                before.Rarity == ItemRarity.Magic && after.Rarity == ItemRarity.Rare &&
-                after.ExplicitAffixCount == before.ExplicitAffixCount + 1,
-            CraftCurrencyOperation.Exalted =>
-                before.Rarity == ItemRarity.Rare && after.Rarity == ItemRarity.Rare &&
-                after.ExplicitAffixCount == before.ExplicitAffixCount + 1,
+            CraftCurrencyOperation.Alteration or CraftCurrencyOperation.Augmentation or CraftCurrencyOperation.Regal =>
+                before.Rarity == ItemRarity.Magic,
+            CraftCurrencyOperation.Scouring => before.Rarity is ItemRarity.Magic or ItemRarity.Rare,
+            CraftCurrencyOperation.Transmutation or CraftCurrencyOperation.Alchemy => before.Rarity == ItemRarity.Normal,
+            CraftCurrencyOperation.Exalted => before.Rarity == ItemRarity.Rare,
             _ => false,
         };
 
-        if (accepted) return new(true, "");
-        return new(false,
-            $"状态转换不符合 {operation}：" +
-            $"{before.Rarity}/{before.ExplicitAffixCount} → {after.Rarity}/{after.ExplicitAffixCount}");
+        var afterRarityMatches = operation == CraftCurrencyOperation.AnyChange || after.Rarity == expectedRarity;
+        var headerIssue = CraftTransitionReason.None;
+        if (observed is not null && afterRarityMatches &&
+            operation is CraftCurrencyOperation.Alteration or CraftCurrencyOperation.Augmentation or CraftCurrencyOperation.Transmutation)
+            headerIssue = CraftDecisions.GetAffixHeaderIssue(observed);
+
+        if (!beforeRarityMatches || !afterRarityMatches)
+            return Result(false, headerIssue != CraftTransitionReason.None ? headerIssue : CraftTransitionReason.RarityMismatch);
+
+        var countMatches = operation switch
+        {
+            CraftCurrencyOperation.Augmentation => before.ExplicitAffixCount == 1 && after.ExplicitAffixCount == 2,
+            CraftCurrencyOperation.Scouring => after.ExplicitAffixCount == 0,
+            CraftCurrencyOperation.Transmutation => after.ExplicitAffixCount is 1 or 2,
+            CraftCurrencyOperation.Alchemy => after.ExplicitAffixCount > 0,
+            CraftCurrencyOperation.Regal or CraftCurrencyOperation.Exalted =>
+                after.ExplicitAffixCount == before.ExplicitAffixCount + 1,
+            _ => true,
+        };
+
+        if (headerIssue != CraftTransitionReason.None) return Result(countMatches, headerIssue);
+        return Result(countMatches, countMatches ? CraftTransitionReason.None : CraftTransitionReason.AffixCountMismatch);
+
+        CraftTransitionCheck Result(bool accepted, CraftTransitionReason reason)
+            => new(accepted, reason, expectedRarity, after.Rarity,
+                observed?.HeaderLineCount ?? 0, observed?.RecognizedExplicitHeaderCount ?? 0);
     }
 
     internal static string NormalizeItemText(string text)
