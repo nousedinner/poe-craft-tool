@@ -133,7 +133,7 @@ internal static partial class CraftFlowChecks
         }
     }
 
-    public static void ConstantTextStopsOnTheTwentiethWindow(string directory)
+    public static void ConstantTextStopsOnTheTenthWindow(string directory)
     {
         var baseline = Item("魔法", "+9 最大魔力");
         foreach (var mode in new[] { CraftMode.Single, CraftMode.Harvest })
@@ -141,22 +141,22 @@ internal static partial class CraftFlowChecks
             var harvest = mode == CraftMode.Harvest;
             var path = Path.Combine(directory, mode.ToString());
             var environment = new CraftTestEnvironment(path) { CopyReply = (_, _) => baseline };
-            var result = Run(Rules(mode, "最大生命"), environment, expectSuccess: false, expectedUseCount: harvest ? 21 : 20);
-            Require(environment.Clicks.Count == (harvest ? 0 : 20) && environment.BenchClicks.Count == (harvest ? 21 : 0) &&
+            var result = Run(Rules(mode, "最大生命"), environment, expectSuccess: false, expectedUseCount: harvest ? 11 : 10);
+            Require(environment.Clicks.Count == (harvest ? 0 : 10) && environment.BenchClicks.Count == (harvest ? 11 : 0) &&
                     environment.Selections.Count == (harvest ? 0 : 2) &&
-                    result.Contains("连续 20 次点击均未观察到物品变化", StringComparison.Ordinal),
-                $"{mode} 应停在第 20 个窗口，实际 {environment.Clicks.Count + environment.BenchClicks.Count} 击，{result}");
+                    result.Contains("连续 10 次点击均未观察到物品变化", StringComparison.Ordinal),
+                $"{mode} 应停在第 10 个窗口，实际 {environment.Clicks.Count + environment.BenchClicks.Count} 击，{result}");
             using var report = ReadRunReport(path);
             var summary = report.RootElement.GetProperty("summary");
             var segment = report.RootElement.GetProperty("recentStall");
             var windows = segment.GetProperty("windows");
-            Require(summary.GetProperty("sentClicks").GetInt32() == (harvest ? 21 : 20) &&
-                    summary.GetProperty("confirmedTransitions").GetInt32() == 0 && summary.GetProperty("syncFailures").GetInt32() == 20 &&
-                    summary.GetProperty("unchangedWindows").GetInt32() == 20 && summary.GetProperty("longestUnchangedWindowStreak").GetInt32() == 20 &&
-                    summary.GetProperty("supplementClicksSent").GetInt32() == 19 && segment.GetProperty("stopTrigger").GetString() == "StallLimit" &&
-                    windows.GetArrayLength() == 20 && segment.GetProperty("rechecks").GetArrayLength() == 19 &&
+            Require(summary.GetProperty("sentClicks").GetInt32() == (harvest ? 11 : 10) &&
+                    summary.GetProperty("confirmedTransitions").GetInt32() == 0 && summary.GetProperty("syncFailures").GetInt32() == 10 &&
+                    summary.GetProperty("unchangedWindows").GetInt32() == 10 && summary.GetProperty("longestUnchangedWindowStreak").GetInt32() == 10 &&
+                    summary.GetProperty("supplementClicksSent").GetInt32() == 9 && segment.GetProperty("stopTrigger").GetString() == "StallLimit" &&
+                    windows.GetArrayLength() == 10 && segment.GetProperty("rechecks").GetArrayLength() == 9 &&
                     windows[0].GetProperty("clickNumber").GetInt32() == (harvest ? 2 : 1) &&
-                    windows[19].GetProperty("clickNumber").GetInt32() == (harvest ? 21 : 20),
+                    windows[9].GetProperty("clickNumber").GetInt32() == (harvest ? 11 : 10),
                 $"{mode} 报告须按实际发送计数，庄园首份观察单独保留。实际 {summary}");
             using var diagnostic = JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(Path.Combine(path, "diag"), "*.json").Single()));
             var details = diagnostic.RootElement;
@@ -174,14 +174,14 @@ internal static partial class CraftFlowChecks
         var hit = baseline.Replace("+62(60-64) 最大魔力",
             "+62(60-64) 最大魔力\n{ 后缀属性 \"样本\" }\n+20% 冰霜抗性", StringComparison.Ordinal);
         var environment = new CraftTestEnvironment(directory);
-        environment.CopyReply = (_, _) => environment.Clicks.Count < 20 ? baseline : hit;
-        Run(Rules(CraftMode.AltAug, "冰霜抗性"), environment, expectedUseCount: 20);
+        environment.CopyReply = (_, _) => environment.Clicks.Count < 10 ? baseline : hit;
+        Run(Rules(CraftMode.AltAug, "冰霜抗性"), environment, expectedUseCount: 10);
         using var report = ReadRunReport(directory);
         var summary = report.RootElement.GetProperty("summary");
-        Require(environment.Clicks.Count == 20 && environment.Selections.SequenceEqual([20, 20]) &&
-                summary.GetProperty("confirmedTransitions").GetInt32() == 1 && summary.GetProperty("unchangedWindows").GetInt32() == 19 &&
+        Require(environment.Clicks.Count == 10 && environment.Selections.SequenceEqual([20, 20]) &&
+                summary.GetProperty("confirmedTransitions").GetInt32() == 1 && summary.GetProperty("unchangedWindows").GetInt32() == 9 &&
                 report.RootElement.GetProperty("recentStall").GetProperty("stopTrigger").GetString() == "TransitionAccepted",
-            "第 20 击有合格变化时应继续原终检，破碎位照常参与二词缀命中");
+            "第 10 击有合格变化时应继续原终检，破碎位照常参与二词缀命中");
     }
 
     public static void RecoveryRecheckPreventsAnExtraClick(string directory)
