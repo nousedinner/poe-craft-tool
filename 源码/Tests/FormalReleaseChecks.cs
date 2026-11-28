@@ -8,8 +8,8 @@ internal static class FormalReleaseChecks
     {
         var expected = new Dictionary<string, string>
         {
-            // 2026-11-17 用户确认：固定操作延迟的排版，模式选项采用左滑块、右文字。
-            ["Tools/Craft/CraftPage.xaml"] = "D0142CA86F85D9127F2BC12F1313145B5493CF38521A355B92D4AE7C96DCEA0F",
+            // B2 预期变更：新增洗地图模式与目标组编辑；固定延迟、左滑块右文字和页脚契约保持。
+            ["Tools/Craft/CraftPage.xaml"] = "1110CAFFBCF84E101F04F11AE01923DA8A36B1DBA674D57AF4B12CBDDEA20D0F",
         };
         // 已确认的 XAML 布局和文字保持。架构重构允许 C# 实现变化：
         // 动态布局由 AppearanceChecks 的真实 WPF 检查保护，配置/运行由架构回归保护。
