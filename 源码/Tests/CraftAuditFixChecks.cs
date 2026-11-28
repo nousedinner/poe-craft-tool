@@ -291,7 +291,7 @@ internal static class CraftAuditFixChecks
                     cancellation.Token, startedOnFracturedItem: true)
                     .GetAwaiter().GetResult();
                 Equal(0, queue.Count, "符合条件的改造应在指定的有效复制次数内完成");
-                return item;
+                return item.Item!;
             }
 
             void RequireRegularFailure(CraftItemSnapshot baseline, CraftCurrencyOperation operation,
@@ -299,17 +299,13 @@ internal static class CraftAuditFixChecks
             {
                 var copies = 0;
                 environment.CopyReply = (_, _) => ++copies == 2 && secondCopy is not null ? secondCopy : baseline.Text;
-                try
-                {
-                    run.WaitForExpectedTransitionAsync(baseline, operation, "测试通货", cancellation.Token,
-                        startedOnFracturedItem).GetAwaiter().GetResult();
-                }
-                catch (InvalidOperationException error) when (error.Message.Contains("未观察到预期物品变化", StringComparison.Ordinal))
-                {
-                    Equal(10, copies, "常规校验仍按默认阈值拒绝相同或异常的转换");
-                    return;
-                }
-                throw new InvalidOperationException("常规校验不能按相同文本放行");
+                var result = run.WaitForExpectedTransitionAsync(baseline, operation, "测试通货", cancellation.Token,
+                    startedOnFracturedItem).GetAwaiter().GetResult();
+                Equal(secondCopy is null ? CraftObservationOutcome.Unchanged : CraftObservationOutcome.Failed,
+                    result.Outcome, "常规校验不会直接接受相同文本");
+                Equal(secondCopy is null ? CraftWindowStopTrigger.ObservationBudget : CraftWindowStopTrigger.RejectionLimit,
+                    result.Window.StopTrigger, "只有读到不同但不相容的文本才使用有效拒绝阈值");
+                Require(secondCopy is null ? copies > 10 : copies == 10, $"实际复制次数 {copies}");
             }
         }
     });

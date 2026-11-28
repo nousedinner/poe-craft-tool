@@ -28,7 +28,7 @@ internal static class StopDiagnostics
 
     internal static async Task CaptureAsync(ICraftEnvironment environment, CraftRunRequest request, int clickNumber,
         string activeCurrency, string phase, CraftCurrencyOperation operation, CraftItemSnapshot baseline,
-        int attempts, int rejectedCopies, int emptyCopies, long elapsedMs, int budgetMs, int rejectionLimit,
+        CraftObservationWindow observation,
         string lastReason, Func<string, CraftItemSnapshot> parseItem, CancellationToken token)
     {
         if (token.IsCancellationRequested) return;
@@ -53,8 +53,11 @@ internal static class StopDiagnostics
             {
                 schemaVersion = 1, kind = Kind, build = Build, runId = request.Id,
                 mode = request.Rules.Mode.ToString(), clickNumber, currency, currencyName = Currency.Label(currency),
-                phase, operation = operation.ToString(), attempts, rejectedCopies, emptyCopies, elapsedMs, budgetMs,
-                rejectionLimit, lastReason,
+                phase, operation = operation.ToString(), observation.Attempts,
+                rejectedCopies = observation.Same + observation.Different,
+                sameCopies = observation.Same, emptyCopies = observation.Empty, differentRejectedCopies = observation.Different,
+                stopTrigger = observation.StopTrigger.ToString(), observation.ElapsedMs, observation.BudgetMs,
+                observation.RejectionLimit, lastReason,
                 baseline = new
                 {
                     rarity = baseline.Parsed.Rarity.ToString(), baseline.Parsed.ExplicitAffixCount,

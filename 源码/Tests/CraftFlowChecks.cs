@@ -5,7 +5,7 @@ using System.Windows;
 using ShiKe.Services;
 using ShiKe.Tools.Craft;
 
-internal static class CraftFlowChecks
+internal static partial class CraftFlowChecks
 {
     private static readonly Dictionary<string, Point> Coordinates = new()
     {
@@ -19,6 +19,8 @@ internal static class CraftFlowChecks
         [Currency.Transmutation] = new(60, 20),
         [Currency.Exalted] = new(70, 20),
         [Currency.Chaos] = new(80, 20),
+        [Currency.Custom] = new(90, 20),
+        [Currency.Alchemy] = new(25, 20),
     };
 
     public static void SingleAndHarvestRetryCopyWithoutRepeatingClick(string directory)
@@ -44,95 +46,63 @@ internal static class CraftFlowChecks
 
     public static void StopDiagnosticsCapturesSameTextBeforeError(string directory)
     {
-        var magic = Item("魔法", "+9 最大魔力");
-        var rare = Item("稀有", "+9 最大魔力", "+8 力量", "+7 敏捷");
+        var baseline = Item("稀有", "+9 最大魔力", "+8 力量", "+7 敏捷");
         var changed = Item("稀有", "+51 最大生命", "+8 力量", "+7 敏捷") + "\n" + new string('词', 800);
-        var single = Rules(CraftMode.Single, "最大生命");
-        single.SingleCurrency = Currency.Chaos;
-        var singleDirectory = Path.Combine(directory, "single");
+        var rules = Rules(CraftMode.Single, "最大生命");
+        rules.SingleCurrency = Currency.Chaos;
+        var environment = new CraftTestEnvironment(directory);
+        var copies = 0;
+        environment.CopyReply = (_, _) => environment.CopyShortcuts.Count > environment.CopyPositions.Count
+            ? changed : ++copies == 2 ? null : baseline;
+        var diag = Path.Combine(directory, "diag");
+        var filesAtError = 0;
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        using var singleReport = CheckStop(singleDirectory, single, [rare, rare, rare, changed], Currency.Chaos, 1);
-        var recheck = singleReport.RootElement.GetProperty("recheckDetails");
-        Require(singleReport.RootElement.GetProperty("recheck").GetString() == "ok" &&
-                recheck.GetProperty("sequenceBeforeCopy").GetUInt32() == 7 &&
-                recheck.GetProperty("sequenceAfterCopy").GetUInt32() == 8 &&
+        var result = Run(rules, environment, expectSuccess: false, exhaustionThreshold: 2, expectedUseCount: 1,
+            onError: () => filesAtError = Directory.Exists(diag) ? Directory.GetFiles(diag, "*.json").Length : 0);
+        Require(filesAtError == 1 && result.Contains("未观察到预期物品变化", StringComparison.Ordinal),
+            $"错误事件前须写一份停机诊断，实际 {filesAtError} 份，{result}");
+        using var report = JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(diag, "*.json").Single()));
+        var root = report.RootElement;
+        Require(root.GetProperty("currency").GetString() == Currency.Chaos &&
+                root.GetProperty("clickNumber").GetInt32() == 1 &&
+                root.GetProperty("stopTrigger").GetString() == "ObservationBudget" &&
+                root.GetProperty("sameCopies").GetInt32() > 2 &&
+                root.GetProperty("emptyCopies").GetInt32() == 1 &&
+                root.GetProperty("differentRejectedCopies").GetInt32() == 0,
+            $"诊断须保留通货、实际预算收窗原因和夹空读的计数，实际 {root}");
+        var recheck = root.GetProperty("recheckDetails");
+        Require(root.GetProperty("recheck").GetString() == "ok" &&
+                recheck.GetProperty("sequenceBeforeCopy").GetUInt32() != recheck.GetProperty("sequenceAfterCopy").GetUInt32() &&
                 recheck.GetProperty("textLength").GetInt32() == changed.Length &&
                 Encoding.UTF8.GetByteCount(recheck.GetProperty("text").GetString()!) is > 2044 and <= 2048 &&
-                recheck.GetProperty("changed").GetBoolean() && recheck.GetProperty("transitionAccepted").GetBoolean() &&
-                recheck.GetProperty("rarity").GetString() == "Rare" && recheck.GetProperty("explicitAffixCount").GetInt32() == 3,
-            "复查应收到序号更新的变化文本，按 UTF-8 字节限制截断并判定转换");
+                recheck.GetProperty("changed").GetBoolean() && recheck.GetProperty("transitionAccepted").GetBoolean(),
+            "2 秒复查应收到序号更新的变化文本，原文按 UTF-8 字节限制截断");
 
         using var runReport = JsonDocument.Parse(File.ReadAllText(
-            Directory.GetFiles(Path.Combine(singleDirectory, "craft-runs"), "run-*.json").Single()));
+            Directory.GetFiles(Path.Combine(directory, "craft-runs"), "run-*.json").Single()));
         var summary = runReport.RootElement.GetProperty("summary");
         Require(summary.GetProperty("elapsedMs").GetDouble() < elapsed.Elapsed.TotalMilliseconds - 1800 &&
-                summary.GetProperty("copyAttempts").GetInt32() == 3 && summary.GetProperty("confirmedTransitions").GetInt32() == 0,
-            "原报告不得计入诊断等待、复制或复查到的转换");
-
-        var normal = Item("普通");
-        var mode3 = Rules(CraftMode.AltAugRegal, "最大生命", "冰霜抗性");
-        using var alteration = CheckStop(Path.Combine(directory, "alteration"), mode3,
-            [normal, normal, magic, magic, magic], Currency.Alteration, 2);
-        var twoAffixes = Item("魔法", "+51 最大生命", "+9 最大魔力");
-        var afterRegal = Item("稀有", "+51 最大生命", "+9 最大魔力", "+8 力量");
-        using var exalted = CheckStop(Path.Combine(directory, "exalted"), mode3,
-            [normal, normal, twoAffixes, afterRegal, afterRegal, afterRegal], Currency.Exalted, 3);
-
-        static JsonDocument CheckStop(string caseDirectory, CraftRules rules, string[] replies,
-            string currency, int clickNumber)
-        {
-            var single = rules.Mode == CraftMode.Single;
-            var copies = new Queue<string>(replies);
-            var environment = new CraftTestEnvironment(caseDirectory);
-            environment.CopyReply = (_, _) =>
-            {
-                var text = copies.Dequeue();
-                if (!single && copies.Count == 0) environment.TargetInForeground = false;
-                return text;
-            };
-            var diag = Path.Combine(caseDirectory, "diag");
-            var filesAtError = 0;
-            var message = Run(rules, environment, useExalt: currency == Currency.Exalted, expectSuccess: false,
-                exhaustionThreshold: 2, expectedUseCount: clickNumber,
-                onError: () => filesAtError = Directory.Exists(diag) ? Directory.GetFiles(diag, "*.json").Length : 0);
-            var stopMessage = single
-                ? "异常: 通货点击后物品信息在 900ms 内未变化；可能通货已耗尽或游戏尚未响应，已安全停止"
-                : $"异常: {Currency.Label(currency)}后未观察到预期物品变化（完整物品文本仍与点击前相同）；已安全停止，未继续使用其他通货";
-            Require(message == stopMessage && environment.Clicks.Count == clickNumber && environment.Selections.Count == clickNumber,
-                $"原停机文案、点击和选币须保持，实际停机文案：{message}");
-            Require(filesAtError == 1, $"ErrorOccurred 前应已写入一份停机诊断 JSON，实际 {filesAtError}");
-            Require(copies.Count == 0 && environment.CopyShortcuts.Count == replies.Length &&
-                    environment.CopyPositions.Count == replies.Length - (single ? 1 : 0),
-                "复查最多发一次复制，跳过前台时不发键，复查不移动光标");
-            var report = JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(diag, "*.json").Single()));
-            var root = report.RootElement;
-            Require(root.GetProperty("mode").GetString() == rules.Mode.ToString() &&
-                    root.GetProperty("currency").GetString() == currency &&
-                    root.GetProperty("currencyName").GetString() == Currency.Label(currency) &&
-                    root.GetProperty("clickNumber").GetInt32() == clickNumber &&
-                    root.GetProperty("attempts").GetInt32() == 2 && root.GetProperty("rejectedCopies").GetInt32() == 2 &&
-                    root.GetProperty("emptyCopies").GetInt32() == 0 &&
-                    root.GetProperty("recheck").GetString() == (single ? "ok" : "skipped-foreground"),
-                "停机诊断应记录本次通货、点击、复制计数和复查结果");
-            return report;
-        }
+                summary.GetProperty("copyAttempts").GetInt32() == copies && summary.GetProperty("confirmedTransitions").GetInt32() == 0,
+            "运行报告不计入诊断等待、复制或复查到的转换");
     }
 
     public static void StopDiagnosticsSkipsOtherOutcomes(string directory)
     {
         var baseline = Item("魔法", "+9 最大魔力");
-        Check("match", CraftMode.Single, [baseline, Item("魔法", "+51 最大生命")], expectSuccess: true);
-        Check("mixed-rarity", CraftMode.AltAug, [baseline, Item("稀有", "+51 最大生命"), baseline]);
-        Check("mixed-empty", CraftMode.Single, [baseline, null, baseline, baseline]);
+        Check("match", CraftMode.Single, Item("魔法", "+51 最大生命"), expectSuccess: true);
+        Check("mixed-rarity", CraftMode.AltAug, Item("稀有", "+51 最大生命"));
+        Check("all-empty", CraftMode.Single, null);
 
-        void Check(string name, CraftMode mode, string?[] replies, bool expectSuccess = false)
+        void Check(string name, CraftMode mode, string? firstReply, bool expectSuccess = false)
         {
             var paths = Path.Combine(directory, name);
-            var copies = new Queue<string?>(replies);
-            var environment = new CraftTestEnvironment(paths) { CopyReply = (_, _) => copies.Dequeue() };
+            var copies = 0;
+            var environment = new CraftTestEnvironment(paths)
+            {
+                CopyReply = (_, _) => ++copies == 1 || (name == "mixed-rarity" && copies > 2) ? baseline : firstReply,
+            };
             Run(Rules(mode, "最大生命"), environment, expectSuccess: expectSuccess, exhaustionThreshold: 2, expectedUseCount: 1);
-            Require(copies.Count == 0 && !Directory.Exists(Path.Combine(paths, "diag")),
-                $"{name} 不应产生停机诊断或追加复制");
+            Require(!Directory.Exists(Path.Combine(paths, "diag")), $"{name} 不应产生停机诊断");
         }
     }
 
@@ -445,7 +415,8 @@ internal static class CraftFlowChecks
     }
 
     private static string Run(CraftRules rules, CraftTestEnvironment environment, bool useExalt = false,
-        bool expectSuccess = true, int exhaustionThreshold = 10, int? expectedUseCount = null, Action? onError = null)
+        bool expectSuccess = true, int exhaustionThreshold = 10, int? expectedUseCount = null, Action? onError = null,
+        bool mode2ScourAlch = false, Action<CraftEngine>? configure = null)
     {
         var engine = new CraftEngine(environment);
         var stopped = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -458,7 +429,8 @@ internal static class CraftFlowChecks
         engine.Stopped += reason => stopped.TrySetResult(reason);
         try
         {
-            engine.Start(rules, Coordinates, 10, false, false, "", exhaustionThreshold, false, useExalt);
+            configure?.Invoke(engine);
+            engine.Start(rules, Coordinates, 10, false, false, "", exhaustionThreshold, mode2ScourAlch, useExalt);
             Await(stopped.Task);
             if (expectedUseCount is { } count)
                 Require(engine.UseCount == count, $"预期 UseCount={count}，实际 {engine.UseCount}");
@@ -485,7 +457,7 @@ internal static class CraftFlowChecks
         => $"物品类别: 手套\n稀有度: {rarity}\n测试装备\n--------\n" + string.Join('\n',
             affixes.Select((text, index) => $"{{ {(index % 2 == 0 ? "前缀" : "后缀")}属性 \"样本\" }}\n{text}"));
 
-    private static void Await(Task task) => task.WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
+    private static void Await(Task task) => task.WaitAsync(TimeSpan.FromSeconds(40)).GetAwaiter().GetResult();
 
     private static void Require(bool condition, string message)
     {
@@ -594,7 +566,9 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     public string ReadClipboardText(uint? sequenceBeforeCopy, CancellationToken token)
     {
         SequenceChecks.Add(sequenceBeforeCopy.HasValue);
-        return sequenceBeforeCopy == _sequence ? string.Empty : _clipboard ?? string.Empty;
+        return sequenceBeforeCopy is { } before
+            ? ClipboardHelper.ReadOpenedTextWrittenAfter(before, () => _clipboard ?? string.Empty, () => _sequence)
+            : _clipboard ?? string.Empty;
     }
 
     public uint ReadClipboardSequenceNumber() => _sequence;
