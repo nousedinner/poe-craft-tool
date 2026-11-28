@@ -156,7 +156,7 @@ internal static partial class ItemParsingChecks
             ("稀有度: 未知", ItemRarity.Unknown),
         })
             Equal(expected, AffixEngine.ParseItem(text).Rarity, $"稀有度解析错误：{text}");
-        Equal(Mode3StartDecision.StopUnsupported,
+        Equal(FlowRoute.Stop,
             CraftDecisions.BeforeMode3(AffixEngine.ParseItem("稀有度: 傳奇").Rarity),
             "繁体传奇仍须拒绝自动洗装");
     }
@@ -177,12 +177,12 @@ internal static partial class ItemParsingChecks
 
         var parsed1 = AffixEngine.ParseItem(magic1);
         var result1 = AffixEngine.CheckAffixes(parsed1, rules);
-        Equal(Mode3MagicDecision.UseAugmentation,
+        Equal(FlowRoute.Next(Currency.Augmentation),
             CraftDecisions.AfterAlteration(parsed1.ExplicitAffixCount, result1.PrimaryHits + result1.SecondaryHits, threshold),
             "一条繁体词缀命中应选择增幅");
         var parsed2 = AffixEngine.ParseItem(magic2);
         var result2 = AffixEngine.CheckAffixes(parsed2, rules);
-        Equal(Mode3MagicDecision.ProceedToRegal,
+        Equal(FlowRoute.Next(Currency.Regal),
             CraftDecisions.AfterAlteration(parsed2.ExplicitAffixCount, result2.PrimaryHits + result2.SecondaryHits, threshold),
             "两条繁体词缀达阈值应选择富豪");
         Require(!result2.MeetsFinalRules(rules), "魔法阶段主2次0还未满足主2次1终检");

@@ -58,6 +58,33 @@ internal static partial class ItemParsingChecks
 
 internal static partial class CraftFlowChecks
 {
+    public static void RegalMissContinuesToExaltAndCompletes(string directory)
+        => AssertRegalExaltRoute(directory, exaltMatches: true);
+
+    public static void RegalAndExaltMissReturnToScouring(string directory)
+        => AssertRegalExaltRoute(directory, exaltMatches: false);
+
+    private static void AssertRegalExaltRoute(string directory, bool exaltMatches)
+    {
+        var normal = Item("普通");
+        var magic = Item("魔法", "+51 最大生命", "+20% 冰霜抗性");
+        var regalMiss = Item("稀有", "+51 最大生命", "+20% 冰霜抗性", "+7 力量");
+        var afterExalt = Item("稀有", "+51 最大生命", "+20% 冰霜抗性", "+7 力量",
+            exaltMatches ? "+10% 移动速度" : "+8 智慧");
+        var replies = new List<string> { normal, magic, regalMiss, afterExalt };
+        if (!exaltMatches) replies.AddRange([normal, magic, Item("稀有", "+51 最大生命", "+20% 冰霜抗性", "+10% 移动速度")]);
+        var environment = new CraftTestEnvironment(directory);
+        environment.CopyReply = (_, _) => replies[Math.Min(environment.Clicks.Count, replies.Count - 1)];
+        Run(Rules(CraftMode.AltAugRegal, "最大生命", "冰霜抗性", "移动速度"), environment, useExalt: true);
+        var expected = exaltMatches ? new[] { 60, 40, 70 } : new[] { 60, 40, 70, 50, 60, 40 };
+        Require(environment.Selections.SequenceEqual(expected) &&
+                environment.Clicks.SequenceEqual(expected.Select(position => (position, false))) &&
+                environment.CopyShortcuts.Count == (exaltMatches ? 5 : 9) &&
+                environment.ShiftHolds == expected.Length && environment.ShiftReleases == expected.Length &&
+                environment.AltHolds == 0 && environment.AltReleases == 0 && !environment.IsShiftHeld,
+            "富豪未达标必须继续崇高；崇高仍未达标才重铸。选币、点击、复制和修饰键次数须保持");
+    }
+
     public static void GoalMapGoldenTrajectories(string directory)
     {
         var expected = ItemParsingChecks.ReadCraftFixture("trajectories")["cases"];

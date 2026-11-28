@@ -170,21 +170,6 @@ public sealed class ItemParseResult
     public bool IsCurrencyItem => Rarity == ItemRarity.Currency;
 }
 
-/// <summary>Mode 3 魔法阶段下一步；纯判定便于在不发送键鼠输入时验证状态机。</summary>
-public enum Mode3MagicDecision
-{
-    ContinueAlteration,
-    UseAugmentation,
-    ProceedToRegal,
-}
-
-public enum Mode3StartDecision
-{
-    ContinueFromNormal,
-    ScourFirst,
-    StopUnsupported,
-}
-
 public static class CraftDecisions
 {
     internal static CraftTransitionReason GetAffixHeaderIssue(ItemParseResult item)
@@ -212,37 +197,29 @@ public static class CraftDecisions
         => !hasExclude && explicitAffixCount >= 2 && hits < threshold;
 
     /// <summary>Mode 3 每次启动都先确认底材状态；蓝/黄装先重铸，其他未知状态拒绝盲点。</summary>
-    public static Mode3StartDecision BeforeMode3(ItemRarity rarity) => rarity switch
-    {
-        ItemRarity.Normal => Mode3StartDecision.ContinueFromNormal,
-        ItemRarity.Magic or ItemRarity.Rare => Mode3StartDecision.ScourFirst,
-        _ => Mode3StartDecision.StopUnsupported,
-    };
+    public static FlowRoute BeforeMode3(ItemRarity rarity)
+        => FlowPolicies.RarityPrep(rarity, ItemRarity.Normal, canUsePrep: true,
+            next: FlowRoute.Next(Currency.Transmutation));
 
     /// <summary>
     /// 蜕变后必须先检查新生成的魔法词缀，再决定直接富豪、增幅或进入改造循环。
     /// 排除词缀在魔法阶段仍使用“跳过并继续改造”的既定语义。
     /// </summary>
-    public static Mode3MagicDecision AfterTransmutation(
+    public static FlowRoute AfterTransmutation(
         int explicitAffixCount, int hits, int threshold, bool hasExclude)
-        => hasExclude
-            ? Mode3MagicDecision.ContinueAlteration
-            : AfterAlteration(explicitAffixCount, hits, threshold);
+        => AfterAlteration(explicitAffixCount, hits, threshold, hasExclude);
 
     /// <summary>改造后：两词缀达到阈值去富豪；一词缀至少一命中才允许增幅。</summary>
-    public static Mode3MagicDecision AfterAlteration(int explicitAffixCount, int hits, int threshold)
-    {
-        if (explicitAffixCount >= 2)
-            return hits >= threshold ? Mode3MagicDecision.ProceedToRegal : Mode3MagicDecision.ContinueAlteration;
-        if (explicitAffixCount == 1 && hits >= 1)
-            return Mode3MagicDecision.UseAugmentation;
-        return Mode3MagicDecision.ContinueAlteration;
-    }
+    public static FlowRoute AfterAlteration(int explicitAffixCount, int hits, int threshold, bool hasExclude = false)
+        => FlowPolicies.AffixProgression(explicitAffixCount, hits, hasExclude, goal: false,
+            allowedCounts: count => count >= 0, goalMin: 2, gate: count => count >= threshold,
+            singleHit: FlowRoute.Next(Currency.Augmentation), overflow: FlowRoute.Repeat,
+            onGoal: FlowRoute.Next(Currency.Regal));
 
     /// <summary>增幅后先排除再判断魔法阶段阈值；即使已满足最终规则也必须先经过富豪。</summary>
-    public static Mode3MagicDecision AfterAugmentation(int hits, int threshold, bool hasExclude = false)
-        => !hasExclude && hits >= threshold
-            ? Mode3MagicDecision.ProceedToRegal : Mode3MagicDecision.ContinueAlteration;
+    public static FlowRoute AfterAugmentation(int hits, int threshold, bool hasExclude = false)
+        => FlowPolicies.GoalStep(!hasExclude && hits >= threshold,
+            FlowRoute.Next(Currency.Regal), FlowRoute.Next(Currency.Alteration));
 }
 
 /// <summary>完整洗装规则（对齐 Python CraftRules + validate）。</summary>

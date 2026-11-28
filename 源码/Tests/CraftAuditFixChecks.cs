@@ -244,10 +244,10 @@ internal static class CraftAuditFixChecks
                 "{ 后缀属性 \"测试后缀\" (等阶: 1) }\n禁用");
             var result = AffixEngine.CheckAffixes(item, rules);
             Require(result.HasExclude, "样本必须触发实际解析后的排除匹配");
-            Equal(Mode3MagicDecision.ContinueAlteration,
+            Equal(FlowRoute.Next(Currency.Alteration),
                 CraftDecisions.AfterAugmentation(result.TotalHits, Math.Max(0, total - 1), result.HasExclude),
                 "增幅排除命中不能因阈值为零而进入富豪");
-            Equal(Mode3MagicDecision.ProceedToRegal,
+            Equal(FlowRoute.Next(Currency.Regal),
                 CraftDecisions.AfterAugmentation(Math.Max(0, total - 1), Math.Max(0, total - 1), false),
                 "无排除且达阈值仍必须进入富豪，保留原边界");
         }

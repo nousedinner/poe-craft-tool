@@ -32,6 +32,8 @@ var tests = new (string Name, Action Run)[]
     ("Phase A GoalStep支持继续加工等任意去向", CraftLoopChecks.FlowGoalStepAllowsEveryDestinationIncludingFurtherProcessing),
     ("Phase A AffixProgression双模式参数矩阵", CraftLoopChecks.FlowAffixProgressionMatchesMode2AndMode3ParameterMatrices),
     ("Phase A 稀有度准备和补满策略权限矩阵", CraftLoopChecks.FlowRarityPrepAndFillSlotsRespectPermissionsAndBrokenGoals),
+    ("Phase A 富豪未达标到崇高达标完成", () => WithTempDirectory(CraftFlowChecks.RegalMissContinuesToExaltAndCompletes)),
+    ("Phase A 富豪与崇高均未达标才重铸", () => WithTempDirectory(CraftFlowChecks.RegalAndExaltMissReturnToScouring)),
     ("工具必须明确声明唯一的运行或纯页面能力", LifecycleDeclarationChecks.RegistrationRequiresExactlyOneLifecycleDeclaration),
     ("未知生命周期不能默认放行运行设置或更新", LifecycleDeclarationChecks.UndeclaredLifecyclesFailClosedEvenWithoutRegistry),
     ("新工具ID不能覆盖旧配置字段", LifecycleDeclarationChecks.LegacySettingsNamesCannotBeUsedAsToolIds),
@@ -1296,49 +1298,49 @@ static void HideoutCommandRoundTrip()
 
 static void Mode3AlterationDecisionMatrix()
 {
-    Equal(Mode3MagicDecision.ProceedToRegal, CraftDecisions.AfterAlteration(2, 2, 2), "两词缀达阈值应去富豪");
-    Equal(Mode3MagicDecision.ContinueAlteration, CraftDecisions.AfterAlteration(2, 1, 2), "两词缀不足阈值应继续改造");
-    Equal(Mode3MagicDecision.UseAugmentation, CraftDecisions.AfterAlteration(1, 1, 2), "一词缀有命中应增幅");
-    Equal(Mode3MagicDecision.ContinueAlteration, CraftDecisions.AfterAlteration(1, 0, 2), "一词缀无命中应继续改造");
+    Equal(FlowRoute.Next(Currency.Regal), CraftDecisions.AfterAlteration(2, 2, 2), "两词缀达阈值应去富豪");
+    Equal(FlowRoute.Repeat, CraftDecisions.AfterAlteration(2, 1, 2), "两词缀不足阈值应继续改造");
+    Equal(FlowRoute.Next(Currency.Augmentation), CraftDecisions.AfterAlteration(1, 1, 2), "一词缀有命中应增幅");
+    Equal(FlowRoute.Repeat, CraftDecisions.AfterAlteration(1, 0, 2), "一词缀无命中应继续改造");
 }
 
 static void Mode3TransmutationDecisionMatrix()
 {
-    Equal(Mode3MagicDecision.ContinueAlteration,
+    Equal(FlowRoute.Repeat,
         CraftDecisions.AfterTransmutation(0, 1, 0, false),
         "零词缀时即使名称命中且阈值为零也应进入改造");
-    Equal(Mode3MagicDecision.ProceedToRegal,
+    Equal(FlowRoute.Next(Currency.Regal),
         CraftDecisions.AfterTransmutation(2, 2, 2, false),
         "蜕变直接得到两条达标词缀时必须跳过改造并进入富豪");
-    Equal(Mode3MagicDecision.UseAugmentation,
+    Equal(FlowRoute.Next(Currency.Augmentation),
         CraftDecisions.AfterTransmutation(1, 1, 2, false),
         "蜕变直接得到单条命中词缀时必须跳过改造并进入增幅");
-    Equal(Mode3MagicDecision.ContinueAlteration,
+    Equal(FlowRoute.Repeat,
         CraftDecisions.AfterTransmutation(2, 1, 2, false),
         "蜕变得到两条但命中不足时才应进入改造");
-    Equal(Mode3MagicDecision.ContinueAlteration,
+    Equal(FlowRoute.Repeat,
         CraftDecisions.AfterTransmutation(2, 2, 2, true),
         "蜕变命中排除词缀时必须进入改造，不能直接富豪");
 }
 
 static void Mode3AugmentationAlwaysProceedsToRegal()
 {
-    Equal(Mode3MagicDecision.ProceedToRegal, CraftDecisions.AfterAugmentation(2, 2), "增幅达阈值必须去富豪");
-    Equal(Mode3MagicDecision.ProceedToRegal, CraftDecisions.AfterAugmentation(3, 2), "即使已满足最终命中也不能在富豪前成功");
-    Equal(Mode3MagicDecision.ContinueAlteration, CraftDecisions.AfterAugmentation(1, 2), "增幅不足阈值应继续改造");
+    Equal(FlowRoute.Next(Currency.Regal), CraftDecisions.AfterAugmentation(2, 2), "增幅达阈值必须去富豪");
+    Equal(FlowRoute.Next(Currency.Regal), CraftDecisions.AfterAugmentation(3, 2), "即使已满足最终命中也不能在富豪前成功");
+    Equal(FlowRoute.Next(Currency.Alteration), CraftDecisions.AfterAugmentation(1, 2), "增幅不足阈值应继续改造");
 }
 
 static void Mode3StartDecisionMatrix()
 {
-    Equal(Mode3StartDecision.ContinueFromNormal, CraftDecisions.BeforeMode3(ItemRarity.Normal),
+    Equal(FlowRoute.Next(Currency.Transmutation), CraftDecisions.BeforeMode3(ItemRarity.Normal),
         "普通物品应直接进入蜕变阶段");
-    Equal(Mode3StartDecision.ScourFirst, CraftDecisions.BeforeMode3(ItemRarity.Magic),
+    Equal(FlowRoute.Next(Currency.Scouring), CraftDecisions.BeforeMode3(ItemRarity.Magic),
         "魔法物品应先重铸");
-    Equal(Mode3StartDecision.ScourFirst, CraftDecisions.BeforeMode3(ItemRarity.Rare),
+    Equal(FlowRoute.Next(Currency.Scouring), CraftDecisions.BeforeMode3(ItemRarity.Rare),
         "稀有物品应先重铸");
-    Equal(Mode3StartDecision.StopUnsupported, CraftDecisions.BeforeMode3(ItemRarity.Unique),
+    Equal(FlowRoute.Stop, CraftDecisions.BeforeMode3(ItemRarity.Unique),
         "传奇物品必须停止");
-    Equal(Mode3StartDecision.StopUnsupported, CraftDecisions.BeforeMode3(ItemRarity.Unknown),
+    Equal(FlowRoute.Stop, CraftDecisions.BeforeMode3(ItemRarity.Unknown),
         "未知稀有度必须停止");
 }
 

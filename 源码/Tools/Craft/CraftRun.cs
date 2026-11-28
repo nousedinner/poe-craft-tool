@@ -1079,7 +1079,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         finally { await ReleaseShiftQuietlyAsync(CancellationToken.None); }
     }
 
-    private async Task<(CraftItemSnapshot Item, Mode3MagicDecision Decision)> RollMode3AlterationsAsync(
+    private async Task<(CraftItemSnapshot Item, FlowRoute Decision)> RollMode3AlterationsAsync(
         CraftItemSnapshot item, int threshold, CancellationToken token)
     {
         await SelectCurrencyAsync(Currency.Alteration, Request.Coordinates[Currency.Alteration], token);
@@ -1091,12 +1091,6 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             {
                 (item, var result) = await RollAlterationAsync(item, step, token);
                 var affixCount = item.Parsed.ExplicitAffixCount;
-                if (result.HasExclude)
-                {
-                    ReportStatus($"#{UseCount} 排除命中，继续改造...");
-                    continue;
-                }
-
                 var hits = result.TotalHits;
                 if (CraftDecisions.ShouldCaptureMode3Miss(affixCount, hits, threshold, result.HasExclude))
                 {
@@ -1104,9 +1098,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                         result, affixCount, threshold, Request.Id, UseCount));
                 }
 
-                var decision = CraftDecisions.AfterAlteration(affixCount, hits, threshold);
-                if (decision != Mode3MagicDecision.ContinueAlteration) return (item, decision);
-                ReportStatus(affixCount >= 2
+                var decision = CraftDecisions.AfterAlteration(affixCount, hits, threshold, result.HasExclude);
+                if (decision != FlowRoute.Repeat) return (item, decision);
+                ReportStatus(result.HasExclude ? $"#{UseCount} 排除命中，继续改造..." : affixCount >= 2
                     ? $"#{UseCount} 2词缀命中{hits}不足{threshold}，继续改造..."
                     : $"#{UseCount} 改造中...");
             }
@@ -1128,9 +1122,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         var startDecision = CraftDecisions.BeforeMode3(initialItem.Rarity);
         _environment.Log($"[引擎] Mode3 初始预检: rarity={initialItem.Rarity}, decision={startDecision}, " +
                          $"affixes={initialItem.ExplicitAffixCount}");
-        if (startDecision == Mode3StartDecision.StopUnsupported)
+        if (startDecision == FlowRoute.Stop)
             throw new CraftRunException("改造＋增幅＋富豪仅适用于普通、魔法及稀有物品。");
-        if (startDecision == Mode3StartDecision.ScourFirst)
+        if (startDecision == FlowRoute.Next(Currency.Scouring))
         {
             ReportStatus("当前为魔法/稀有物品，先重铸为普通物品...", force: true);
             item = await UseMode3CurrencyOnceAsync(Currency.Scouring, CraftCurrencyOperation.Scouring, item, token,
@@ -1153,8 +1147,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                              $"exclude={transmutation.HasExclude}, threshold={threshold}, decision={decision}");
             ReportStatus(decision switch
             {
-                Mode3MagicDecision.ProceedToRegal => $"#{UseCount} 蜕变后命中{MatchCount}，进入富豪...",
-                Mode3MagicDecision.UseAugmentation => $"#{UseCount} 蜕变后单词缀命中，进入增幅...",
+                var nextRoute when nextRoute == FlowRoute.Next(Currency.Regal) => $"#{UseCount} 蜕变后命中{MatchCount}，进入富豪...",
+                var nextRoute when nextRoute == FlowRoute.Next(Currency.Augmentation) => $"#{UseCount} 蜕变后单词缀命中，进入增幅...",
                 _ when affixCount == 0 => $"#{UseCount} 已蜕变为魔法，识别到 0 条显式词缀，开始改造...",
                 _ when transmutation.HasExclude => $"#{UseCount} 蜕变后命中排除，进入改造...",
                 _ => $"#{UseCount} 蜕变后未达阈值，进入改造...",
@@ -1164,9 +1158,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             {
                 token.ThrowIfCancellationRequested();
                 await AwaitForegroundAsync(token);
-                if (decision == Mode3MagicDecision.ContinueAlteration)
+                if (decision == FlowRoute.Repeat || decision == FlowRoute.Next(Currency.Alteration))
                     (item, decision) = await RollMode3AlterationsAsync(item, threshold, token);
-                if (decision == Mode3MagicDecision.ProceedToRegal) break;
+                if (decision == FlowRoute.Next(Currency.Regal)) break;
 
                 item = await UseMode3CurrencyOnceAsync(Currency.Augmentation, CraftCurrencyOperation.Augmentation, item, token,
                     augmented =>
@@ -1174,32 +1168,35 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                         var (result, _) = CheckItem(augmented);
                         MatchCount = result.TotalHits;
                         decision = CraftDecisions.AfterAugmentation(MatchCount, threshold, result.HasExclude);
-                        if (decision != Mode3MagicDecision.ProceedToRegal)
+                        if (decision != FlowRoute.Next(Currency.Regal))
                             ReportStatus(result.HasExclude
                                 ? $"#{UseCount} 增幅后排除命中，继续改造..."
                                 : $"#{UseCount} 增幅后命中{MatchCount}不足{threshold}，继续改造...");
                     });
-                if (decision == Mode3MagicDecision.ProceedToRegal) break;
+                if (decision == FlowRoute.Next(Currency.Regal)) break;
             }
 
-            var matched = false;
-            item = await UseMode3CurrencyOnceAsync(Currency.Regal, CraftCurrencyOperation.Regal, item, token, CheckFinal);
-            if (matched) return;
-            if (Request.UseExalt)
+            var route = FlowRoute.Next(Currency.Regal);
+            item = await UseMode3CurrencyOnceAsync(Currency.Regal, CraftCurrencyOperation.Regal, item, token,
+                confirmed => CheckFinal(confirmed, Request.UseExalt
+                    ? FlowRoute.Next(Currency.Exalted) : FlowRoute.Next(Currency.Scouring)));
+            if (route == FlowRoute.Complete) return;
+            if (route == FlowRoute.Next(Currency.Exalted))
             {
-                item = await UseMode3CurrencyOnceAsync(Currency.Exalted, CraftCurrencyOperation.Exalted, item, token, CheckFinal);
-                if (matched) return;
+                item = await UseMode3CurrencyOnceAsync(Currency.Exalted, CraftCurrencyOperation.Exalted, item, token,
+                    confirmed => CheckFinal(confirmed, FlowRoute.Next(Currency.Scouring)));
+                if (route == FlowRoute.Complete) return;
             }
 
             ReportStatus("词缀未满足规则，重铸后继续…");
             item = await UseMode3CurrencyOnceAsync(Currency.Scouring, CraftCurrencyOperation.Scouring, item, token);
 
-            void CheckFinal(CraftItemSnapshot confirmed)
+            void CheckFinal(CraftItemSnapshot confirmed, FlowRoute onFail)
             {
                 var (result, _) = CheckItem(confirmed);
                 MatchCount = result.TotalHits;
-                matched = result.MeetsFinalRules(Request.Rules);
-                if (matched) OnSuccess(token);
+                route = FlowPolicies.GoalStep(result.MeetsFinalRules(Request.Rules), FlowRoute.Complete, onFail);
+                if (route == FlowRoute.Complete) OnSuccess(token);
             }
         }
     }
