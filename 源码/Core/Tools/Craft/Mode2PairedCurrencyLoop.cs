@@ -6,6 +6,8 @@ namespace ShiKe.Tools.Craft;
 /// </summary>
 internal static class Mode2PairedCurrencyLoop
 {
+    internal const string UnsupportedScourAlchemyRarity = "重铸＋点金仅适用于普通、魔法及稀有物品。";
+
     public static Task<Mode2AlterationStep> RunAlterationAugmentationAsync(CraftRules rules,
         Func<CancellationToken, Task> beginSession, Func<CancellationToken, Task> releaseShift,
         Func<CancellationToken, Task<Mode2AlterationStep>> alteration,
@@ -34,7 +36,7 @@ internal static class Mode2PairedCurrencyLoop
         Action continueAfterAlchemy, CancellationToken token)
     {
         if (initialRarity is not (ItemRarity.Normal or ItemRarity.Magic or ItemRarity.Rare))
-            throw new InvalidOperationException("重铸+点金无法处理当前物品稀有度，未执行通货操作");
+            throw new CraftRunException(UnsupportedScourAlchemyRarity);
 
         return RunSessionAsync(beginSession, releaseShift, async workToken =>
         {

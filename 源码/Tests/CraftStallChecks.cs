@@ -13,7 +13,7 @@ internal static partial class CraftFlowChecks
         var reads = 0;
         environment.CopyReply = (_, _) => environment.Clicks.Count == 0 || ++reads <= 10 ? baseline : hit;
         var result = Run(Rules(CraftMode.Single, "最大生命"), environment, expectSuccess: false);
-        Require(result.StartsWith("匹配成功!", StringComparison.Ordinal) && reads == 11 &&
+        Require(result.StartsWith("匹配成功", StringComparison.Ordinal) && reads == 11 &&
                 environment.Clicks.SequenceEqual([(20, false)]) && environment.Selections.SequenceEqual([20]),
             $"第 11 读应以原击命中，实际 {result}，点击 {environment.Clicks.Count}，选币 {environment.Selections.Count}");
 
@@ -28,7 +28,7 @@ internal static partial class CraftFlowChecks
         };
         result = Run(Rules(CraftMode.AltAugRegal, "最大生命", "冰霜抗性", "移动速度"), exalted,
             useExalt: true, expectSuccess: false);
-        Require(result.StartsWith("匹配成功!", StringComparison.Ordinal) && reads == 11 &&
+        Require(result.StartsWith("匹配成功", StringComparison.Ordinal) && reads == 11 &&
                 exalted.Clicks.SequenceEqual([(60, false), (40, false), (70, false)]) &&
                 exalted.Selections.SequenceEqual([60, 40, 70]),
             $"崇高第 11 读应以原击命中，实际 {result}，点击 {exalted.Clicks.Count}，选币 {exalted.Selections.Count}");
@@ -102,7 +102,7 @@ internal static partial class CraftFlowChecks
             expectedClicks.Insert(stallAt, expectedClicks[stallAt]);
             var expectedSelections = selections.ToList();
             if (!harvest) expectedSelections.Insert(selectedIndex, expectedSelections[selectedIndex]);
-            if (!result.StartsWith("匹配成功!", StringComparison.Ordinal) || notices != 1 ||
+            if (!result.StartsWith("匹配成功", StringComparison.Ordinal) || notices != 1 ||
                 !environment.Selections.SequenceEqual(expectedSelections) ||
                 !(harvest ? environment.BenchClicks.SequenceEqual(Enumerable.Repeat((300, 300), expectedClicks.Count)) &&
                              environment.CopyPositions.All(point => point == (200, 200))
@@ -144,8 +144,10 @@ internal static partial class CraftFlowChecks
             var result = Run(Rules(mode, "最大生命"), environment, expectSuccess: false, expectedUseCount: harvest ? 11 : 10);
             Require(environment.Clicks.Count == (harvest ? 0 : 10) && environment.BenchClicks.Count == (harvest ? 11 : 0) &&
                     environment.Selections.Count == (harvest ? 0 : 2) &&
-                    result.Contains("连续 10 次点击均未观察到物品变化", StringComparison.Ordinal),
+                    result.Contains("连续 10 次点击均未观察到物品变化", StringComparison.Ordinal) &&
+                    result.Contains(harvest ? "核对工艺按钮、工艺区域" : "核对通货余量、录制位置", StringComparison.Ordinal),
                 $"{mode} 应停在第 10 个窗口，实际 {environment.Clicks.Count + environment.BenchClicks.Count} 击，{result}");
+            Console.WriteLine($"INFO 第 10 窗同文 {mode} {result}");
             using var report = ReadRunReport(path);
             var summary = report.RootElement.GetProperty("summary");
             var segment = report.RootElement.GetProperty("recentStall");
@@ -197,13 +199,15 @@ internal static partial class CraftFlowChecks
                     summary.GetProperty("supplementClicksSent").GetInt32() == expectedExaltClicks - 1,
                 "晚到的 +1 必须归原击，持续同文必须维持原 10 窗上限");
             if (late)
-                Require(message.StartsWith("匹配成功!", StringComparison.Ordinal) &&
+                Require(message.StartsWith("匹配成功", StringComparison.Ordinal) &&
                         segment.GetProperty("stopTrigger").GetString() == "TransitionAccepted" &&
                         segment.GetProperty("rechecks")[0].GetProperty("outcome").GetString() == "Accepted",
                     "补点前读到 Rare/4 应正常进入终检");
             else
                 Require(segment.GetProperty("stopTrigger").GetString() == "StallLimit" &&
-                        message == "异常: 崇高连续 10 次点击均未观察到变化，当前识别到 3 条显式词缀；请核对底材是否已满、通货及装备位置",
+                        message.Contains("崇高石连续 10 次点击后未观察到新增词缀", StringComparison.Ordinal) &&
+                        message.Contains("识别到 3 条显式词缀", StringComparison.Ordinal) &&
+                        message.Contains("核对通货余量、录制位置和前后缀空位", StringComparison.Ordinal),
                     $"崇高同文停机应给出占位数和排查方向，实际：{message}");
         }
     }
@@ -227,11 +231,11 @@ internal static partial class CraftFlowChecks
     public static void AlterationStopsAfterThreeZeroResults(string directory, CraftMode mode, bool hasImplicitHeaders = false)
     {
         var mode3 = mode == CraftMode.AltAugRegal;
-        var (headers, headerCount, recognized, evidenceMessage) = (mode3, hasImplicitHeaders) switch
+        var (headers, headerCount, recognized) = (mode3, hasImplicitHeaders) switch
         {
-            (true, _) => ("{ 破碎的 前缀属性 \"样本\" }\n+9 最大魔力", 1, 1, "文本有已识别的词缀头，本模式计入 0 条，请反馈完整原文。"),
-            (_, true) => (ImplicitAffixHeaders, 2, 0, "复制文本有属性头，当前识别到 0 个前缀或后缀头，请反馈完整原文。"),
-            _ => ("", 0, 0, "复制文本没有属性头，请悬停物品按 Ctrl+C 反馈原文。"),
+            (true, _) => ("{ 破碎的 前缀属性 \"样本\" }\n+9 最大魔力", 1, 1),
+            (_, true) => (ImplicitAffixHeaders, 2, 0),
+            _ => ("", 0, 0),
         };
         var last = MagicZero("三", headers + "\n" + string.Concat(Enumerable.Repeat("词😀", 400)));
         var rolls = new[] { MagicZero("一", headers), MagicZero("二", headers), last };
@@ -242,13 +246,16 @@ internal static partial class CraftFlowChecks
         environment.CopyReply = (_, _) => environment.Clicks.Count < replies.Length
             ? replies[environment.Clicks.Count] : throw new InvalidOperationException("多点了一次");
         var message = Run(Rules(mode, "最大生命"), environment, expectSuccess: false);
-        const string stop = "连续 3 次改造后物品文本均有变化，显式词缀识别数均为 0，已停止";
         var expectedClicks = mode3 ? new[] { (60, false), (20, false), (20, false), (20, false) }
             : new[] { (20, false), (20, false), (20, false) };
-        Require(message == $"异常: {stop}。{evidenceMessage}" && environment.Clicks.SequenceEqual(expectedClicks) &&
+        Require(message.Contains("连续 3 次确认改造后的物品文本有变化", StringComparison.Ordinal) &&
+                message.Contains("0 条显式词缀", StringComparison.Ordinal) &&
+                message.Contains("按 Ctrl+C 反馈完整文本", StringComparison.Ordinal) &&
+                environment.Clicks.SequenceEqual(expectedClicks) &&
                 environment.Selections.SequenceEqual(mode3 ? new[] { 60, 20 } : new[] { 20 }) &&
                 environment.ShiftReleases == (mode3 ? 2 : 1) && !environment.IsShiftHeld,
             $"第 3 个已确认零词缀应立即停止并释放 Shift，实际：{message}，点击 {environment.Clicks.Count}");
+        Console.WriteLine($"INFO 零词缀护栏 {message}");
         using var report = ReadRunReport(directory);
         var root = report.RootElement;
         var summary = root.GetProperty("summary");
@@ -305,7 +312,8 @@ internal static partial class CraftFlowChecks
         var rules = Rules(mode, "最大生命");
         rules.ExcludeAffixes.Add(new AffixRule { Text = "排除目标" });
         var message = Run(rules, environment, expectSuccess: false);
-        Require(message.StartsWith("异常: 连续 3 次改造后物品文本均有变化", StringComparison.Ordinal) &&
+        Require(message.Contains("连续 3 次确认改造后的物品文本有变化", StringComparison.Ordinal) &&
+                message.Contains("按 Ctrl+C 反馈完整文本", StringComparison.Ordinal) &&
                 environment.Clicks.Count == 10 + transmutationClicks && environment.ForegroundWaits == 1 &&
                 environment.CopyShortcuts.Any(copy => copy == (true, true)) && !environment.IsShiftHeld,
             $"非零和排除重置计数，空读、备用复制、前台恢复和同文补点不计数，实际：{message}，点击 {environment.Clicks.Count}");
@@ -330,7 +338,7 @@ internal static partial class CraftFlowChecks
             <= 1 => zero, 2 => Item("普通"), _ => Item("稀有", "+51 最大生命"),
         };
         var message = Run(Rules(CraftMode.AltAug, "最大生命"), environment, mode2ScourAlch: true, expectSuccess: false);
-        Require(message.StartsWith("匹配成功!", StringComparison.Ordinal) &&
+        Require(message.StartsWith("匹配成功", StringComparison.Ordinal) &&
                 environment.Clicks.SequenceEqual([(25, true), (25, true), (25, false)]) &&
                 environment.Selections.SequenceEqual([25, 25]),
             $"Magic/0 同文可复查，重铸后必须是 Normal/0 才点金，实际：{message}");
@@ -343,27 +351,44 @@ internal static partial class CraftFlowChecks
     public static void MagicZeroKeepsStrictCurrencyGates(string directory)
     {
         var normal = Item("普通");
+        var oneAffix = Item("魔法", "+51 最大生命");
         var magic = Item("魔法", "+51 最大生命", "+20% 冰霜抗性");
+        var threeAffixes = Item("稀有", "+51 最大生命", "+20% 冰霜抗性", "+7 力量");
         var rare = Item("稀有", "+51 最大生命", "+20% 冰霜抗性", "+7 力量", "+8 智慧");
-        var cases = new (string Name, CraftMode Mode, bool ScourAlch, string[] Copies, int[] Selections, string Error)[]
+        var legendary = Item("传奇");
+        var cases = new (string Name, CraftMode Mode, bool ScourAlch, string[] Copies, int[] Selections, string[] MessagePoints)[]
         {
-            ("启动稀有度", CraftMode.AltAug, false, [normal], [], "要求启动物品为魔法稀有度"),
-            ("启动污染", CraftMode.AltAug, false, [MagicZero("启动") + "\n已污染"], [], "不支持已污染"),
-            ("改造稀有度", CraftMode.AltAug, false, [magic, Item("稀有")], [20], "状态转换不符合 Alteration"),
-            ("改造污染", CraftMode.AltAug, false, [magic, MagicZero("改造") + "\n已污染"], [20], "已污染"),
-            ("蜕变稀有度", CraftMode.AltAugRegal, false, [normal, normal + "品质: +5%"], [60], "状态转换不符合 Transmutation"),
-            ("蜕变污染", CraftMode.AltAugRegal, false, [normal, MagicZero("蜕变") + "\n已污染"], [60], "已污染"),
-            ("富豪加两条", CraftMode.AltAugRegal, false, [normal, magic, rare], [60, 40], "状态转换不符合 Regal"),
-            ("点金零词缀", CraftMode.AltAug, true, [normal, Item("稀有")], [25], "状态转换不符合 Alchemy"),
+            ("改造启动稀有度", CraftMode.AltAug, false, [normal], [], ["改造＋增幅", "仅适用于魔法物品"]),
+            ("重铸启动稀有度", CraftMode.AltAug, true, [legendary], [], ["重铸＋点金", "仅适用于普通、魔法及稀有物品"]),
+            ("富豪启动稀有度", CraftMode.AltAugRegal, false, [legendary], [], ["改造＋增幅＋富豪", "仅适用于普通、魔法及稀有物品"]),
+            ("启动污染", CraftMode.AltAug, false, [MagicZero("启动") + "\n已污染"], [], ["已污染", "无法重塑词缀"]),
+            ("改造稀有度", CraftMode.AltAug, false, [magic, rare], [20], ["改造石后应读到魔法物品，实际为稀有", "核对物品与通货"]),
+            ("改造污染", CraftMode.AltAug, false, [magic, MagicZero("改造") + "\n已污染"], [20], ["已污染", "无法重塑词缀"]),
+            ("改造超过两条", CraftMode.AltAug, false, [magic, Item("魔法", "+51 最大生命", "+5 力量", "+8 智慧")], [20],
+                ["改造后识别到 3 条显式词缀", "超出本玩法支持的 2 条", "按 Ctrl+C 反馈完整文本"]),
+            ("增幅稀有度", CraftMode.AltAug, false, [magic, oneAffix, rare], [20], ["增幅石后应读到魔法物品，实际为稀有", "核对物品与通货"]),
+            ("增幅仍一条", CraftMode.AltAug, false, [magic, oneAffix, Item("魔法", "+52 最大生命")], [20],
+                ["增幅石前后识别到 1/1 条显式词缀", "从 1 条增至 2 条", "核对物品与通货"]),
+            ("蜕变稀有度", CraftMode.AltAugRegal, false, [normal, normal + "品质: +5%"], [60], ["蜕变石后应读到魔法物品，实际为普通", "核对物品与通货"]),
+            ("蜕变污染", CraftMode.AltAugRegal, false, [normal, MagicZero("蜕变") + "\n已污染"], [60], ["已污染", "无法重塑词缀"]),
+            ("重铸稀有度", CraftMode.AltAug, true, [magic, rare], [25], ["重铸石后应读到普通物品，实际为稀有", "核对物品与通货"]),
+            ("重铸留词缀", CraftMode.AltAug, true, [magic, Item("普通", "+7 力量")], [25], ["重铸石前后识别到 2/1 条显式词缀", "预期为 0 条", "核对物品与通货"]),
+            ("点金稀有度", CraftMode.AltAug, true, [normal, magic], [25], ["点金石后应读到稀有物品，实际为魔法", "核对物品与通货"]),
+            ("点金零词缀", CraftMode.AltAug, true, [normal, Item("稀有")], [25], ["点金石前后识别到 0/0 条显式词缀", "预期非 0 条", "核对物品与通货"]),
+            ("富豪稀有度", CraftMode.AltAugRegal, false, [normal, magic, oneAffix], [60, 40], ["富豪石后应读到稀有物品，实际为魔法", "核对物品与通货"]),
+            ("富豪加两条", CraftMode.AltAugRegal, false, [normal, magic, rare], [60, 40], ["富豪石前后识别到 2/4 条显式词缀", "预期增加 1 条", "核对物品与通货"]),
+            ("崇高稀有度", CraftMode.AltAugRegal, false, [normal, magic, threeAffixes, magic], [60, 40, 70],
+                ["崇高石后应读到稀有物品，实际为魔法", "核对物品与通货"]),
         };
-        foreach (var (name, mode, scourAlch, copies, selections, error) in cases)
+        foreach (var (name, mode, scourAlch, copies, selections, messagePoints) in cases)
         {
             var environment = new CraftTestEnvironment(Path.Combine(directory, name));
             environment.CopyReply = (_, _) => copies[Math.Min(environment.Clicks.Count, copies.Length - 1)];
-            var message = Run(Rules(mode, "最大生命"), environment, expectSuccess: false,
-                mode2ScourAlch: scourAlch, exhaustionThreshold: 1);
-            Require(message.Contains(error, StringComparison.Ordinal) && environment.Selections.SequenceEqual(selections) &&
-                    environment.Clicks.Count == selections.Length && !environment.IsShiftHeld,
+            var useExalt = name == "崇高稀有度";
+            var rules = useExalt ? Rules(mode, "最大生命", "冰霜抗性", "移动速度") : Rules(mode, "最大生命");
+            var message = Run(rules, environment, useExalt, expectSuccess: false, mode2ScourAlch: scourAlch, exhaustionThreshold: 1);
+            Require(messagePoints.All(point => message.Contains(point, StringComparison.Ordinal)) && environment.Selections.SequenceEqual(selections) &&
+                    environment.Clicks.Count == copies.Length - 1 && !environment.IsShiftHeld,
                 $"{name} 必须保留原稀有度、污染或数量门禁与点击次数，实际：{message}");
         }
     }
@@ -373,23 +398,28 @@ internal static partial class CraftFlowChecks
         var baseline = Item("魔法", "+9 最大魔力");
         var hit = Item("魔法", "+51 最大生命");
         var failures = new List<string>();
-        Check("late", baseline, hit, "匹配成功!", "TransitionAccepted", "Accepted");
-        Check("already-hit", hit, hit, "匹配成功!", "ExistingMatch", null);
-        Check("old-sequence", baseline, hit, "复查", "RecheckFailed", "NoFreshText", keepSequence: true);
-        Check("empty", baseline, null, "复查", "RecheckFailed", "NoFreshText");
+        Check("late", baseline, hit, ["匹配成功"], "TransitionAccepted", "Accepted");
+        Check("already-hit", hit, hit, ["匹配成功"], "ExistingMatch", null);
+        Check("old-sequence", baseline, hit, ["复查时未读到新复制的物品信息", "检查复制快捷键是否冲突"],
+            "RecheckFailed", "NoFreshText", keepSequence: true);
+        Check("empty", baseline, null, ["复查时未读到新复制的物品信息", "检查复制快捷键是否冲突"], "RecheckFailed", "NoFreshText");
         var rare = Item("稀有", "+9 最大魔力");
         Check("headerless", rare, Item("稀有") + "+51 最大生命",
-            "未读到词缀标题，请悬停物品按 Ctrl+C 并反馈原文。", "RecheckFailed", "IncompatibleItem",
+            ["复查时，复制文本中未读到词缀标题", "按 Ctrl+C 复制并反馈完整文本"], "RecheckFailed", "IncompatibleItem",
             reasonCode: "MissingAdvancedAffixHeaders");
         Check("unrecognized", rare, Item("稀有") + "{ 基底属性 }\n+51 最大生命\n" + new string('词', 900),
-            "未识别出前缀或后缀，请反馈该物品的 Ctrl+C 原文。", "RecheckFailed", "IncompatibleItem",
+            ["复查时，未从复制文本的属性标题中识别到前缀或后缀", "按 Ctrl+C 复制并反馈完整文本"], "RecheckFailed", "IncompatibleItem",
             reasonCode: "NoRecognizedExplicitAffixHeaders");
-        Check("corrupted", baseline, hit + "\n--------\n已污染", "已污染", "RecheckFailed", "IncompatibleItem", reasonCode: "Corrupted");
-        Check("wrong-rarity", baseline, Item("稀有", "+51 最大生命"), "稀有度", "RecheckFailed", "IncompatibleItem", reasonCode: "RarityMismatch");
+        Check("corrupted", baseline, hit + "\n--------\n已污染", ["已污染", "无法重塑词缀"], "RecheckFailed", "IncompatibleItem", reasonCode: "Corrupted");
+        Check("wrong-rarity", baseline, Item("稀有", "+51 最大生命"), ["改造石仅适用于魔法物品", "当前为稀有物品"],
+            "RecheckFailed", "IncompatibleItem", reasonCode: "RarityMismatch");
+        Check("wrong-alteration-transition", baseline, Item("稀有", "+51 最大生命"),
+            ["改造石后应读到魔法物品，实际为稀有", "核对物品与通货"],
+            "RecheckFailed", "IncompatibleItem", reasonCode: "RarityMismatch", mode: CraftMode.AltAug);
         Require(failures.Count == 0, string.Join(" | ", failures));
 
-        void Check(string name, string start, string? atRecheck, string expected, string stopTrigger,
-            string? recheckOutcome, bool keepSequence = false, string? reasonCode = null)
+        void Check(string name, string start, string? atRecheck, string[] expected, string stopTrigger,
+            string? recheckOutcome, bool keepSequence = false, string? reasonCode = null, CraftMode mode = CraftMode.Single)
         {
             var environment = new CraftTestEnvironment(Path.Combine(directory, name));
             environment.CopyReply = (_, _) =>
@@ -398,11 +428,11 @@ internal static partial class CraftFlowChecks
                 environment.KeepCopySequence = keepSequence;
                 return atRecheck;
             };
-            var rules = Rules(CraftMode.Single, "最大生命");
+            var rules = Rules(mode, "最大生命");
             if (name is "headerless" or "unrecognized") rules.SingleCurrency = Currency.Chaos;
             var result = Run(rules, environment, expectSuccess: false);
             if (environment.Clicks.Count != 1 || environment.Selections.Count != (name == "already-hit" ? 1 : 2) ||
-                !result.Contains(expected, StringComparison.Ordinal))
+                !expected.All(point => result.Contains(point, StringComparison.Ordinal)))
                 failures.Add($"{name} → {result}，实际 {environment.Clicks.Count} 击、{environment.Selections.Count} 次选币");
 
             using var report = ReadRunReport(environment.DataDirectory);
@@ -495,7 +525,8 @@ internal static partial class CraftFlowChecks
                     $"{interruption} 发生在 {boundary} 准备完成前后时，已经按下的输入须释放，准备中的输入须取消");
                 var wasF6 = interruption == "F6";
                 Require(wasF6 ? result == "已停止" && errorCount == 0 && segment.GetProperty("stopTrigger").GetString() == "Cancelled"
-                              : result.Contains("已切换窗口", StringComparison.Ordinal) && errorCount == 1 &&
+                              : result.Contains("原游戏窗口仍在前台", StringComparison.Ordinal) &&
+                                result.Contains("重新启动任务", StringComparison.Ordinal) && errorCount == 1 &&
                                 segment.GetProperty("stopTrigger").GetString() == "ForegroundLost",
                     $"{boundary}/{interruption} 应报告真实终点，实际 {result}");
             }
@@ -535,7 +566,7 @@ internal static partial class CraftFlowChecks
             };
             var result = Run(Rules(CraftMode.Single, "最大生命"), environment, expectSuccess: lateTransition, expectedUseCount: 1);
             Require(environment.ForegroundWaits == 1 && environment.Selections.SequenceEqual([20, 20]) &&
-                    (lateTransition ? result.StartsWith("匹配成功!", StringComparison.Ordinal) : result.Contains("前台", StringComparison.Ordinal)),
+                    (lateTransition ? result.StartsWith("匹配成功", StringComparison.Ordinal) : result.Contains("前台", StringComparison.Ordinal)),
                 "原观察窗记录过失焦后仍可接纳合格变化，同文则停止且不补点");
             if (!lateTransition)
             {
@@ -574,7 +605,8 @@ internal static partial class CraftFlowChecks
             expectSuccess: false, useExalt: true, expectedUseCount: 3);
         using var report = ReadRunReport(directory);
         var recheck = report.RootElement.GetProperty("recentStall").GetProperty("rechecks")[0];
-        Require(result.Contains("AffixCountMismatch", StringComparison.Ordinal) &&
+        Require(result.Contains("崇高石前后识别到 3/5 条显式词缀", StringComparison.Ordinal) &&
+                result.Contains("预期增加 1 条", StringComparison.Ordinal) && result.Contains("核对物品与通货", StringComparison.Ordinal) &&
                 recheck.GetProperty("reasonCode").GetString() == "AffixCountMismatch" &&
                 environment.Clicks.SequenceEqual([(60, false), (40, false), (70, false)]) &&
                 report.RootElement.GetProperty("summary").GetProperty("confirmedTransitions").GetInt32() == 2,
@@ -591,7 +623,8 @@ internal static partial class CraftFlowChecks
         using var report = ReadRunReport(directory);
         var segment = report.RootElement.GetProperty("recentStall");
         var window = segment.GetProperty("windows")[0];
-        Require(stopped.Contains("只读到一份有效同文", StringComparison.Ordinal) && environment.Selections.SequenceEqual([20]) &&
+        Require(stopped.Contains("只读到 1 份有效物品文本", StringComparison.Ordinal) && stopped.Contains("与点击前相同", StringComparison.Ordinal) &&
+                stopped.Contains("检查复制快捷键是否冲突", StringComparison.Ordinal) && environment.Selections.SequenceEqual([20]) &&
                 report.RootElement.GetProperty("summary").GetProperty("unchangedWindows").GetInt32() == 0 &&
                 window.GetProperty("same").GetInt32() == 1 && window.GetProperty("empty").GetInt32() > 0 &&
                 window.GetProperty("stopTrigger").GetString() == "ObservationBudget" &&
@@ -641,10 +674,10 @@ internal static partial class CraftFlowChecks
 
     public static void SingleStartupRejectsInapplicableCurrencyWithoutClick(string directory)
     {
-        foreach (var (name, item, expected) in new[]
+        foreach (var (name, item, actual) in new[]
                  {
-                     ("rare", Item("稀有", "+9 最大魔力", "+8 力量", "+7 敏捷"), "改造石需要魔法物品，当前为稀有，未点击装备"),
-                     ("normal", Item("普通"), "改造石需要魔法物品，当前为普通，未点击装备"),
+                     ("rare", Item("稀有", "+9 最大魔力", "+8 力量", "+7 敏捷"), "稀有"),
+                     ("normal", Item("普通"), "普通"),
                  })
         {
             var environment = new CraftTestEnvironment(Path.Combine(directory, name)) { CopyReply = (_, _) => item };
@@ -653,7 +686,8 @@ internal static partial class CraftFlowChecks
             var message = Run(rules, environment, expectSuccess: false, expectedUseCount: 0);
             Require(environment.Clicks.Count == 0 && environment.Selections.Count == 1 &&
                     environment.ShiftHolds == 1 && environment.ShiftReleases == 1 &&
-                    message.Contains(expected, StringComparison.Ordinal),
+                    message.Contains("改造石仅适用于魔法物品", StringComparison.Ordinal) &&
+                    message.Contains($"当前为{actual}物品", StringComparison.Ordinal),
                 $"{name} 应在启动时零点击停止并说明稀有度不适用，实际 clicks={environment.Clicks.Count}, sel={environment.Selections.Count}, hold={environment.ShiftHolds}, rel={environment.ShiftReleases}, msg={message}");
         }
     }

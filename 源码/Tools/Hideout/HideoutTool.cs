@@ -128,6 +128,12 @@ public sealed partial class HideoutTool : ITool, IEnableableTool
             finalStatus = "回城已取消";
             Diag.Log("[回城] ExecuteHideout: 已取消");
         }
+        catch (InputSimulationException ex)
+        {
+            finalStatus = ex.Message;
+            Diag.Log($"[回城] ExecuteHideout 失败: {ex}");
+            _host?.Notification.ShowError(finalStatus);
+        }
         catch (Exception ex)
         {
             finalStatus = "回城输入失败";

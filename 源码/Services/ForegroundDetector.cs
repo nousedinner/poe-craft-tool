@@ -10,6 +10,8 @@ namespace ShiKe.Services;
 /// </summary>
 public sealed class ForegroundDetector : IDisposable
 {
+    internal const string UnconfiguredTargetMessage = "尚未锁定游戏进程。请先启动游戏，或在设置中选择目标进程。";
+
     private readonly object _gate = new();
     private readonly IForegroundNativeApi _native;
     private readonly Action<string> _reportDiagnostic;

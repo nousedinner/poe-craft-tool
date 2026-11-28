@@ -5,7 +5,7 @@ internal readonly record struct TargetWindowIdentity(nint Handle, uint ProcessId
 /// <summary>记录原击的前台窗口。恢复输入必须继续发送到同一窗口。</summary>
 public sealed class CraftInputWindow
 {
-    internal const string LostForegroundMessage = "游戏失去前台或已切换窗口，已停止本次恢复";
+    internal const string LostForegroundMessage = "无法确认原游戏窗口仍在前台。请切回原游戏窗口后重新启动任务。";
     private TargetWindowIdentity? _original;
 
     internal bool Recovery { get; private set; }

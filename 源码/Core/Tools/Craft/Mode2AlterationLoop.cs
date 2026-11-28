@@ -22,9 +22,8 @@ internal static class Mode2AlterationLoop
             token.ThrowIfCancellationRequested();
             var decision = CraftDecisions.AfterMode2Alteration(step.Item.Parsed.ExplicitAffixCount, step.Result, rules);
             if (decision == Mode2AlterationDecision.StopUnsupported)
-                throw new InvalidOperationException(
-                    $"改造后未能确认1～2条真实词缀（识别到{step.Item.Parsed.ExplicitAffixCount}条）；" +
-                    "已停止，请检查Ctrl+C高级物品文本，未继续使用增幅石");
+                throw new CraftRunException(
+                    $"改造后识别到 {step.Item.Parsed.ExplicitAffixCount} 条显式词缀，超出本玩法支持的 2 条。请悬停物品按 Ctrl+C 反馈完整文本。");
             if (decision != Mode2AlterationDecision.ContinueAlteration)
                 return new(decision, step);
             continuing(step);

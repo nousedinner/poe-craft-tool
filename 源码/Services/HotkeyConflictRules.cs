@@ -7,6 +7,12 @@ namespace ShiKe.Services;
 /// </summary>
 public static class HotkeyConflictRules
 {
+    internal static string UnrecognizedKeyMessage(string slot, string key)
+        => $"无法识别「{slot}」的按键「{key}」。请重新录制。";
+
+    internal static string DuplicateHotkeyMessage(string key, IEnumerable<string> functions)
+        => $"热键「{key}」与多个功能冲突，涉及{string.Join("、", functions.Select(name => $"「{name}」"))}。请更换重复的热键。";
+
     internal static (string Name, string Key)[] GetEnabledSlots(ToolHost host, ITool? except = null)
         => host.RegisteredTools
             .Where(tool => !ReferenceEquals(tool, except) && (tool is not IEnableableTool enableable || enableable.IsEnabled))
@@ -49,7 +55,7 @@ public static class HotkeyConflictRules
             var trigger = HotkeyParser.ParseHold(slot.Key);
             if (trigger is null)
             {
-                errors.Add($"输入槽位“{slot.Name}”的按键“{slot.Key}”无法识别");
+                errors.Add(UnrecognizedKeyMessage(slot.Name, slot.Key));
                 continue;
             }
             parsedSlots.Add((slot.Name, slot.Key, trigger.Value));
@@ -66,7 +72,7 @@ public static class HotkeyConflictRules
                 var injectedKeyboardCanTriggerToggle = !slot.Trigger.IsMouseButton &&
                     hotkey.Mode == HotkeyMode.Toggle && hotkeyTrigger.Vk == slot.Trigger.Vk;
                 if (!sameTrigger && !injectedKeyboardCanTriggerToggle) continue;
-                errors.Add($"输入槽位“{slot.Name}”的按键“{slot.Key}”与「{hotkey.Name}」热键冲突");
+                errors.Add($"「{slot.Name}」的按键「{slot.Key}」与「{hotkey.Name}」热键冲突。请更换其中一个按键。");
             }
         }
 
@@ -79,7 +85,7 @@ public static class HotkeyConflictRules
         foreach (var group in parsedSlots.GroupBy(slot => slot.Trigger).Where(group => group.Count() > 1))
         {
             var names = string.Join("、", group.Select(slot => $"「{slot.Name}」"));
-            errors.Add($"{names}使用了相同的按键“{group.First().Key}”");
+            errors.Add($"{names}使用了相同的按键「{group.First().Key}」。请为各槽位设置不同的按键。");
         }
 
         return errors;

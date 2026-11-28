@@ -311,17 +311,20 @@ internal static class MouseHotkeyChecks
         };
 
         var errors = HotkeyConflictRules.ValidateSlotKeyConflicts(hotkeys, [("槽位 1", "Mouse4")]);
-        Require(errors.Count == 1 && errors[0].Contains("冲突", StringComparison.Ordinal),
-            "槽位键与全局热键同键必须判为冲突");
+        Require(errors.Count == 1 && errors[0].Contains("与「连点器按住」热键冲突", StringComparison.Ordinal) &&
+                errors[0].Contains("更换其中一个按键", StringComparison.Ordinal),
+            "槽位键与全局热键同键必须指出冲突功能及处理办法");
 
         Require(HotkeyConflictRules.ValidateSlotKeyConflicts(hotkeys, [("槽位 1", "Ctrl+Mouse4")]).Count == 0,
             "修饰键不同的侧键不应与纯侧键热键冲突");
         Require(HotkeyConflictRules.ValidateSlotKeyConflicts(hotkeys, [("槽位 1", "F9")]).Count == 1,
             "槽位键与按键循环自身热键同键也必须判为冲突");
-        Require(HotkeyConflictRules.ValidateSlotKeyConflicts(hotkeys, [("槽位 1", "F1"), ("槽位 2", "F1")]).Count == 1,
-            "两个槽位同键必须判为冲突");
-        Require(HotkeyConflictRules.ValidateSlotKeyConflicts(hotkeys, [("槽位 1", "Mouse9")]).Count == 1,
-            "未定义的侧键必须报无法识别");
+        var duplicate = HotkeyConflictRules.ValidateSlotKeyConflicts(hotkeys, [("槽位 1", "F1"), ("槽位 2", "F1")]).Single();
+        Require(duplicate.Contains("「槽位 1」、「槽位 2」使用了相同的按键「F1」", StringComparison.Ordinal) &&
+                duplicate.Contains("为各槽位设置不同的按键", StringComparison.Ordinal), "两个槽位同键必须给出更换建议");
+        var unrecognized = HotkeyConflictRules.ValidateSlotKeyConflicts(hotkeys, [("槽位 1", "Mouse9")]).Single();
+        Require(unrecognized.Contains("无法识别「槽位 1」的按键「Mouse9」", StringComparison.Ordinal) &&
+                unrecognized.Contains("请重新录制", StringComparison.Ordinal), "未定义的侧键必须提示重新录制");
         Require(HotkeyConflictRules.ValidateSlotKeyConflicts(hotkeys, [("槽位 1", ""), ("槽位 2", "w")]).Count == 0,
             "空槽位不参与冲突判定");
     }

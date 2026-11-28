@@ -175,7 +175,7 @@ public static class SettingsValidation
             var trigger = HotkeyParser.ParseForMode(entry.Key, entry.Mode);
             if (trigger is null)
             {
-                errors.Add($"{entry.Name}热键“{entry.Key}”无法识别");
+                errors.Add(HotkeyConflictRules.UnrecognizedKeyMessage(entry.Name, entry.Key));
                 continue;
             }
             parsed.Add((entry.Name, entry.Key, trigger.Value));
@@ -183,8 +183,7 @@ public static class SettingsValidation
 
         foreach (var group in parsed.GroupBy(entry => entry.Trigger).Where(group => group.Count() > 1))
         {
-            var names = string.Join("、", group.Select(entry => entry.Name));
-            errors.Add($"热键“{group.First().Key}”发生冲突：{names}");
+            errors.Add(HotkeyConflictRules.DuplicateHotkeyMessage(group.First().Key, group.Select(entry => entry.Name)));
         }
         return errors;
     }

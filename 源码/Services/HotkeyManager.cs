@@ -142,7 +142,7 @@ public sealed class HotkeyManager
         }).ToList();
 
         foreach (var item in parsedRequests.Where(item => item.Parsed is null))
-            conflicts.Add($"无法解析热键 '{item.Request.Key}'（{item.Request.DisplayName}）");
+            conflicts.Add(HotkeyConflictRules.UnrecognizedKeyMessage(item.Request.DisplayName, item.Request.Key));
 
         var duplicateTriggers = parsedRequests
             .Where(item => item.Parsed is not null)
@@ -153,7 +153,7 @@ public sealed class HotkeyManager
         foreach (var duplicate in duplicateTriggers.Values)
         {
             var names = duplicate.Select(item => item.Request.DisplayName);
-            conflicts.Add($"热键 '{duplicate[0].Request.Key}' 同时绑定到了「{string.Join("」和「", names)}」");
+            conflicts.Add(HotkeyConflictRules.DuplicateHotkeyMessage(duplicate[0].Request.Key, names));
         }
 
         // 2. 逐个注册（重复键跳过）
@@ -218,9 +218,11 @@ public sealed class HotkeyManager
         if (_mouseHookHandle != 0) return;
         _mouseHookHandle = SetWindowsMouseHookEx(WH_MOUSE_LL, _mouseHookProc, GetModuleHandleW(null), 0);
         if (_mouseHookHandle != 0) return;
+        var error = Marshal.GetLastWin32Error();
+        Diag.Win32Error($"SetWindowsHookExW(WH_MOUSE_LL, key={req.Key}, name={req.DisplayName})", error);
         bindings.Remove(binding);
         if (bindings.Count == 0) _mouseByVk.Remove(parsed.Vk);
-        conflicts.Add($"热键 '{req.Key}'（{req.DisplayName}）鼠标钩子安装失败：Win32 {Marshal.GetLastWin32Error()}");
+        conflicts.Add($"热键「{req.Key}」（{req.DisplayName}）的鼠标监听启动失败。请重新绑定热键，或重启拾刻后重试。");
     }
 
     // 键盘钩子同时负责 Hold 的按下/松开和组合热键的修饰键物理状态。
@@ -229,7 +231,9 @@ public sealed class HotkeyManager
         if (_hookHandle != 0) return true;
         _hookHandle = SetWindowsHookExW(WH_KEYBOARD_LL, _hookProc, GetModuleHandleW(null), 0);
         if (_hookHandle != 0) return true;
-        conflicts.Add($"热键 '{req.Key}'（{req.DisplayName}）低级键盘钩子安装失败：Win32 {Marshal.GetLastWin32Error()}");
+        var error = Marshal.GetLastWin32Error();
+        Diag.Win32Error($"SetWindowsHookExW(WH_KEYBOARD_LL, key={req.Key}, name={req.DisplayName})", error);
+        conflicts.Add($"热键「{req.Key}」（{req.DisplayName}）的键盘监听启动失败。请重新绑定热键，或重启拾刻后重试。");
         return false;
     }
 

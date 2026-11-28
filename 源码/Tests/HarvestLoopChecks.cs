@@ -124,13 +124,21 @@ internal static class HarvestLoopChecks
 
             var failure = Catch(() => Run(rules, script, steps));
 
-            True(failure is InvalidOperationException, $"通货无法满足 主{primary}/次{secondary} 时必须立刻停止");
-            True(failure!.Message.Contains("通货", StringComparison.Ordinal), "停止提示必须点明是通货");
-            True(failure.Message.Contains($"主命中 {primary}/次命中 {secondary}", StringComparison.Ordinal),
-                $"停止提示必须写明实际要求，实际：{failure.Message}");
+            True(failure is CraftRunException, $"通货无法满足 主{primary}/次{secondary} 时必须立刻停止");
+            True(failure!.Message.Contains("最多可按名称命中 1 条规则", StringComparison.Ordinal) &&
+                 failure.Message.Contains($"当前要求 {primary + secondary} 条", StringComparison.Ordinal) &&
+                 failure.Message.Contains("降低主、次词缀的合计命中数", StringComparison.Ordinal),
+                $"停止提示应写明名称匹配上限、实际要求及处理办法。实际：{failure.Message}");
             Equal(1, script.CopyCalls, "只允许消耗 1 次转换就停");
             Equal(1, steps.Count, "那一次转换仍要上报");
         }
+
+        var unnamed = new Scripted().Add("物品类别: 可堆叠通货\n稀有度: 通货\n--------\n堆叠数量: 1/10", Miss);
+        var noName = Catch(() => Run(Rules(), unnamed, []));
+        True(noName is CraftRunException && noName.Message.Contains("无法识别工艺区域的通货名称", StringComparison.Ordinal) &&
+             noName.Message.Contains("按 Ctrl+C 复制并反馈完整文本", StringComparison.Ordinal),
+            $"通货名称缺失时应提示反馈原文。实际：{noName?.Message}");
+        Equal(1, unnamed.CopyCalls, "通货名称缺失仍只允许转换一次");
     }
 
     // ── 夹具 ──

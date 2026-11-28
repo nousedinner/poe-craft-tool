@@ -144,7 +144,7 @@ public sealed partial class KeyLoopTool : ITool, IEnableableTool, IHotkeySlotCon
             if (string.IsNullOrWhiteSpace(slot.Key))
                 return $"按键槽位 {index + 1} 已启用，但尚未设置按键";
             if (KeyCode.Parse(slot.Key) == 0 && !MouseButtonKey.TryParse(slot.Key, out _))
-                return $"按键槽位 {index + 1} 的按键“{slot.Key}”无法识别";
+                return HotkeyConflictRules.UnrecognizedKeyMessage($"按键槽位 {index + 1}", slot.Key);
             if (slot.DelaySeconds is < 0.1 or > 999.0 || double.IsNaN(slot.DelaySeconds))
                 return $"按键槽位 {index + 1} 的延时必须在 0.1～999 秒之间";
         }

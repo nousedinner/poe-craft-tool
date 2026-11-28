@@ -244,17 +244,17 @@ internal static class Mode2ShortcutChecks
         var coords = new Dictionary<string, Point> { ["item"] = new(400, 400), [Currency.Alteration] = new(100, 100) };
         Require(CraftEngine.CheckCoordinates(rules, coords, false, false) is null,
             "快捷改造增幅不应再要求增幅坐标");
-        Require(CraftEngine.CheckCoordinates(rules, coords, true, false) == "点金石坐标", "重铸点金必须要求常驻点金坐标");
+        Require(CraftEngine.CheckCoordinates(rules, coords, true, false) == "点金石", "重铸点金必须要求常驻点金坐标");
         coords = new() { ["item"] = new(400, 400), [Currency.Alchemy] = new(100, 100) };
         Require(CraftEngine.CheckCoordinates(rules, coords, true, false) is null,
             "快捷重铸点金不应再要求重铸坐标");
-        Require(CraftEngine.CheckCoordinates(rules, coords, false, false) == "改造石坐标", "改造增幅仍要求改造坐标");
+        Require(CraftEngine.CheckCoordinates(rules, coords, false, false) == "改造石", "改造增幅仍要求改造坐标");
         rules.Mode = CraftMode.AltAugRegal;
         coords = new() { ["item"] = new(400, 400), [Currency.Alteration] = new(100, 100) };
-        Require(CraftEngine.CheckCoordinates(rules, coords, false, false) == "增幅石坐标", "Mode3坐标契约保持");
+        Require(CraftEngine.CheckCoordinates(rules, coords, false, false) == "增幅石", "Mode3坐标契约保持");
         rules.Mode = CraftMode.Single;
         rules.SingleCurrency = Currency.Chaos;
-        Require(CraftEngine.CheckCoordinates(rules, coords, false, false) == "混沌石坐标", "单通货坐标契约保持");
+        Require(CraftEngine.CheckCoordinates(rules, coords, false, false) == "混沌石", "单通货坐标契约保持");
         Require(coords.Count == 2, "检查不能清除原坐标");
     }
 

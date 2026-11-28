@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Windows;
 using ShiKe.Services;
 
@@ -16,6 +17,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     Action<Mode3DiagnosticSample> recordMode3Miss)
 {
     private const int ZeroAffixAlterationLimit = 3;
+    private const string CorruptedItemMessage = "物品已污染，无法重塑词缀。";
     private static readonly CraftTimingProfile Timing = CraftTimingProfile.Default;
     private readonly ICraftEnvironment _environment = environment;
     private readonly CraftCopyPreference? _copyPreference = request.Rules.Mode is
@@ -30,9 +32,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         Func<CraftItemSnapshot, bool>? PreserveMatch = null);
 
     private readonly record struct CraftRecheck(CraftItemSnapshot? Item, bool Changed, string? Issue = null,
-        string? ReasonCode = null, CraftTransitionCheck? AffixEvidence = null)
+        string? ReasonCode = null, CraftTransitionCheck? TransitionFailure = null)
     {
-        internal bool Valid => Item is not null && Issue is null && AffixEvidence is null;
+        internal bool Valid => Item is not null && Issue is null && TransitionFailure is null;
     }
 
     internal CraftRunRequest Request { get; } = request;
@@ -90,7 +92,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         if (!wait.ShiftWasHeld) return;
 
         if (_activeCurrency is null)
-            throw new InputSimulationException("返回游戏后无法确定当前通货，已停止以避免空点");
+            throw new InputSimulationException("返回游戏后无法确认当前通货。请重新启动任务。");
 
         ReportStatus($"已返回游戏，重新选择{Currency.Label(_activeCurrency)}...");
         _environment.Log($"[引擎] 前台恢复: 重新选择 {_activeCurrency} " +
@@ -231,7 +233,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 if (snapshot.IsCorrupted)
                 {
                     Measurement.SyncFailed();
-                    throw new InvalidOperationException($"{context}读到已污染物品，已停止");
+                    _environment.Log($"[同步] {context} 读到已污染物品: " +
+                                     $"total={stopwatch.ElapsedMilliseconds}ms, attempts={attempts}, budget={timeoutMs}ms");
+                    throw new CraftRunException(CorruptedItemMessage);
                 }
                 Measurement.RecordObservedItem(captured);
             }
@@ -239,12 +243,11 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         }
 
         _environment.Log($"[同步] {context} {(isBaseline ? "启动基线复制超时" : "复制超时")}: " +
-                         $"total={stopwatch.ElapsedMilliseconds}ms, attempts={attempts}");
+                         $"total={stopwatch.ElapsedMilliseconds}ms, attempts={attempts}, budget={timeoutMs}ms");
         if (!isBaseline) Measurement.SyncFailed();
-        var location = slot == CraftSlot.HarvestArea ? "工艺区域" : "装备上";
-        throw new InvalidOperationException(isBaseline
-            ? $"启动时连续复制物品信息失败（{timeoutMs}ms）；已安全停止，请确认鼠标位于装备上；若游戏以管理员身份运行，拾刻也需以管理员身份启动"
-            : $"{context}连续复制物品信息失败（{timeoutMs}ms）；已安全停止，请确认鼠标位于{location}");
+        throw isBaseline
+            ? new CraftRunException("无法读取物品信息。请检查录制坐标、复制快捷键冲突及运行权限。")
+            : CreateRuntimeCopyFailure(slot);
     }
 
     private async Task<CraftObservation> WaitForExpectedTransitionAsync(CraftItemSnapshot baseline,
@@ -259,7 +262,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         var rejectionLimit = Math.Max(1, Request.ExhaustionThreshold);
         var before = baseline.State;
         var lastReason = "未收到有效物品文本";
-        CraftTransitionCheck? affixEvidence = null;
+        CraftTransitionCheck? transitionFailure = null;
         CraftItemSnapshot? rejectedItem = null;
         CraftItemSnapshot? acceptedWithoutHeaders = null;
         var stopForAffixIssue = false;
@@ -308,7 +311,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                     if (corrupted)
                     {
                         rejectedItem = observed;
-                        affixEvidence = null;
+                        transitionFailure = null;
                         lastReason = "读到已污染物品";
                         stopTrigger = CraftWindowStopTrigger.IncompatibleItem;
                         acceptedWithoutHeaders = null;
@@ -316,14 +319,18 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                     }
                     if (badHeader)
                     {
-                        if (affixEvidence is null) rejectedItem = observed;
-                        affixEvidence ??= check;
+                        if (transitionFailure is not { } previous || !IsAffixHeaderIssue(previous.Reason))
+                        {
+                            rejectedItem = observed;
+                            transitionFailure = check;
+                        }
                         lastReason = DescribeAffixHeaderIssue(check.Reason);
                         stopForAffixIssue |= check.Accepted;
                     }
                     else if (changed && rejectedItem is null)
                     {
                         rejectedItem = observed;
+                        transitionFailure = check;
                         lastReason = $"状态转换不符合 {step.Operation}：{before.Rarity}/{before.ExplicitAffixCount} → {after.Rarity}/{after.ExplicitAffixCount}";
                     }
                     else if (differentRejectedCopies == 0)
@@ -360,19 +367,25 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         {
             Measurement.SyncFailed();
             var interrupted = window.LostForeground ? CraftWindowStopTrigger.ForegroundLost : CraftWindowStopTrigger.InputFailed;
-            return new(CraftObservationOutcome.Failed, null, GetWindow(interrupted), error.Message, rejectedItem, affixEvidence);
+            var interruptedWindow = GetWindow(interrupted);
+            LogFailure(interruptedWindow, error.Message);
+            return new(CraftObservationOutcome.Failed, null, interruptedWindow, error.Message, rejectedItem, transitionFailure, error);
         }
         Measurement.SyncFailed();
-        var elapsedMs = stopwatch.ElapsedMilliseconds;
-        _environment.Log($"[同步] {step.Label} 状态转换确认失败: total={elapsedMs}ms, attempts={attempts}, " +
-                         $"same={sameCopies}, different={differentRejectedCopies}, empty={emptyCopies}, " +
-                         $"reason={affixEvidence?.Reason.ToString() ?? lastReason}, stop={stopTrigger}");
+        var reason = transitionFailure is { } failure && IsAffixHeaderIssue(failure.Reason)
+            ? failure.Reason.ToString() : lastReason;
+        LogFailure(GetWindow(stopTrigger), reason);
         var outcome = sameCopies >= CraftStateSync.RequiredSameCopies && differentRejectedCopies == 0
             ? CraftObservationOutcome.Unchanged : CraftObservationOutcome.Failed;
-        return new(outcome, null, GetWindow(stopTrigger), lastReason, rejectedItem, affixEvidence);
+        return new(outcome, null, GetWindow(stopTrigger), lastReason, rejectedItem, transitionFailure);
 
         CraftObservationWindow GetWindow(CraftWindowStopTrigger trigger) => new(attempts, sameCopies, emptyCopies,
             differentRejectedCopies, trigger, stopwatch.ElapsedMilliseconds, timeoutMs, rejectionLimit);
+
+        void LogFailure(CraftObservationWindow failed, string reason)
+            => _environment.Log($"[同步] {step.Label} 状态转换确认失败: total={failed.ElapsedMs}ms, attempts={failed.Attempts}, " +
+                                $"same={failed.Same}, different={failed.Different}, empty={failed.Empty}, " +
+                                $"reason={reason}, stop={failed.StopTrigger}, budget={failed.BudgetMs}ms");
 
         void RecordInterruptedWindow(CraftWindowStopTrigger trigger)
         {
@@ -420,8 +433,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 if (observation.CanCaptureDiagnostic) diagnostic = (UseCount, observation);
                 if (!unchanged)
                 {
-                    if (observation.Window.StopTrigger is CraftWindowStopTrigger.ForegroundLost or CraftWindowStopTrigger.InputFailed)
-                        throw new InputSimulationException(observation.Reason!);
+                    if (observation.InputError is { } inputError)
+                        ExceptionDispatchInfo.Throw(inputError);
                     segmentStop = CraftStallStopTrigger.ObservationFailed;
                     throw CreateObservationFailure(baseline, step, observation);
                 }
@@ -438,17 +451,23 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 if (unchangedWindows == CraftStateSync.StallWindowLimit)
                 {
                     segmentStop = CraftStallStopTrigger.StallLimit;
-                    var message = step.Operation == CraftCurrencyOperation.Exalted
-                        ? $"崇高连续 {unchangedWindows} 次点击均未观察到变化，当前识别到 {baseline.State.ExplicitAffixCount} 条显式词缀；" +
-                          "请核对底材是否已满、通货及装备位置"
-                        : $"{step.Label}连续 {unchangedWindows} 次点击均未观察到物品变化，已停止。请核对当前物品和操作位置。";
-                    throw new InvalidOperationException(message);
+                    var message = (step.Operation, step.Currency) switch
+                    {
+                        (CraftCurrencyOperation.Exalted, _) =>
+                            $"崇高石连续 {unchangedWindows} 次点击后未观察到新增词缀。当前识别到 {baseline.State.ExplicitAffixCount} 条显式词缀，请核对通货余量、录制位置和前后缀空位。",
+                        (_, { } currency) =>
+                            $"{Currency.Label(currency)}连续 {unchangedWindows} 次点击均未观察到物品变化。请核对通货余量、录制位置及通货是否适用于该物品。",
+                        _ => $"工艺按钮连续 {unchangedWindows} 次点击均未观察到物品变化。请核对工艺按钮、工艺区域及工艺是否适用于当前物品。",
+                    };
+                    throw new CraftRunException(message);
                 }
 
                 if (RecoveryItemIssue(step, baseline, beforeClick: true) is { } issue)
                 {
                     segmentStop = CraftStallStopTrigger.RecheckFailed;
-                    throw new InvalidOperationException($"{step.Label}无法复核当前物品（{issue.Message}），已停止");
+                    _environment.Log($"[同步] {step.Label} 补点前复查失败: outcome=IncompatibleItem, reasonCode={issue.Code}, " +
+                                     $"attempts=0, elapsed=0ms, reason={issue.Message}");
+                    throw CreateRecoveryItemFailure(step, baseline, issue.Code);
                 }
 
                 if (unchangedWindows == CraftStateSync.ReselectAtWindow)
@@ -496,7 +515,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             }
             token.ThrowIfCancellationRequested();
             if (foregroundLost && window.Recovery)
-                throw new InputSimulationException(CraftInputWindow.LostForegroundMessage);
+                throw new InputSimulationException(CraftInputWindow.LostForegroundMessage, error);
             throw;
         }
         finally
@@ -554,9 +573,14 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         }
         finally
         {
-            Measurement.RecordStallRecheck(firstClickNumber, new(UseCount, attempts, stopwatch.ElapsedMilliseconds,
-                outcome, result.AffixEvidence?.Reason.ToString() ?? result.ReasonCode, result.Issue,
+            var elapsed = stopwatch.ElapsedMilliseconds;
+            var reasonCode = result.TransitionFailure?.Reason.ToString() ?? result.ReasonCode;
+            Measurement.RecordStallRecheck(firstClickNumber, new(UseCount, attempts, elapsed,
+                outcome, reasonCode, result.Issue,
                 !result.Valid && result.Item is { } item ? CraftRunMeasurement.TruncateEvidence(item.Text) : null));
+            if (outcome is not ("Accepted" or "Unchanged"))
+                _environment.Log($"[同步] {step.Label} 补点前复查失败: outcome={outcome}, reasonCode={reasonCode ?? outcome}, " +
+                                 $"attempts={attempts}, elapsed={elapsed}ms, reason={result.Issue}");
         }
 
         CraftRecheck Check(string? candidate)
@@ -572,26 +596,30 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 headerIssue = CraftDecisions.GetAffixHeaderIssue(item.Parsed);
             var hasHeaderIssue = IsAffixHeaderIssue(headerIssue);
             if (hasHeaderIssue && !CanProceedWithoutExplicitAffixHeaders(step.Operation, item, changed))
-                return new(item, changed, AffixEvidence: check with
+                return new(item, changed, TransitionFailure: check with
                 {
                     Reason = headerIssue,
                     ExpectedRarity = check.ExpectedRarity == ItemRarity.Unknown ? item.State.Rarity : check.ExpectedRarity,
                 });
             return changed && !check.Accepted
-                ? new(item, true, $"状态转换不符合 {step.Operation}（{check.Reason}）", check.Reason.ToString())
+                ? new(item, true, $"状态转换不符合 {step.Operation}（{check.Reason}）", TransitionFailure: check)
                 : new(item, changed, ReasonCode: hasHeaderIssue ? headerIssue.ToString() : null);
         }
     }
 
     private InvalidOperationException CreateRecheckFailure(CraftItemSnapshot baseline, CraftStep step, CraftRecheck result)
     {
-        var location = step.CopySlot == CraftSlot.HarvestArea ? "工艺区域" : "装备";
         if (result.Item is null)
-            return new($"{step.Label}复查{location}时未收到新写入的有效物品文本，已停止");
-        if (result.AffixEvidence is { } evidence)
-            return CreateAffixTransitionFailure($"{step.Label}复查", baseline.State.Rarity, evidence.ExpectedRarity,
-                evidence.Reason, result.Item);
-        return new($"{step.Label}复查{location}发现{result.Issue}，已停止");
+            return new CraftRunException("复查时未读到新复制的物品信息。请核对录制位置，并检查复制快捷键是否冲突。");
+        if (result.TransitionFailure is { } failure)
+            return CreateTransitionFailure(baseline, step, failure, result.Item, isRecheck: true);
+        // 复查本身已拒绝这份文本。变化后的稀有度提示使用该通货的转换期望。
+        if (result is { Changed: true, ReasonCode: "RarityMismatch" } && step.Operation != CraftCurrencyOperation.AnyChange)
+        {
+            var check = CraftStateSync.CheckTransition(step.Operation, baseline.State, result.Item.State, textChanged: true);
+            return CreateTransitionFailure(baseline, step, check, result.Item, isRecheck: true);
+        }
+        return CreateRecoveryItemFailure(step, result.Item, result.ReasonCode);
     }
 
     private void RequireRecoveryForeground(CraftInputWindow window, CancellationToken token)
@@ -619,8 +647,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     /// <summary>单通货启动的必要适用性检查：明确币种与物品稀有度/污染不符时零点击停止。</summary>
     private static string? StartupApplicabilityIssue(string currency, CraftItemSnapshot item)
     {
-        var label = Currency.Label(currency);
-        if (item.IsCorrupted) return $"物品已污染，{label}无法使用，未点击装备";
+        if (item.IsCorrupted) return CorruptedItemMessage;
         var expected = currency switch
         {
             Currency.Alteration => ItemRarity.Magic,
@@ -628,23 +655,45 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             _ => ItemRarity.Unknown,
         };
         if (expected == ItemRarity.Unknown || item.State.Rarity == expected) return null;
-        return $"{label}需要{RarityLabel(expected)}物品，当前为{RarityLabel(item.State.Rarity)}，未点击装备";
+        return DescribeCurrencyApplicability(currency, item.State.Rarity);
+    }
+
+    private static CraftRunException CreateRecoveryItemFailure(CraftStep step, CraftItemSnapshot item, string? reasonCode)
+        => new(reasonCode == "Corrupted" ? CorruptedItemMessage : DescribeCurrencyApplicability(step.Currency!, item.State.Rarity));
+
+    private static string DescribeCurrencyApplicability(string currency, ItemRarity rarity)
+    {
+        var condition = currency switch
+        {
+            Currency.Alteration or Currency.Regal => "魔法物品",
+            Currency.Chaos or Currency.Exalted => "稀有物品",
+            Currency.Scouring => "魔法或稀有物品",
+            Currency.Augmentation => "恰有 1 条显式词缀的魔法物品",
+            Currency.Transmutation or Currency.Alchemy => "普通物品",
+            _ => throw new InvalidOperationException($"无法识别通货适用条件：{currency}，rarity={rarity}"),
+        };
+        var actual = rarity == ItemRarity.Unknown ? "" : $"当前为{RarityLabel(rarity)}物品。";
+        return $"{Currency.Label(currency)}仅适用于{condition}。{actual}";
+    }
+
+    private static CraftRunException CreateRuntimeCopyFailure(string slot)
+    {
+        var location = slot == CraftSlot.HarvestArea ? "工艺区域" : "物品位置";
+        return new($"物品读取失败。请检查{location}及复制快捷键冲突。");
     }
 
     private InvalidOperationException CreateObservationFailure(CraftItemSnapshot baseline, CraftStep step, CraftObservation observation)
     {
         var window = observation.Window;
         if (window.Same + window.Different == 0)
-        {
-            var location = step.CopySlot == CraftSlot.HarvestArea ? "工艺区域" : "装备上";
-            return new($"{step.Label}后连续复制物品信息失败（{window.BudgetMs}ms）；已安全停止，请确认鼠标位于{location}");
-        }
+            return CreateRuntimeCopyFailure(step.CopySlot);
         if (window.Same == 1 && window.Different == 0)
-            return new($"{step.Label}后只读到一份有效同文，无法确认当前物品状态；已停止");
-        if (observation.AffixEvidence is { } evidence)
-            return CreateAffixTransitionFailure(step.Label, baseline.State.Rarity, evidence.ExpectedRarity,
-                evidence.Reason, observation.RejectedItem!);
-        return new($"{step.Label}后未观察到预期物品变化（{observation.Reason}）；已安全停止，未继续使用其他通货");
+            return new CraftRunException("点击后只读到 1 份有效物品文本，内容与点击前相同，无法确认结果。请检查复制快捷键是否冲突。");
+        if (observation.RejectedItem is { IsCorrupted: true })
+            return new CraftRunException(CorruptedItemMessage);
+        if (observation.TransitionFailure is { } failure)
+            return CreateTransitionFailure(baseline, step, failure, observation.RejectedItem!);
+        return new($"{step.Label}后未观察到预期物品变化（{observation.Reason}）");
     }
 
     private static bool IsAffixHeaderIssue(CraftTransitionReason reason)
@@ -657,18 +706,38 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
     private static string DescribeAffixHeaderIssue(CraftTransitionReason reason)
         => reason == CraftTransitionReason.MissingAdvancedAffixHeaders
-            ? "未读到词缀标题，请悬停物品按 Ctrl+C 并反馈原文。"
-            : "未识别出前缀或后缀，请反馈该物品的 Ctrl+C 原文。";
+            ? "复制文本中未读到词缀标题"
+            : "未从复制文本的属性标题中识别到前缀或后缀";
 
-    private InvalidOperationException CreateAffixTransitionFailure(string operationLabel, ItemRarity before,
-        ItemRarity expected, CraftTransitionReason reason, CraftItemSnapshot observed)
+    private InvalidOperationException CreateTransitionFailure(CraftItemSnapshot baseline, CraftStep step,
+        CraftTransitionCheck check, CraftItemSnapshot observed, bool isRecheck = false)
     {
-        Measurement.RecordAffixFailure(reason.ToString(), observed);
-        var clicks = Measurement.SentClicks == 0 ? "通货点击 0 次" : $"已发送 {Measurement.SentClicks} 次通货点击";
-        return new InvalidOperationException(
-            $"{operationLabel}后无法确认显式词缀数量（{DescribeAffixHeaderIssue(reason)}），" +
-            $"稀有度 {RarityLabel(before)} → {RarityLabel(observed.Parsed.Rarity)}（期望 {RarityLabel(before)} → {RarityLabel(expected)}），" +
-            $"{clicks}，请核查复制文本");
+        var label = step.Currency is { } currency ? Currency.Label(currency) : step.Label;
+        if (IsAffixHeaderIssue(check.Reason))
+        {
+            Measurement.RecordAffixFailure(check.Reason.ToString(), observed);
+            _environment.Log($"[同步] {step.Label} 词缀标题校验失败: reasonCode={check.Reason}, recheck={isRecheck}, " +
+                             $"rarity={baseline.State.Rarity}→{observed.State.Rarity}, expected={check.ExpectedRarity}, " +
+                             $"clicks={Measurement.SentClicks}, headerLines={check.HeaderLineCount}, recognized={check.RecognizedExplicitHeaderCount}");
+            var prefix = isRecheck ? "复查时" : $"{label}后";
+            return new CraftRunException($"{prefix}，{DescribeAffixHeaderIssue(check.Reason)}。请悬停物品按 Ctrl+C 复制并反馈完整文本。");
+        }
+        if (check.Reason == CraftTransitionReason.RarityMismatch)
+            return new CraftRunException($"{label}后应读到{RarityLabel(check.ExpectedRarity)}物品，实际为{RarityLabel(check.ActualRarity)}。请核对物品与通货。");
+        if (check.Reason == CraftTransitionReason.AffixCountMismatch)
+        {
+            var expected = step.Operation switch
+            {
+                CraftCurrencyOperation.Augmentation => "从 1 条增至 2 条",
+                CraftCurrencyOperation.Regal or CraftCurrencyOperation.Exalted => "增加 1 条",
+                CraftCurrencyOperation.Scouring => "为 0 条",
+                CraftCurrencyOperation.Alchemy => "非 0 条",
+                _ => null,
+            };
+            if (expected is not null)
+                return new CraftRunException($"{label}前后识别到 {baseline.State.ExplicitAffixCount}/{observed.State.ExplicitAffixCount} 条显式词缀，预期{expected}。请核对物品与通货。");
+        }
+        return new InvalidOperationException($"{step.Label}状态转换失败：{check}，{baseline.State}→{observed.State}");
     }
 
     private static string RarityLabel(ItemRarity rarity) => rarity switch
@@ -676,7 +745,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         ItemRarity.Normal => "普通",
         ItemRarity.Magic => "魔法",
         ItemRarity.Rare => "稀有",
-        _ => rarity.ToString(),
+        ItemRarity.Unique => "传奇",
+        ItemRarity.Currency => "通货",
+        _ => "未知",
     };
 
     private (AffixCheckResult Result, int AffixCount) CheckItem(CraftItemSnapshot item, string? confirmedAlterationPhase = null)
@@ -708,14 +779,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         if (++_consecutiveZeroAffixAlterations < ZeroAffixAlterationLimit) return;
 
         Measurement.RecordAffixFailure("ConsecutiveZeroAffixAlterations", item, phase, _consecutiveZeroAffixAlterations);
-        var evidence = (parsed.HeaderLineCount, parsed.RecognizedExplicitHeaderCount) switch
-        {
-            (0, _) => "复制文本没有属性头，请悬停物品按 Ctrl+C 反馈原文。",
-            (_, 0) => "复制文本有属性头，当前识别到 0 个前缀或后缀头，请反馈完整原文。",
-            _ => "文本有已识别的词缀头，本模式计入 0 条，请反馈完整原文。",
-        };
-        throw new InvalidOperationException(
-            $"连续 {ZeroAffixAlterationLimit} 次改造后物品文本均有变化，显式词缀识别数均为 0，已停止。{evidence}");
+        throw new CraftRunException(
+            $"连续 {ZeroAffixAlterationLimit} 次确认改造后的物品文本有变化，均识别到 0 条显式词缀。请悬停物品按 Ctrl+C 反馈完整文本。");
     }
 
     private async Task<(CraftItemSnapshot Item, AffixCheckResult Result)> RollAlterationAsync(
@@ -812,7 +877,12 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         try
         {
             var startupIssue = StartupApplicabilityIssue(Request.Rules.SingleCurrency, baseline);
-            if (startupIssue is not null) throw new InvalidOperationException(startupIssue);
+            if (startupIssue is not null)
+            {
+                _environment.Log($"[引擎] Mode1 初始预检: currency={Request.Rules.SingleCurrency}, " +
+                                 $"rarity={baseline.State.Rarity}, corrupted={baseline.IsCorrupted}");
+                throw new CraftRunException(startupIssue);
+            }
             while (true)
             {
                 var text = await ExecuteStepWithRecoveryAsync(baseline, step, token);
@@ -889,12 +959,14 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         // 启动状态只作为第一次改造的基线，不判定命中。
         var text = await CopyBaselineWithRetryAsync("Mode2", token);
         if (text.IsCorrupted)
-            throw new InvalidOperationException("Mode 2 不支持已污染物品，未执行通货操作");
+            throw new CraftRunException(CorruptedItemMessage);
 
         var initialItem = text.Parsed;
         if (initialItem.Rarity != ItemRarity.Magic)
-            throw new InvalidOperationException(
-                $"Mode 2 改造+增幅要求启动物品为魔法稀有度，当前为 {initialItem.Rarity}，未执行通货操作");
+        {
+            _environment.Log($"[引擎] Mode2 初始预检: rarity={initialItem.Rarity}");
+            throw new CraftRunException("改造＋增幅仅适用于魔法物品。");
+        }
         var alteration = CurrencyStep(Currency.Alteration, CraftCurrencyOperation.Alteration,
             preserveMatch: item => item.State.ExplicitAffixCount == 2 && MeetsFinalRules(item));
         var augmentation = CurrencyStep(Currency.Augmentation, CraftCurrencyOperation.Augmentation,
@@ -941,12 +1013,14 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
         var text = await CopyBaselineWithRetryAsync("Mode2重铸点金", token);
         if (text.IsCorrupted)
-            throw new InvalidOperationException("重铸+点金不支持已污染物品，未执行通货操作");
+            throw new CraftRunException(CorruptedItemMessage);
 
         var currentItem = text.Parsed;
         if (currentItem.Rarity is not (ItemRarity.Normal or ItemRarity.Magic or ItemRarity.Rare))
-            throw new InvalidOperationException(
-                $"重铸+点金无法处理当前物品稀有度（{currentItem.Rarity}），未执行通货操作");
+        {
+            _environment.Log($"[引擎] Mode2 重铸点金初始预检: rarity={currentItem.Rarity}");
+            throw new CraftRunException(Mode2PairedCurrencyLoop.UnsupportedScourAlchemyRarity);
+        }
 
         var scouring = CurrencyStep(Currency.Scouring, CraftCurrencyOperation.Scouring, pairedWith: Currency.Alchemy);
         var alchemy = CurrencyStep(Currency.Alchemy, CraftCurrencyOperation.Alchemy, preserveMatch: MeetsRareFinalRules);
@@ -1043,17 +1117,17 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         ReportStatus("启动改造+增幅+富豪模式...", force: true);
         var threshold = Math.Max(0, Request.Rules.PrimaryHitCount + Request.Rules.SecondaryHitCount - 1);
 
-        ReportStatus("检查 Mode 3 装备初始状态...", force: true);
+        ReportStatus("正在检查启动装备…", force: true);
         var item = await CopyBaselineWithRetryAsync("Mode3", token);
         if (item.IsCorrupted)
-            throw new InvalidOperationException("Mode 3 不支持已污染物品，未执行任何通货操作");
+            throw new CraftRunException(CorruptedItemMessage);
 
         var initialItem = item.Parsed;
         var startDecision = CraftDecisions.BeforeMode3(initialItem.Rarity);
         _environment.Log($"[引擎] Mode3 初始预检: rarity={initialItem.Rarity}, decision={startDecision}, " +
                          $"affixes={initialItem.ExplicitAffixCount}");
         if (startDecision == Mode3StartDecision.StopUnsupported)
-            throw new InvalidOperationException($"Mode 3 无法处理当前物品稀有度（{initialItem.Rarity}），未执行通货操作");
+            throw new CraftRunException("改造＋增幅＋富豪仅适用于普通、魔法及稀有物品。");
         if (startDecision == Mode3StartDecision.ScourFirst)
         {
             ReportStatus("当前为魔法/稀有物品，先重铸为普通物品...", force: true);
@@ -1070,7 +1144,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             // 蜕变直出的词缀先判定，再决定改造、增幅或富豪。
             var (transmutation, affixCount) = CheckItem(item);
             if (affixCount > 2)
-                throw new InvalidOperationException($"已变为魔法，识别到 {affixCount} 条显式词缀，超出当前流程支持范围，请核对原文");
+                throw new CraftRunException($"蜕变后识别到 {affixCount} 条显式词缀，超出本玩法支持的 2 条。请悬停物品按 Ctrl+C 反馈完整文本。");
             MatchCount = transmutation.TotalHits;
             var decision = CraftDecisions.AfterTransmutation(affixCount, MatchCount, threshold, transmutation.HasExclude);
             _environment.Log($"[引擎] Mode3 蜕变后判定: affixes={affixCount}, hits={MatchCount}, " +
@@ -1115,7 +1189,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 if (matched) return;
             }
 
-            ReportStatus($"#{UseCount} 富豪失败，重铸重来...");
+            ReportStatus("词缀未满足规则，重铸后继续…");
             item = await UseMode3CurrencyOnceAsync(Currency.Scouring, CraftCurrencyOperation.Scouring, item, token);
 
             void CheckFinal(CraftItemSnapshot confirmed)

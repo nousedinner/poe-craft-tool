@@ -40,11 +40,13 @@ internal static class HarvestLoop
             var candidates = item.Parsed.MatchCandidates.Count;
             if (item.Parsed.IsCurrencyItem &&
                 rules.RequiredPrimaryHits + rules.RequiredSecondaryHits > candidates)
-                throw new InvalidOperationException(
-                    $"工艺区域是通货「{(item.Parsed.ItemName.Length > 0 ? item.Parsed.ItemName : "未识别名称")}」，" +
-                    $"它按名称最多只能贡献 {candidates} 次命中（主命中与次命中合计），" +
-                    $"无法满足 主命中 {rules.RequiredPrimaryHits}/次命中 {rules.RequiredSecondaryHits}；" +
-                    "已安全停止，未继续消耗道具");
+            {
+                var name = item.Parsed.ItemName;
+                var required = rules.RequiredPrimaryHits + rules.RequiredSecondaryHits;
+                throw new CraftRunException(name.Length == 0
+                    ? "无法识别工艺区域的通货名称。请悬停该通货，按 Ctrl+C 复制并反馈完整文本。"
+                    : $"工艺区域的通货「{name}」最多可按名称命中 {candidates} 条规则，当前要求 {required} 条。请降低主、次词缀的合计命中数。");
+            }
         }
     }
 }

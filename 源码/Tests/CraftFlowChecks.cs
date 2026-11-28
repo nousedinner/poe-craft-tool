@@ -59,7 +59,8 @@ internal static partial class CraftFlowChecks
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var result = Run(rules, environment, expectSuccess: false, exhaustionThreshold: 2, expectedUseCount: 1,
             onError: () => filesAtError = Directory.Exists(diag) ? Directory.GetFiles(diag, "*.json").Length : 0);
-        Require(filesAtError == 1 && result.Contains("复查装备时未收到新写入", StringComparison.Ordinal),
+        Require(filesAtError == 1 && result.Contains("复查时未读到新复制的物品信息", StringComparison.Ordinal) &&
+                result.Contains("检查复制快捷键是否冲突", StringComparison.Ordinal),
             $"错误事件前须写一份停机诊断，实际 {filesAtError} 份，{result}");
         using var report = JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(diag, "*.json").Single()));
         var root = report.RootElement;
@@ -83,6 +84,13 @@ internal static partial class CraftFlowChecks
         using var runReport = JsonDocument.Parse(File.ReadAllText(
             Directory.GetFiles(Path.Combine(directory, "craft-runs"), "run-*.json").Single()));
         var summary = runReport.RootElement.GetProperty("summary");
+        var failedRecheck = runReport.RootElement.GetProperty("recentStall").GetProperty("rechecks")[0];
+        Require(summary.GetProperty("stopReason").GetString() == result && environment.LogMessages.Any(log =>
+                log.StartsWith("[同步] 混沌石 补点前复查失败", StringComparison.Ordinal) &&
+                log.Contains("outcome=NoFreshText, reasonCode=NoFreshText", StringComparison.Ordinal) &&
+                log.Contains($"attempts={failedRecheck.GetProperty("attempts").GetInt32()}", StringComparison.Ordinal) &&
+                log.Contains($"elapsed={failedRecheck.GetProperty("elapsedMs").GetInt64()}ms", StringComparison.Ordinal)),
+            "复查失败提示须进入运行报告，复查日志须对应实际结果、尝试和耗时");
         Require(summary.GetProperty("elapsedMs").GetDouble() < elapsed.Elapsed.TotalMilliseconds - 1800 &&
                 summary.GetProperty("diagnosticMs").GetDouble() >= 1950 &&
                 summary.GetProperty("copyAttempts").GetInt32() == copies && summary.GetProperty("confirmedTransitions").GetInt32() == 0,
@@ -104,7 +112,7 @@ internal static partial class CraftFlowChecks
             {
                 CopyReply = (_, _) => ++copies == 1 || (name == "mixed-rarity" && copies > 2) ? baseline : firstReply,
             };
-            Run(Rules(mode, "最大生命"), environment, expectSuccess: expectSuccess, exhaustionThreshold: 2, expectedUseCount: 1);
+            var message = Run(Rules(mode, "最大生命"), environment, expectSuccess: expectSuccess, exhaustionThreshold: 2, expectedUseCount: 1);
             Require(!Directory.Exists(Path.Combine(paths, "diag")), $"{name} 不应产生停机诊断");
             using var report = ReadRunReport(paths);
             var segment = report.RootElement.GetProperty("recentStall");
@@ -115,8 +123,91 @@ internal static partial class CraftFlowChecks
                 Require(window.GetProperty("stopTrigger").GetString() == (firstReply is null ? "ObservationBudget" : "RejectionLimit") &&
                         window.GetProperty("different").GetInt32() == (firstReply is null ? 0 : 1),
                     "空读用满预算，不相容候选才允许用原拒绝阈值收窗");
+                if (firstReply is null)
+                    Require(message.Contains("物品读取失败", StringComparison.Ordinal) &&
+                            message.Contains("检查物品位置及复制快捷键冲突", StringComparison.Ordinal) &&
+                            environment.LogMessages.Any(log =>
+                                log.StartsWith("[同步] 改造石 状态转换确认失败", StringComparison.Ordinal) &&
+                                log.Contains($"attempts={window.GetProperty("attempts").GetInt32()}", StringComparison.Ordinal) &&
+                                log.Contains($"budget={window.GetProperty("budgetMs").GetInt32()}ms", StringComparison.Ordinal)),
+                        $"运行空读应提示物品位置及复制键，日志应记录观察窗预算。实际：{message}");
             }
         }
+    }
+
+    public static void CopyFailuresDistinguishBaselineAndHarvest(string directory)
+    {
+        Check(CraftMode.AltAug, 0, "无法读取物品信息", "检查录制坐标、复制快捷键冲突及运行权限", "Mode2 启动基线复制超时");
+        Check(CraftMode.Harvest, 1, "物品读取失败", "检查工艺区域及复制快捷键冲突", "庄园工艺 复制超时");
+
+        void Check(CraftMode mode, int uses, string cause, string action, string phase)
+        {
+            var environment = new CraftTestEnvironment(Path.Combine(directory, mode.ToString()));
+            var message = Run(Rules(mode, "最大生命"), environment, expectSuccess: false, expectedUseCount: uses);
+            using var report = ReadRunReport(environment.DataDirectory);
+            var summary = report.RootElement.GetProperty("summary");
+            Require(message.Contains(cause, StringComparison.Ordinal) && message.Contains(action, StringComparison.Ordinal) &&
+                    summary.GetProperty("stopReason").GetString() == message && environment.LogMessages.Any(log =>
+                        log.StartsWith($"[同步] {phase}", StringComparison.Ordinal) &&
+                        log.Contains($"attempts={summary.GetProperty("copyAttempts").GetInt32()}", StringComparison.Ordinal) &&
+                        log.Contains($"budget={CraftStateSync.CalculateChangeTimeoutMs(10)}ms", StringComparison.Ordinal)),
+                $"{mode} 空读应保留对应提示、预算和尝试次数。实际：{message}");
+        }
+    }
+
+    public static void FailureMessagesKeepFullExceptionsInEngineLog(string directory)
+    {
+        var baseline = Item("魔法", "+9 最大魔力");
+        foreach (var inputFailure in new[] { false, true })
+        {
+            Exception failure = inputFailure
+                ? new InputSimulationException("受控输入失败。请重新尝试。")
+                : new InvalidOperationException("仅供诊断的受控异常细节");
+            var environment = new CraftTestEnvironment(Path.Combine(directory, inputFailure ? "input" : "unexpected"));
+            environment.CopyReply = (_, _) => environment.Clicks.Count == 0 ? baseline : throw failure;
+            var message = Run(Rules(CraftMode.Single, "最大生命"), environment, expectSuccess: false, expectedUseCount: 1);
+            using var report = ReadRunReport(environment.DataDirectory);
+            Require((inputFailure
+                        ? message.Contains("受控输入失败", StringComparison.Ordinal) && message.Contains("重新尝试", StringComparison.Ordinal)
+                        : message.Contains("洗词缀运行失败", StringComparison.Ordinal) && message.Contains("反馈诊断日志", StringComparison.Ordinal) &&
+                          !message.Contains(failure.Message, StringComparison.Ordinal)) &&
+                    report.RootElement.GetProperty("summary").GetProperty("stopReason").GetString() == message &&
+                    environment.LogMessages.Any(log => log.StartsWith("[引擎] Loop: 异常", StringComparison.Ordinal) &&
+                        log.Contains(failure.Message, StringComparison.Ordinal) &&
+                        log.Contains($"{nameof(CraftTestEnvironment)}.{nameof(CraftTestEnvironment.CopyItemTextAsync)}", StringComparison.Ordinal)),
+                $"提示应按异常类型发布，完整异常和抛出位置应保留在引擎日志。实际：{message}");
+        }
+    }
+
+    public static void SuccessMessageUsesUseCount(string directory)
+    {
+        var environment = new CraftTestEnvironment(directory);
+        var engine = new CraftEngine(environment, (run, token) =>
+        {
+            // 夹具让诊断点击计数和 UseCount 分离，以区分成功提示实际读取的计数。
+            run.Measurement.BeginClick("受控诊断点击");
+            run.Measurement.ClickSent();
+            run.OnSuccess(token);
+            return Task.CompletedTask;
+        }, environment.ReleaseAllKeysAsync);
+        var stopped = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CraftStatus? status = null;
+        engine.StatusUpdated += update => status = update;
+        engine.Stopped += message => stopped.TrySetResult(message);
+        try
+        {
+            engine.Start(Rules(CraftMode.Single, "最大生命"), Coordinates, 10, false, true, "", 10, false, false);
+            var message = stopped.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            using var report = ReadRunReport(directory);
+            var summary = report.RootElement.GetProperty("summary");
+            Require(engine.UseCount == 0 && summary.GetProperty("sentClicks").GetInt32() == 1 &&
+                    message.StartsWith("匹配成功", StringComparison.Ordinal) &&
+                    message.Contains($"共使用 {engine.UseCount} 次通货", StringComparison.Ordinal) &&
+                    status?.Text == message && environment.CompletionMessages.Single() == message &&
+                    summary.GetProperty("stopReason").GetString() == message,
+                $"弹窗、状态和报告应使用 UseCount。实际：{message}");
+        }
+        finally { Require(engine.Shutdown(TimeSpan.FromSeconds(2)), "成功提示用例须完整关闭引擎"); }
     }
 
     public static void Mode2ReusesAltCopyDuringShift(string directory)
@@ -174,7 +265,7 @@ internal static partial class CraftFlowChecks
             };
         };
         var message = Run(Rules(CraftMode.AltAugRegal, "最大生命", "冰霜抗性", "移动速度"), environment, expectSuccess: false);
-        Require(message.StartsWith("匹配成功!", StringComparison.Ordinal), $"蜕变至魔法零词缀应继续改造，实际：{message}");
+        Require(message.StartsWith("匹配成功", StringComparison.Ordinal), $"蜕变至魔法零词缀应继续改造，实际：{message}");
         int[] selections = late ? [60, 60, 20, 30, 40] : [60, 20, 30, 40];
         Require(environment.Selections.SequenceEqual(selections) &&
                 environment.Clicks.SequenceEqual([(60, false), (20, false), (30, false), (40, false)]) &&
@@ -202,9 +293,29 @@ internal static partial class CraftFlowChecks
             ? Item("普通") : Item("魔法", "+51 最大生命", "+8 力量", "+7 智慧");
         var message = Run(Rules(CraftMode.AltAugRegal, "最大生命"), environment, expectSuccess: false, exhaustionThreshold: 1);
         Require(environment.Selections.SequenceEqual([60]) && environment.Clicks.SequenceEqual([(60, false)]) &&
-                !environment.IsShiftHeld && message.Contains(
-                    "已变为魔法，识别到 3 条显式词缀，超出当前流程支持范围，请核对原文", StringComparison.Ordinal),
+                !environment.IsShiftHeld && message.Contains("蜕变后识别到 3 条显式词缀", StringComparison.Ordinal) &&
+                message.Contains("超出本玩法支持的 2 条", StringComparison.Ordinal) &&
+                message.Contains("按 Ctrl+C 反馈完整文本", StringComparison.Ordinal),
             $"蜕变后超过两条必须在选下一种通货前停止，实际：{message}");
+    }
+
+    public static void AugmentationReportsMissingAffixTitles(string directory)
+    {
+        var raw = Item("魔法") + "+51 最大生命";
+        var environment = new CraftTestEnvironment(directory);
+        environment.CopyReply = (_, _) => environment.Clicks.Count switch
+        {
+            0 => Item("魔法", "+50 最大生命"),
+            1 => Item("魔法", "+51 最大生命"),
+            _ => raw,
+        };
+        var message = Run(Rules(CraftMode.AltAug, "最大生命"), environment,
+            expectSuccess: false, exhaustionThreshold: 1);
+        Require(message.Contains("增幅石后，复制文本中未读到词缀标题", StringComparison.Ordinal) &&
+                message.Contains("按 Ctrl+C 复制并反馈完整文本", StringComparison.Ordinal),
+            $"A 类标题缺失应说明原因和反馈办法。实际：{message}");
+        Console.WriteLine($"INFO A 类标题缺失 {message}");
+        AssertSavedAffixEvidence(directory, "MissingAdvancedAffixHeaders", 0, raw);
     }
 
     public static void AugmentationKeepsUnrecognizedHeaderEvidenceThroughRetries(string directory)
@@ -215,7 +326,12 @@ internal static partial class CraftFlowChecks
         var environment = new CraftTestEnvironment(directory) { CopyReply = (_, _) => replies.Dequeue() };
         var message = Run(Rules(CraftMode.AltAug, "最大生命", "冰霜抗性"), environment,
             expectSuccess: false, exhaustionThreshold: 2);
-        AssertTransitionMessage(message, "未识别出前缀或后缀，请反馈该物品的 Ctrl+C 原文。", "魔法", 2);
+        Require(message.Contains("属性标题中识别到前缀或后缀", StringComparison.Ordinal) &&
+                message.Contains("按 Ctrl+C 复制并反馈完整文本", StringComparison.Ordinal) &&
+                environment.LogMessages.Any(log => log.StartsWith("[同步] 增幅石 词缀标题校验失败", StringComparison.Ordinal) &&
+                    log.Contains("reasonCode=NoRecognizedExplicitAffixHeaders", StringComparison.Ordinal) &&
+                    log.Contains("rarity=Magic→Magic, expected=Magic, clicks=2", StringComparison.Ordinal)),
+            $"B 类应指向未识别的前后缀和反馈办法，日志保留稀有度及点击。实际：{message}");
         Require(replies.Count == 0 && environment.Selections.SequenceEqual([20]) &&
                 environment.Clicks.SequenceEqual([(20, false), (20, true)]) &&
                 environment.CopyShortcuts.SequenceEqual([(false, false), (true, false), (true, false), (true, false), (true, true)]),
@@ -237,7 +353,7 @@ internal static partial class CraftFlowChecks
             _ => throw new InvalidOperationException("多点了一次"),
         };
         var message = Run(Rules(CraftMode.AltAug, "最大生命", "冰霜抗性"), environment, expectSuccess: false);
-        Require(message.StartsWith("匹配成功!", StringComparison.Ordinal) && environment.Selections.SequenceEqual([20]) &&
+        Require(message.StartsWith("匹配成功", StringComparison.Ordinal) && environment.Selections.SequenceEqual([20]) &&
                 environment.Clicks.SequenceEqual(Enumerable.Repeat((20, false), alterations).Append((20, true))) &&
                 environment.ShiftHolds == 1 && environment.ShiftReleases == 1 && !environment.IsShiftHeld,
             $"Mode 2 应从 Magic/0 启动，改造第一条无命中应继续、有命中才增幅，实际：{message}");
@@ -256,7 +372,7 @@ internal static partial class CraftFlowChecks
         var message = Run(Rules(CraftMode.AltAug, "最大生命", "冰霜抗性"), environment, expectSuccess: false);
         Require(environment.CopyShortcuts.SequenceEqual([(false, false), (false, true), (true, false), (true, true), (true, true)]),
             $"实际复制组合：{string.Join(", ", environment.CopyShortcuts)}；停止信息：{message}");
-        Require(message.StartsWith("匹配成功!", StringComparison.Ordinal) &&
+        Require(message.StartsWith("匹配成功", StringComparison.Ordinal) &&
                 environment.Selections.SequenceEqual([20]) && environment.Clicks.SequenceEqual([(20, false), (20, true)]),
             "基线备用成功仍以 Ctrl+C 首试 Shift，Shift 下备用成功后只切换剪贴板组合");
         Require(environment.LogMessages.Any(message => message.Contains("收到物品文本但无高级词缀头", StringComparison.Ordinal)) &&
@@ -277,7 +393,8 @@ internal static partial class CraftFlowChecks
         File.WriteAllText(occupied, "占用路径");
         var failing = CreateAugmentationFailure(occupied);
         var message = Run(Rules(CraftMode.AltAug, "最大生命"), failing, expectSuccess: false, exhaustionThreshold: 1);
-        Require(message.Contains("增幅石后无法确认显式词缀数量", StringComparison.Ordinal) &&
+        Require(message.Contains("未从复制文本的属性标题中识别到前缀或后缀", StringComparison.Ordinal) &&
+                message.Contains("按 Ctrl+C 复制并反馈完整文本", StringComparison.Ordinal) &&
                 failing.Clicks.SequenceEqual([(20, false), (20, true)]) && !failing.IsShiftHeld &&
                 failing.LogMessages.Any(message => message.Contains("报告未保存", StringComparison.Ordinal)),
             "报告写入失败时仍完成原本的安全停机");
@@ -293,15 +410,6 @@ internal static partial class CraftFlowChecks
             };
             return fixture;
         }
-    }
-
-    private static void AssertTransitionMessage(string message, string reason, string beforeRarity, int clicks)
-    {
-        Require(message.Contains(reason, StringComparison.Ordinal) &&
-                message.Contains($"稀有度 {beforeRarity} → 魔法（期望 {beforeRarity} → 魔法）", StringComparison.Ordinal) &&
-                message.Contains($"已发送 {clicks} 次通货点击", StringComparison.Ordinal),
-            $"实际停止信息：{message}");
-        Console.WriteLine($"INFO {message}");
     }
 
     private static void AssertSavedAffixEvidence(string directory, string reason, int headers, string raw)
@@ -492,11 +600,12 @@ internal static partial class CraftFlowChecks
             configure?.Invoke(engine);
             engine.Start(rules, Coordinates, 10, false, false, "", exhaustionThreshold, mode2ScourAlch, useExalt);
             Await(stopped.Task);
+            Require(error is null || error == stopped.Task.Result, $"弹窗与结束状态应使用同一句提示。实际：{error} / {stopped.Task.Result}");
             if (expectedUseCount is { } count)
                 Require(engine.UseCount == count, $"预期 UseCount={count}，实际 {engine.UseCount}");
             if (expectSuccess)
             {
-                Require(stopped.Task.Result.StartsWith("匹配成功!", StringComparison.Ordinal), stopped.Task.Result);
+                Require(stopped.Task.Result.StartsWith("匹配成功", StringComparison.Ordinal), stopped.Task.Result);
                 Require(engine.UseCount == environment.Clicks.Count + environment.BenchClicks.Count &&
                         engine.MatchCount == rules.PrimaryHitCount,
                     "停止后仍能读取本轮点击和命中计数");
@@ -541,6 +650,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     internal Func<ushort, bool>? KeyIsDown { get; set; }
     internal bool KeepCopySequence { get; set; }
     internal ConcurrentQueue<string> LogMessages { get; } = new();
+    internal List<string> CompletionMessages { get; } = [];
     internal List<(bool Shift, bool Alt)> CopyShortcuts { get; } = [];
     internal List<(int Before, int After)> CopyTimings { get; } = [];
     internal List<string> SentActions { get; } = [];
@@ -572,7 +682,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     public void ResetCraftClickInterval() { }
     public void Log(string message) => LogMessages.Enqueue(message);
     public void PlayCompletionSound(string name) { }
-    public void ShowCompletionNotification(string message) { }
+    public void ShowCompletionNotification(string message) => CompletionMessages.Add(message);
     public async Task<ForegroundWaitResult> WaitForTargetForegroundAsync(CancellationToken token,
         CraftInputWindow? window = null)
     {

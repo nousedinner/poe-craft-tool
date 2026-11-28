@@ -1,3 +1,5 @@
+using ShiKe.Services;
+
 namespace ShiKe.Tools.Craft;
 
 internal enum CraftObservationOutcome { Accepted, Unchanged, Failed }
@@ -14,7 +16,7 @@ internal readonly record struct CraftObservationWindow(int Attempts, int Same, i
 
 internal readonly record struct CraftObservation(CraftObservationOutcome Outcome, CraftItemSnapshot? Item,
     CraftObservationWindow Window = default, string? Reason = null, CraftItemSnapshot? RejectedItem = null,
-    CraftTransitionCheck? AffixEvidence = null)
+    CraftTransitionCheck? TransitionFailure = null, InputSimulationException? InputError = null)
 {
     internal bool CanCaptureDiagnostic => Window.Same > 0 && Window.Different == 0;
 

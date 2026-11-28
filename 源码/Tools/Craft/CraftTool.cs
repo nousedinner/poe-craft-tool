@@ -231,7 +231,7 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
 
     internal string? ValidateStartHotkeys()
         => HotkeyParser.Parse(HotkeyStop) is null
-            ? "洗装停止热键未绑定或无法识别，请先在设置中绑定有效停止热键"
+            ? "停止热键未绑定或无法识别。请在设置中重新绑定。"
             : null;
 
     public void Start()
@@ -239,7 +239,7 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         if (_host is null || _engine is null) return;
         if (!_enabled)
         {
-            _host.Notification.ShowError("洗词缀当前未启用，请先在洗词缀页面打开功能开关");
+            _host.Notification.ShowError("洗词缀尚未启用。请在洗词缀页打开功能开关。");
             return;
         }
         var hotkeyError = ValidateStartHotkeys();
@@ -250,7 +250,7 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         }
         if (string.IsNullOrWhiteSpace(_host.Foreground.TargetProcess))
         {
-            _host.Notification.ShowError("尚未锁定游戏进程，请先启动游戏或在设置中选择目标进程");
+            _host.Notification.ShowError(ForegroundDetector.UnconfiguredTargetMessage);
             return;
         }
 
@@ -287,27 +287,26 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
     private void NotifyStartForegroundRejected()
     {
         if (_host is null) return;
-        if (string.IsNullOrWhiteSpace(_host.Foreground.TargetProcess))
+        var target = _host.Foreground.TargetProcess;
+        if (string.IsNullOrWhiteSpace(target))
         {
             Diag.Log("[洗装] 启动热键: 未配置目标进程，拒绝启动");
-            _host.Notification.ShowError("尚未锁定游戏进程，请先启动游戏或在设置中选择目标进程");
+            _host.Notification.ShowError(ForegroundDetector.UnconfiguredTargetMessage);
             return;
         }
 
         var current = ForegroundDetector.GetForegroundProcessName();
-        Diag.Log($"[洗装] 启动热键: 前台检查失败, TargetProcess={_host.Foreground.TargetProcess}, 当前前台={current ?? "(null)"}");
+        Diag.Log($"[洗装] 启动热键: 前台检查失败, TargetProcess={target}, 当前前台={current ?? "(null)"}");
         if (string.IsNullOrEmpty(current))
         {
-            // 前台进程获取失败：OpenProcess 被拒（游戏管理员 + 拾刻普通权限）
             _host.Notification.ShowError(
-                $"无法获取前台进程（目标: {_host.Foreground.TargetProcess}）\n\n" +
-                "游戏可能以管理员身份运行，而拾刻不是。\n" +
-                "请关闭拾刻后，右键「以管理员身份运行」再试。");
+                "无法识别前台窗口的进程。请切回游戏后重试；若游戏以管理员身份运行，请以相同权限启动拾刻。\n" +
+                $"目标进程　{target}");
         }
         else
         {
             _host.Notification.ShowError(
-                $"请切换到游戏窗口后重试\n\n当前前台: {current}\n目标: {_host.Foreground.TargetProcess}");
+                $"请切换到游戏窗口后重试。\n当前前台　{current}\n目标进程　{target}");
         }
     }
 

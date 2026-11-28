@@ -187,7 +187,8 @@ internal static class CraftAuditFixChecks
                 Await(stopped.Task);
                 Equal(1, pollExited, $"{ending}路径必须在停止事件前结束停止键轮询");
                 Equal(ending == "exception" ? 1 : 0, errors.Count, "原运行错误应保留，取消不应伪报错误");
-                if (ending == "exception") Require(errors[0].Contains("受控洗装失败"), "原异常不能被清理覆盖");
+                if (ending == "exception")
+                    Require(errors[0].Contains("洗词缀运行失败") && errors[0].Contains("反馈诊断日志"), "未分类异常仍须发布运行失败提示");
             }
             finally { Shutdown(engine); }
         }
@@ -207,7 +208,7 @@ internal static class CraftAuditFixChecks
             }, _ => Task.CompletedTask, WaitForCancellation);
         engine.StatusUpdated += status =>
         {
-            if (!status.Text.StartsWith("匹配成功!", StringComparison.Ordinal)) return;
+            if (!status.Text.StartsWith("匹配成功", StringComparison.Ordinal)) return;
             engine.Stop();
             Start(engine, Rules("新请求"), Coordinates(200));
         };

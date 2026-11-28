@@ -65,7 +65,7 @@ public sealed class CraftEngine
             if (_running) return;
             if (_shutdownRequested)
             {
-                ErrorOccurred?.Invoke("洗装引擎正在关闭，无法启动");
+                ErrorOccurred?.Invoke("拾刻正在关闭。请重新打开后再启动洗词缀。");
                 return;
             }
 
@@ -78,7 +78,7 @@ public sealed class CraftEngine
             var missing = CheckCoordinates(rules, coordinates, mode2ScourAlch, useExalt);
             if (missing is not null)
             {
-                ErrorOccurred?.Invoke($"缺少坐标: {missing}");
+                ErrorOccurred?.Invoke($"请先在洗词缀页录制「{missing}」的坐标。");
                 return;
             }
 
@@ -167,7 +167,7 @@ public sealed class CraftEngine
         if (rules.Mode == CraftMode.Single)
         {
             if (!coords.TryGetValue(rules.SingleCurrency, out var c1) || !IsValid(c1))
-                return $"{Currency.Label(rules.SingleCurrency)}坐标";
+                return Currency.Label(rules.SingleCurrency);
         }
         else if (rules.Mode == CraftMode.AltAug)
         {
@@ -175,12 +175,12 @@ public sealed class CraftEngine
             if (mode2ScourAlch)
             {
                 if (!coords.TryGetValue(Currency.Alchemy, out var alch) || !IsValid(alch))
-                    return "点金石坐标";
+                    return "点金石";
             }
             else
             {
                 if (!coords.TryGetValue(Currency.Alteration, out var alt) || !IsValid(alt))
-                    return "改造石坐标";
+                    return "改造石";
             }
         }
         else if (rules.Mode == CraftMode.AltAugRegal)
@@ -188,14 +188,14 @@ public sealed class CraftEngine
             foreach (var key in new[] { Currency.Alteration, Currency.Augmentation, Currency.Regal, Currency.Scouring, Currency.Transmutation })
             {
                 if (!coords.TryGetValue(key, out var c) || !IsValid(c))
-                    return $"{Currency.Label(key)}坐标";
+                    return Currency.Label(key);
             }
             if (useExalt && (!coords.TryGetValue(Currency.Exalted, out var ex) || !IsValid(ex)))
-                return "崇高石坐标";
+                return "崇高石";
         }
 
         if (!coords.TryGetValue(CraftSlot.Item, out var item) || !IsValid(item))
-            return "装备坐标";
+            return "装备位置";
         return null;
     }
 
@@ -278,11 +278,14 @@ public sealed class CraftEngine
             {
                 if (!request.Cancellation.IsCancellationRequested)
                 {
-                    run.CompletionReason = $"运行出错: {ex.Message}";
+                    var message = ex is CraftRunException or InputSimulationException
+                        ? ex.Message
+                        : "洗词缀运行失败。请先核对当前物品状态。若问题再次出现，请反馈诊断日志。";
+                    run.CompletionReason = message;
                     if (_runId == request.Id)
                     {
                         _running = false;
-                        ErrorOccurred?.Invoke($"异常: {ex.Message}");
+                        ErrorOccurred?.Invoke(message);
                     }
                 }
             }
@@ -355,14 +358,15 @@ public sealed class CraftEngine
         lock (_gate)
         {
             CheckActive();
-            run.CompletionReason = $"匹配成功! 共{run.UseCount}次";
-            _environment.Log($"[引擎] OnSuccess: 匹配成功! 共{run.UseCount}次, " +
+            var message = $"匹配成功！共使用 {run.UseCount} 次通货。";
+            run.CompletionReason = message;
+            _environment.Log($"[引擎] OnSuccess: {message} " +
                              $"soundEnabled={run.Request.SoundEnabled}, selectedSound={run.Request.SelectedSound}");
-            ReportStatus(run, run.CompletionReason, force: true);
+            ReportStatus(run, message, force: true);
             // 状态订阅者可能在同一线程停止并排入新运行。
             CheckActive();
             if (run.Request.SoundEnabled) _environment.PlayCompletionSound(run.Request.SelectedSound);
-            if (run.Request.PopupEnabled) _environment.ShowCompletionNotification($"匹配成功!\n使用次数: {run.UseCount}");
+            if (run.Request.PopupEnabled) _environment.ShowCompletionNotification(message);
             MatchFound?.Invoke();
         }
 

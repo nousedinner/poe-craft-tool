@@ -138,6 +138,8 @@ public sealed class InputSimulator
     /// </summary>
     private readonly object _modifierGate = new();
     private bool _shiftHeld;
+    private const string CursorPositionFailureMessage = "鼠标定位失败。请核对录制坐标和游戏与拾刻的运行权限。";
+    private const string ShiftNotHeldMessage = "拾刻未保持 Shift。请重新启动任务。";
 
     internal bool IsShiftHeld
     {
@@ -169,14 +171,14 @@ public sealed class InputSimulator
             return default;
         }
         if (string.IsNullOrWhiteSpace(_foreground.TargetProcess))
-            throw new InputSimulationException("未设置目标游戏进程，已阻止模拟输入");
+            throw InputFailed("等待前台时未设置目标游戏进程", ForegroundDetector.UnconfiguredTargetMessage);
         if (IsTargetForeground(window)) return default;
 
         var restoreShift = IsShiftHeld;
         if (restoreShift)
         {
             Diag.Log("[输入] 前台离开游戏，临时释放 Shift");
-            ReleaseKeyOrThrow(KeyCode.Shift, "前台暂停时释放 Shift");
+            ReleaseKeyOrThrow(KeyCode.Shift, "前台暂停时释放 Shift", "Shift");
             SetShiftHeld(false);
             await Task.Delay(50, CancellationToken.None);
         }
@@ -196,7 +198,7 @@ public sealed class InputSimulator
     {
         var result = await WaitForTargetForegroundAsync(token, window);
         if (result.ShiftWasHeld)
-            throw new InputSimulationException("前台切换期间已释放 Shift；为避免空点，已停止本次输入，请重新启动任务");
+            throw InputFailed("等待前台时已释放 Shift", "切换窗口时，拾刻已松开 Shift。请重新启动任务。");
     }
 
     /// <summary>发送鼠标事件。返回 true=SendInput 报告成功。</summary>
@@ -224,16 +226,12 @@ public sealed class InputSimulator
         return true;
     }
 
-    private static void SendMouseOrThrow(uint flags, string action)
-    {
-        if (!SendMouse(flags))
-            throw new InputSimulationException($"{action}失败，Windows 未接受鼠标输入");
-    }
+    private static void SendMouseOrThrow(uint flags, string action) => SendMouseOrThrow(flags, 0, action);
 
     private static void SendMouseOrThrow(uint flags, uint mouseData, string action)
     {
         if (!SendMouse(flags, mouseData))
-            throw new InputSimulationException($"{action}失败，Windows 未接受鼠标输入");
+            throw InputFailed(action, "鼠标输入发送失败。请核对游戏与拾刻的运行权限。");
     }
 
     /// <summary>
@@ -281,16 +279,28 @@ public sealed class InputSimulator
         return ((ushort)(mappedScanCode & 0xFF), flags);
     }
 
-    private static void PressKeyOrThrow(ushort vk, string action)
+    private static void PressKeyOrThrow(ushort vk, string action, bool copying = false)
     {
         if (!SendKey(vk, up: false))
-            throw new InputSimulationException($"{action}失败，Windows 未接受按键按下输入");
+            throw InputFailed(action, copying
+                ? "复制快捷键发送失败。请核对运行权限，并检查复制快捷键是否冲突。"
+                : "按键输入发送失败。请核对游戏与拾刻的运行权限。");
     }
 
-    private static void ReleaseKeyOrThrow(ushort vk, string action)
+    private static void ReleaseKeyOrThrow(ushort vk, string action, string keys, bool copying = false)
     {
         if (!SendKey(vk, up: true))
-            throw new InputSimulationException($"{action}失败，Windows 未接受按键释放输入");
+            throw KeyReleaseFailed(action, keys, copying);
+    }
+
+    private static InputSimulationException KeyReleaseFailed(string action, string keys, bool copying = false)
+        => InputFailed(action, $"按键释放失败。请将 {keys} 分别按下再松开，然后重试。" +
+                               (copying ? "请检查复制快捷键是否冲突。" : ""));
+
+    private static InputSimulationException InputFailed(string action, string message)
+    {
+        Diag.Log($"[输入] action={action}, result=failed");
+        return new InputSimulationException(message);
     }
 
     // ── 基础操作 ──
@@ -309,7 +319,7 @@ public sealed class InputSimulator
         {
             var error = Marshal.GetLastWin32Error();
             Diag.Win32Error($"SetCursorPos({x},{y})", error);
-            throw new InputSimulationException($"移动鼠标到 ({x}, {y}) 失败，Win32 错误码 {error}");
+            throw InputFailed($"移动鼠标到 ({x}, {y})", CursorPositionFailureMessage);
         }
         await Task.Delay(settleMs, token);
     }
@@ -344,21 +354,23 @@ public sealed class InputSimulator
     internal async Task ShiftAltClickAsync(int x, int y, int delayMs, int settleMs, CancellationToken token, CraftInputWindow? window = null)
     {
         if (!IsShiftHeld)
-            throw new InputSimulationException("快捷通货操作要求持续按住 Shift，已停止本次输入");
+            throw InputFailed("准备快捷通货时未保持 Shift", ShiftNotHeldMessage);
         await PrepareCraftClickAsync(x, y, delayMs, settleMs, token, window);
         await EnsureForegroundForInputAsync(token, window);
         if (!IsShiftHeld)
-            throw new InputSimulationException("快捷通货操作前 Shift 已释放，已停止本次输入");
+            throw InputFailed("按下快捷通货前未保持 Shift", ShiftNotHeldMessage);
 
         await CraftAltClick.RunAsync(
             () => PressCraftKey(KeyCode.Alt, "快捷通货的 Alt 按下", token, window),
-            () => ReleaseKeyOrThrow(KeyCode.Alt, "快捷通货的 Alt 释放"),
+            () => ReleaseKeyOrThrow(KeyCode.Alt, "快捷通货的 Alt 释放", "Alt"),
             async clickToken =>
             {
                 clickToken.ThrowIfCancellationRequested();
                 // Alt 已按下时不长时间等待前台，退出本次动作以免在桌面残留。
-                if (!IsTargetForeground(window) || !IsShiftHeld)
-                    throw new InputSimulationException("快捷通货期间游戏失去前台或 Shift 已释放，已停止本次输入");
+                var inForeground = IsTargetForeground(window);
+                if (!inForeground || !IsShiftHeld)
+                    throw InputFailed("快捷通货期间游戏失去前台或 Shift 已释放",
+                        inForeground ? ShiftNotHeldMessage : InputSendBoundary.ForegroundCheckFailureMessage);
                 CheckEmergencyStop();
                 await SendCraftMouseClickAsync(Task.CompletedTask, clickToken, window);
             }, Task.Delay, token);
@@ -386,9 +398,7 @@ public sealed class InputSimulator
         {
             var error = Marshal.GetLastWin32Error();
             Diag.Win32Error($"SetCursorPos({targetX},{targetY})", error);
-            throw new InputSimulationException(jitter
-                ? "移动鼠标到装备位置失败"
-                : $"移动鼠标到 ({x}, {y}) 失败，Win32 错误码 {error}");
+            throw InputFailed($"移动鼠标到 ({x}, {y})", CursorPositionFailureMessage);
         }
         await Task.Delay(settleMs, token);
     }
@@ -453,7 +463,7 @@ public sealed class InputSimulator
     {
         try
         {
-            ReleaseKeyOrThrow(KeyCode.Shift, "释放 Shift");
+            ReleaseKeyOrThrow(KeyCode.Shift, "释放 Shift", "Shift");
         }
         finally
         {
@@ -470,7 +480,7 @@ public sealed class InputSimulator
         var controlOk = SendKey(KeyCode.Control, up: true);
         var altOk = SendKey(KeyCode.Alt, up: true);
         if (!shiftOk || !controlOk || !altOk)
-            throw new InputSimulationException("释放 Shift/Ctrl/Alt 失败，Windows 未接受全部按键释放输入");
+            throw KeyReleaseFailed("释放 Shift/Ctrl/Alt", "Shift、Ctrl、Alt");
         await Task.Delay(50, token);
     }
 
@@ -494,6 +504,7 @@ public sealed class InputSimulator
         uint sequenceBeforeCopy = 0;
         var pressDescription = withAlt ? "Ctrl+Alt+C 的按键按下" : "Ctrl+C 的按键按下";
         var releaseDescription = withAlt ? "Ctrl+Alt+C 的按键释放" : "Ctrl+C 的按键释放";
+        var keys = withAlt ? "Ctrl、Alt、C" : "Ctrl、C";
         await InputSendBoundary.WaitThenSendAsync(Task.Delay(beforeMs, token),
             () => IsTargetForeground(window), CheckEmergencyStop, () =>
             {
@@ -504,8 +515,8 @@ public sealed class InputSimulator
                     token.ThrowIfCancellationRequested();
                 }
                 CraftCopyShortcut.Send(
-                    key => PressCraftKey(key, pressDescription, token, window),
-                    key => ReleaseKeyOrThrow(key, releaseDescription),
+                    key => PressCraftKey(key, pressDescription, token, window, copying: true),
+                    key => ReleaseKeyOrThrow(key, releaseDescription, keys, copying: true),
                     key => SendKey(key, up: true), withAlt);
             }, token);
         if (captureClipboardSequence && sequenceBeforeCopy == 0) return 0;
@@ -513,17 +524,17 @@ public sealed class InputSimulator
         return sequenceBeforeCopy;
     }
 
-    private void PressCraftKey(ushort key, string description, CancellationToken token, CraftInputWindow? window)
+    private void PressCraftKey(ushort key, string description, CancellationToken token, CraftInputWindow? window, bool copying = false)
     {
         if (window is { Recovery: true })
             InputSendBoundary.SendWhenForeground(() => IsTargetForeground(window), CheckEmergencyStop,
-                () => PressKeyOrThrow(key, description), token);
+                () => PressKeyOrThrow(key, description, copying), token);
         else
-            PressKeyOrThrow(key, description);
+            PressKeyOrThrow(key, description, copying);
     }
 
     public void KeyDown(string key) => PressKeyOrThrow(KeyCode.Parse(key), $"按下 {key}");
-    public void KeyUp(string key) => ReleaseKeyOrThrow(KeyCode.Parse(key), $"释放 {key}");
+    public void KeyUp(string key) => ReleaseKeyOrThrow(KeyCode.Parse(key), $"释放 {key}", key);
 
     /// <summary>
     /// 逐字符输入文本（KEYEVENTF_UNICODE，不依赖键盘布局；对齐 Python keyboard.write）。
@@ -537,7 +548,7 @@ public sealed class InputSimulator
     public Task SendChatCommandAsync(string command, CancellationToken token)
         => ForegroundCommandInput.SendAsync(command, _foreground.IsTargetForeground, CheckEmergencyStop,
             () => PressKeyOrThrow(0x0D, "打开或发送聊天命令"),
-            () => ReleaseKeyOrThrow(0x0D, "释放聊天命令的 Enter"),
+            () => ReleaseKeyOrThrow(0x0D, "释放聊天命令的 Enter", "Enter"),
             SendKeyUnicodeOrThrow, Task.Delay, token);
 
     private static void SendKeyUnicodeOrThrow(char ch, bool down)
@@ -561,7 +572,7 @@ public sealed class InputSimulator
         {
             var error = Marshal.GetLastWin32Error();
             Diag.Win32Error($"SendInput(unicode=0x{(int)ch:X4},down={down})", error);
-            throw new InputSimulationException($"输入字符失败，Win32 错误码 {error}");
+            throw InputFailed($"回城命令字符输入 (down={down})", "回城命令输入失败。请核对游戏与拾刻的运行权限。");
         }
     }
 
@@ -571,7 +582,7 @@ public sealed class InputSimulator
         var vk = KeyCode.Parse(key);
         PressKeyOrThrow(vk, $"按下 {key}");
         Thread.Sleep(10); // 小延迟确保游戏能收到按下事件
-        ReleaseKeyOrThrow(vk, $"释放 {key}");
+        ReleaseKeyOrThrow(vk, $"释放 {key}", key);
     }
 
     /// <summary>
@@ -588,7 +599,7 @@ public sealed class InputSimulator
         if (!mouseButton)
         {
             vk = KeyCode.Parse(key);
-            if (vk == 0) throw new InputSimulationException($"无法识别按键“{key}”");
+            if (vk == 0) throw InputFailed($"解析按键 {key}", $"无法识别按键「{key}」。请重新录制。");
         }
 
         token.ThrowIfCancellationRequested();
@@ -607,7 +618,7 @@ public sealed class InputSimulator
         finally
         {
             if (mouseButton) SendMouseOrThrow(MOUSEEVENTF_XUP, mouseData, $"释放 {key}");
-            else ReleaseKeyOrThrow(vk, $"释放 {key}");
+            else ReleaseKeyOrThrow(vk, $"释放 {key}", key);
         }
         return true;
     }
@@ -640,7 +651,12 @@ public sealed class InputSimulator
         => Math.Max(0, configuredMs - (int)Math.Max(0, elapsedMs));
 }
 
-public sealed class InputSimulationException(string message) : InvalidOperationException(message);
+public sealed class InputSimulationException : InvalidOperationException
+{
+    public InputSimulationException(string message) : base(message) { }
+
+    internal InputSimulationException(string message, Exception innerException) : base(message, innerException) { }
+}
 
 public readonly record struct ForegroundWaitResult(bool Waited, bool ShiftWasHeld);
 

@@ -43,8 +43,8 @@ public sealed class CoordinateRecorder
         var pt = _cursorPositionProvider();
         if (pt is null)
         {
-            const string message = "无法读取鼠标位置；请移动鼠标后再次按录制热键";
-            Diag.Log($"[坐标] {message}, slot={slot.SlotId}");
+            var message = $"无法读取鼠标位置。请将鼠标移到「{slot.DisplayName}」后再次按录制热键。";
+            Diag.Log($"[坐标] 无法读取鼠标位置, slot={slot.SlotId}");
             RecordingFailed?.Invoke(slot, message);
             return;
         }

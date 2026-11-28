@@ -240,6 +240,9 @@ var tests = new (string Name, Action Run)[]
     ("单通货和庄园只重试复制且使用各自坐标", () => WithTempDirectory(CraftFlowChecks.SingleAndHarvestRetryCopyWithoutRepeatingClick)),
     ("停机诊断连续同文在错误事件前落盘", () => WithTempDirectory(CraftFlowChecks.StopDiagnosticsCapturesSameTextBeforeError)),
     ("停机诊断跳过命中、稀有度不符和空复制", () => WithTempDirectory(CraftFlowChecks.StopDiagnosticsSkipsOtherOutcomes)),
+    ("启动基线与庄园空复制各有提示和预算日志", () => WithTempDirectory(CraftFlowChecks.CopyFailuresDistinguishBaselineAndHarvest)),
+    ("洗词缀运行错误共用提示且引擎日志保留完整异常", () => WithTempDirectory(CraftFlowChecks.FailureMessagesKeepFullExceptionsInEngineLog)),
+    ("洗词缀成功提示与报告使用通货使用次数", () => WithTempDirectory(CraftFlowChecks.SuccessMessageUsesUseCount)),
     ("首次合格变化在第十一读仍归原击", () => WithTempDirectory(CraftFlowChecks.EleventhReadConfirmsWithoutReclick)),
     ("各模式步骤空读夹同文后用原动作恢复", () => WithTempDirectory(CraftFlowChecks.EveryStepRecoversWithItsOwnInput)),
     ("全同文在第十窗软停", () => WithTempDirectory(CraftFlowChecks.ConstantTextStopsOnTheTenthWindow)),
@@ -260,6 +263,7 @@ var tests = new (string Name, Action Run)[]
     ("零词缀 Mode3 只有基底和附魔头的蜕变进入改造", () => WithTempDirectory(dir => CraftFlowChecks.TransmutationAcceptsMagicZero(dir, hasHeaders: true))),
     ("零词缀 Mode3 补点前蜕变确认归原击", () => WithTempDirectory(dir => CraftFlowChecks.TransmutationAcceptsMagicZero(dir, hasHeaders: false, late: true))),
     ("零词缀 Mode3 蜕变超过两条时停止", () => WithTempDirectory(CraftFlowChecks.Mode3RejectsOverfullTransmutation)),
+    ("词缀证据 A 类增幅标题缺失提示反馈完整文本", () => WithTempDirectory(CraftFlowChecks.AugmentationReportsMissingAffixTitles)),
     ("词缀证据 B 类增幅失败跨空读和回读保留", () => WithTempDirectory(CraftFlowChecks.AugmentationKeepsUnrecognizedHeaderEvidenceThroughRetries)),
     ("零词缀 Mode2 无属性头基线允许启动", () => WithTempDirectory(dir => CraftFlowChecks.Mode2AcceptsMagicZeroBaseline(dir, hasHeaders: false))),
     ("零词缀 Mode2 基底附魔头基线允许启动", () => WithTempDirectory(dir => CraftFlowChecks.Mode2AcceptsMagicZeroBaseline(dir, hasHeaders: true))),
@@ -994,13 +998,16 @@ static void CursorReadFailureDoesNotSaveZeroCoordinate()
         var storage = new StorageService(directory);
         var recorder = new CoordinateRecorder(storage, () => cursor);
         var slot = new CoordinateSlot { SlotId = "item", DisplayName = "装备位置" };
-        var failures = 0;
-        recorder.RecordingFailed += (_, _) => failures++;
+        var failures = new List<string>();
+        recorder.RecordingFailed += (_, message) => failures.Add(message);
 
         recorder.StartRecording(slot);
         recorder.OnRecordHotkey();
         True(recorder.IsRecording, "读取失败后应保留录制状态供重试");
-        Equal(1, failures, "读取失败应发出一次明确事件");
+        Equal(1, failures.Count, "读取失败应发出一次明确事件");
+        True(failures[0].Contains("无法读取鼠标位置", StringComparison.Ordinal) &&
+             failures[0].Contains("将鼠标移到「装备位置」后再次按录制热键", StringComparison.Ordinal),
+            "读取失败应提示重试动作和当前录制位置");
         Equal(0, storage.LoadCoordinates().Count, "读取失败不得写入 (0,0) 或其他坐标");
 
         cursor = new Point(123, 456);
@@ -1763,7 +1770,10 @@ static void SettingsDetectsSemanticHotkeyConflicts()
     var hotkeys = new HotkeySettings(
         "Ctrl+Alt+F5", "Alt+Ctrl+F5", "F7", "F8", "F11", "F9", "F2");
     var errors = SettingsValidation.ValidateHotkeys(hotkeys);
-    True(errors.Any(error => error.Contains("冲突", StringComparison.Ordinal)),
+    True(errors.Any(error => error.Contains("与多个功能冲突", StringComparison.Ordinal) &&
+                             error.Contains("启动洗装", StringComparison.Ordinal) &&
+                             error.Contains("停止洗装", StringComparison.Ordinal) &&
+                             error.Contains("更换重复的热键", StringComparison.Ordinal)),
         "修饰键顺序不同的同一触发器必须判为冲突");
 
     var standaloneToggle = hotkeys with { CraftStart = "Ctrl", CraftStop = "F6" };
@@ -1861,7 +1871,9 @@ static void CraftRequiresValidStopHotkey()
     foreach (var key in new[] { "", "  ", "Ctrl", "not-a-key" })
     {
         craft.HotkeyStop = key;
-        True(craft.ValidateStartHotkeys() is not null, "停止键缺失或非法时启动检查必须失败");
+        var message = craft.ValidateStartHotkeys();
+        True(message is not null && message.Contains("停止热键未绑定或无法识别", StringComparison.Ordinal) &&
+             message.Contains("在设置中重新绑定", StringComparison.Ordinal), "停止键缺失或非法时应拒绝启动并提示到设置修改");
     }
     foreach (var key in new[] { "F6", "Ctrl+F6" })
     {

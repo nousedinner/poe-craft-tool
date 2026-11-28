@@ -93,7 +93,7 @@ public sealed class PotionTool : ITool, IEnableableTool, IToolRuntime,
             if (string.IsNullOrWhiteSpace(nextKey))
                 throw new InvalidOperationException($"请先设置药剂槽 {index + 1} 的按键。");
             if (KeyCode.Parse(nextKey) == 0 && !MouseButtonKey.TryParse(nextKey, out _))
-                throw new InvalidOperationException($"药剂槽 {index + 1} 的按键“{nextKey}”无法识别。");
+                throw new InvalidOperationException(HotkeyConflictRules.UnrecognizedKeyMessage($"药剂槽 {index + 1}", nextKey));
         }
         if (_enabledSlots[index] == nextEnabled && string.Equals(_slotKeys[index], nextKey, StringComparison.Ordinal)) return;
 
@@ -215,7 +215,7 @@ public sealed class PotionTool : ITool, IEnableableTool, IToolRuntime,
             if (string.IsNullOrWhiteSpace(_slotKeys[index]))
                 return $"药剂槽 {index + 1} 已启用，但尚未设置按键";
             if (KeyCode.Parse(_slotKeys[index]) == 0 && !MouseButtonKey.TryParse(_slotKeys[index], out _))
-                return $"药剂槽 {index + 1} 的按键“{_slotKeys[index]}”无法识别";
+                return HotkeyConflictRules.UnrecognizedKeyMessage($"药剂槽 {index + 1}", _slotKeys[index]);
         }
         return null;
     }

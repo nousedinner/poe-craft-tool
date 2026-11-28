@@ -190,7 +190,7 @@ internal static class HarvestChecks
             [CraftSlot.HarvestArea] = new(100, 200),
             [CraftSlot.HarvestBench] = new(300, 400),
         };
-        Equal("改造石坐标", CraftEngine.CheckCoordinates(single, harvestOnly, false, false),
+        Equal("改造石", CraftEngine.CheckCoordinates(single, harvestOnly, false, false),
             "通货模式不能借用庄园工艺的坐标");
     }
 
