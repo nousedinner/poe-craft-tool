@@ -168,6 +168,46 @@ internal static partial class CraftFlowChecks
         }
     }
 
+    public static void ExaltWithUnknownCapacityKeepsRecovery(string directory)
+    {
+        var magic = Item("魔法", "+51 最大生命", "+20% 冰霜抗性");
+        var rare = Item("稀有", "+51 最大生命", "+20% 冰霜抗性", "+7 力量");
+        var hit = Item("稀有", "+51 最大生命", "+20% 冰霜抗性", "+7 力量", "移动速度提高 10%");
+        var rules = Rules(CraftMode.AltAugRegal, "最大生命", "冰霜抗性", "移动速度");
+        foreach (var late in new[] { true, false })
+        {
+            var path = Path.Combine(directory, late ? "late" : "same");
+            var environment = new CraftTestEnvironment(path);
+            environment.CopyReply = (_, _) => environment.Clicks.Count switch
+            {
+                0 => Item("普通"), 1 => magic, 2 => rare, _ => late && environment.Selections.Count == 4 ? hit : rare,
+            };
+            var message = Run(rules, environment, expectSuccess: false, useExalt: true);
+            var expectedExaltClicks = late ? 1 : 10;
+            Require(environment.Selections.SequenceEqual([60, 40, 70, 70]) &&
+                    environment.Clicks.SequenceEqual(new[] { (60, false), (40, false) }
+                        .Concat(Enumerable.Repeat((70, false), expectedExaltClicks))) && !environment.IsShiftHeld,
+                $"崇高选币、点击和 Shift 应保持原行为，实际：{message}，总点击 {environment.Clicks.Count}");
+
+            using var report = ReadRunReport(path);
+            var summary = report.RootElement.GetProperty("summary");
+            var segment = report.RootElement.GetProperty("recentStall");
+            Require(summary.GetProperty("confirmedTransitions").GetInt32() == (late ? 3 : 2) &&
+                    summary.GetProperty("unchangedWindows").GetInt32() == expectedExaltClicks &&
+                    summary.GetProperty("supplementClicksSent").GetInt32() == expectedExaltClicks - 1,
+                "晚到的 +1 必须归原击，持续同文必须维持原 10 窗上限");
+            if (late)
+                Require(message.StartsWith("匹配成功!", StringComparison.Ordinal) &&
+                        segment.GetProperty("stopTrigger").GetString() == "TransitionAccepted" &&
+                        segment.GetProperty("rechecks")[0].GetProperty("outcome").GetString() == "Accepted",
+                    "补点前读到 Rare/4 应正常进入终检");
+            else
+                Require(segment.GetProperty("stopTrigger").GetString() == "StallLimit" &&
+                        message == "异常: 崇高连续 10 次点击均未观察到变化，当前识别到 3 条显式词缀；请核对底材是否已满、通货及装备位置",
+                    $"崇高同文停机应给出占位数和排查方向，实际：{message}");
+        }
+    }
+
     public static void LastPermittedWindowCanStillMatch(string directory)
     {
         var baseline = CraftLoopChecks.FracturedAmulet;
@@ -338,10 +378,12 @@ internal static partial class CraftFlowChecks
         Check("old-sequence", baseline, hit, "复查", "RecheckFailed", "NoFreshText", keepSequence: true);
         Check("empty", baseline, null, "复查", "RecheckFailed", "NoFreshText");
         var rare = Item("稀有", "+9 最大魔力");
-        Check("headerless", rare, Item("稀有") + "+51 最大生命", "未获取到高级词缀头", "RecheckFailed", "IncompatibleItem",
+        Check("headerless", rare, Item("稀有") + "+51 最大生命",
+            "未读到词缀标题，请悬停物品按 Ctrl+C 并反馈原文。", "RecheckFailed", "IncompatibleItem",
             reasonCode: "MissingAdvancedAffixHeaders");
         Check("unrecognized", rare, Item("稀有") + "{ 基底属性 }\n+51 最大生命\n" + new string('词', 900),
-            "有属性头但未识别", "RecheckFailed", "IncompatibleItem", reasonCode: "NoRecognizedExplicitAffixHeaders");
+            "未识别出前缀或后缀，请反馈该物品的 Ctrl+C 原文。", "RecheckFailed", "IncompatibleItem",
+            reasonCode: "NoRecognizedExplicitAffixHeaders");
         Check("corrupted", baseline, hit + "\n--------\n已污染", "已污染", "RecheckFailed", "IncompatibleItem", reasonCode: "Corrupted");
         Check("wrong-rarity", baseline, Item("稀有", "+51 最大生命"), "稀有度", "RecheckFailed", "IncompatibleItem", reasonCode: "RarityMismatch");
         Require(failures.Count == 0, string.Join(" | ", failures));

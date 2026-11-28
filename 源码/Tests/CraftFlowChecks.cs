@@ -215,7 +215,7 @@ internal static partial class CraftFlowChecks
         var environment = new CraftTestEnvironment(directory) { CopyReply = (_, _) => replies.Dequeue() };
         var message = Run(Rules(CraftMode.AltAug, "最大生命", "冰霜抗性"), environment,
             expectSuccess: false, exhaustionThreshold: 2);
-        AssertTransitionMessage(message, "有属性头但未识别到显式前缀或后缀", "魔法", 2);
+        AssertTransitionMessage(message, "未识别出前缀或后缀，请反馈该物品的 Ctrl+C 原文。", "魔法", 2);
         Require(replies.Count == 0 && environment.Selections.SequenceEqual([20]) &&
                 environment.Clicks.SequenceEqual([(20, false), (20, true)]) &&
                 environment.CopyShortcuts.SequenceEqual([(false, false), (true, false), (true, false), (true, false), (true, true)]),

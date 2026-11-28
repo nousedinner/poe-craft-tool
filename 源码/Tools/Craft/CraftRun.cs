@@ -438,8 +438,11 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 if (unchangedWindows == CraftStateSync.StallWindowLimit)
                 {
                     segmentStop = CraftStallStopTrigger.StallLimit;
-                    throw new InvalidOperationException(
-                        $"{step.Label}连续 {CraftStateSync.StallWindowLimit} 次点击均未观察到物品变化，已停止。请核对当前物品和操作位置。");
+                    var message = step.Operation == CraftCurrencyOperation.Exalted
+                        ? $"崇高连续 {unchangedWindows} 次点击均未观察到变化，当前识别到 {baseline.State.ExplicitAffixCount} 条显式词缀；" +
+                          "请核对底材是否已满、通货及装备位置"
+                        : $"{step.Label}连续 {unchangedWindows} 次点击均未观察到物品变化，已停止。请核对当前物品和操作位置。";
+                    throw new InvalidOperationException(message);
                 }
 
                 if (RecoveryItemIssue(step, baseline, beforeClick: true) is { } issue)
@@ -654,8 +657,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
     private static string DescribeAffixHeaderIssue(CraftTransitionReason reason)
         => reason == CraftTransitionReason.MissingAdvancedAffixHeaders
-            ? "未获取到高级词缀头（请确认游戏内已开启高级物品描述）"
-            : "有属性头但未识别到显式前缀或后缀（请反馈该物品的 Ctrl+C 原文）";
+            ? "未读到词缀标题，请悬停物品按 Ctrl+C 并反馈原文。"
+            : "未识别出前缀或后缀，请反馈该物品的 Ctrl+C 原文。";
 
     private InvalidOperationException CreateAffixTransitionFailure(string operationLabel, ItemRarity before,
         ItemRarity expected, CraftTransitionReason reason, CraftItemSnapshot observed)
