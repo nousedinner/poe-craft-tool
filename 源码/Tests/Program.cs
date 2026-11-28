@@ -238,6 +238,8 @@ var tests = new (string Name, Action Run)[]
     ("Mode3 启动稀有度判定矩阵", Mode3StartDecisionMatrix),
     ("Mode3 只记录两词缀未达阈值样本", Mode3DiagnosticCapturePolicy),
     ("单通货和庄园只重试复制且使用各自坐标", () => WithTempDirectory(CraftFlowChecks.SingleAndHarvestRetryCopyWithoutRepeatingClick)),
+    ("停机诊断连续同文在错误事件前落盘", () => WithTempDirectory(CraftFlowChecks.StopDiagnosticsCapturesSameTextBeforeError)),
+    ("停机诊断跳过命中、稀有度不符和空复制", () => WithTempDirectory(CraftFlowChecks.StopDiagnosticsSkipsOtherOutcomes)),
     ("Mode2 完整洗装流程保持 Shift 和备用复制", () => WithTempDirectory(CraftFlowChecks.Mode2ReusesAltCopyDuringShift)),
     ("词缀证据统计全部属性头并独立于破碎开关", CraftLoopChecks.AffixEvidenceCountsAllHeadersBeforeFracturedFiltering),
     ("词缀证据用结构化原因区分 A/B 与数量不符", CraftLoopChecks.TransitionReasonsDistinguishMissingHeadersAndCountMismatch),

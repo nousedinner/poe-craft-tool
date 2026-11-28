@@ -29,7 +29,7 @@ internal sealed class CraftRunMeasurement
     private const int SampleLimit = 10000;
     private const int TraceLimit = 30;
     private readonly Func<double> _clock;
-    private readonly double _started;
+    private double _started;
     private readonly DateTime _startedUtc = DateTime.UtcNow;
     private readonly List<CraftRunSample> _samples = [];
     private readonly Queue<CraftRunTrace> _traces = new();
@@ -135,6 +135,9 @@ internal sealed class CraftRunMeasurement
     public void EmptyCopy() => _empty++;
     public void RejectCopy(bool unchanged) { _rejected++; if (unchanged) _unchanged++; }
     public void SyncFailed() => _syncFailures++;
+
+    // 停机诊断的等待与采集耗时单独记录，原洗装报告沿用实际洗装计时。
+    internal void ExcludeDiagnosticTime(double durationMs) => _started += durationMs;
 
     public void ConfirmTransition(string text)
     {

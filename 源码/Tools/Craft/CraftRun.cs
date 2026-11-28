@@ -226,6 +226,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         var attempts = 0;
         var rejectedCopies = 0;
         var emptyCopies = 0;
+        var onlyUnchangedRejections = true;
         var anyChange = operation == CraftCurrencyOperation.AnyChange;
         var before = baseline.State;
         var lastReason = "未收到有效物品文本";
@@ -271,6 +272,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             }
 
             rejectedCopies++;
+            onlyUnchangedRejections &= check.Reason == CraftTransitionReason.UnchangedText;
             Measurement.RejectCopy(unchanged: !changed);
             if (IsAffixHeaderIssue(check.Reason))
             {
@@ -298,18 +300,35 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
         if (acceptedWithoutHeaders is not null) return Confirm(acceptedWithoutHeaders);
         Measurement.SyncFailed();
+        var elapsedMs = stopwatch.ElapsedMilliseconds;
         if (anyChange)
         {
-            _environment.Log($"[同步] Mode1 等待状态变化超时: total={stopwatch.ElapsedMilliseconds}ms, " +
+            _environment.Log($"[同步] Mode1 等待状态变化超时: total={elapsedMs}ms, " +
                              $"attempts={attempts}, unchanged={rejectedCopies}, empty={emptyCopies}");
+        }
+        else
+        {
+            _environment.Log($"[同步] {operationLabel} 状态转换确认失败: total={elapsedMs}ms, " +
+                             $"attempts={attempts}, rejected={rejectedCopies}, empty={emptyCopies}, " +
+                             $"reason={affixEvidence?.Check.Reason.ToString() ?? lastReason}");
+        }
+
+        if (UseCount > 0 && rejectedCopies > 0 && emptyCopies == 0 && onlyUnchangedRejections && !token.IsCancellationRequested)
+        {
+            var diagnosticStarted = Stopwatch.GetTimestamp();
+            await StopDiagnostics.CaptureAsync(_environment, Request, UseCount, _activeCurrency ?? Request.Rules.SingleCurrency,
+                anyChange ? "Mode1" : operationLabel, operation, baseline, attempts, rejectedCopies, emptyCopies,
+                elapsedMs, timeoutMs, rejectionLimit, lastReason, CreateItemSnapshot, token);
+            Measurement.ExcludeDiagnosticTime(Stopwatch.GetElapsedTime(diagnosticStarted).TotalMilliseconds);
+        }
+
+        if (anyChange)
+        {
             throw new InvalidOperationException(rejectedCopies > 0
                 ? $"通货点击后物品信息在 {timeoutMs}ms 内未变化；可能通货已耗尽或游戏尚未响应，已安全停止"
                 : $"通货点击后连续复制物品信息失败（{timeoutMs}ms）；已安全停止，请确认鼠标位于装备上");
         }
 
-        _environment.Log($"[同步] {operationLabel} 状态转换确认失败: total={stopwatch.ElapsedMilliseconds}ms, " +
-                         $"attempts={attempts}, rejected={rejectedCopies}, empty={emptyCopies}, " +
-                         $"reason={affixEvidence?.Check.Reason.ToString() ?? lastReason}");
         if (affixEvidence is { } evidence)
             throw CreateAffixTransitionFailure(operationLabel, before.Rarity, evidence.Check.ExpectedRarity,
                 evidence.Check.Reason, evidence.Item);
