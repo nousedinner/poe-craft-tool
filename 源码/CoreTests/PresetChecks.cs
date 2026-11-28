@@ -17,8 +17,8 @@ internal static class PresetChecks
             "旧字符串/字典混合词缀必须按原顺序读取，忽略非词缀条目");
         var serialized = preset.ToJson();
         Require(serialized.Select(pair => pair.Key).Order(StringComparer.Ordinal).SequenceEqual(new[]
-            { "exclude_affixes", "primary_affixes", "primary_hit_count", "secondary_affixes", "secondary_hit_count" }),
-            "输出必须保持原来的五字段格式");
+            { "exclude_affixes", "goal_groups", "primary_affixes", "primary_hit_count", "secondary_affixes", "secondary_hit_count" }),
+            "输出须保留旧五字段并增加 goal_groups");
         var restored = CraftPreset.FromJson(JsonNode.Parse(serialized.ToJsonString())!.AsObject());
         Require(restored.PrimaryHitCount == 2 && restored.SecondaryHitCount == 1 &&
                 restored.PrimaryAffixes.SequenceEqual(preset.PrimaryAffixes) &&
@@ -49,4 +49,33 @@ internal static class PresetChecks
     {
         if (!condition) throw new InvalidOperationException(message);
     }
+
+    public static void GroupedPresetPreservesPropertiesGroupsAndFallbackFields()
+    {
+        var legacy = CraftPreset.FromJson(JsonNode.Parse("""
+            {"primary_affixes":["生命"],"primary_hit_count":1,"secondary_hit_count":0}
+            """)!.AsObject());
+        Require(legacy.GoalGroups.Count == 1 && legacy.GoalGroups[0].PrimaryAffixes.Single().Text == "生命",
+            "旧格式必须读为单组");
+        var rules = new CraftRules { Mode = CraftMode.Harvest };
+        legacy.ApplyTo(rules);
+        rules.GoalGroups[0].Properties.Add(new PropertyRequirement { Key = "quantity", Min = 40m, Max = 50m });
+        var other = new GoalGroup();
+        other.Properties.Add(new PropertyRequirement { Key = "more_currency", Min = 90m });
+        rules.GoalGroups.Add(other);
+        var preset = CraftPreset.FromRules(rules);
+        rules.GoalGroups[0].Properties[0].Min = 1m;
+        rules.PrimaryAffixes.Clear();
+        var json = preset.ToJson();
+        Require(json["primary_affixes"]![0]!.GetValue<string>() == "生命" && json["primary_hit_count"]!.GetValue<int>() == 1 &&
+                json["goal_groups"]!.AsArray().Count == 2, "新格式同时保存第一组的旧字段，且快照独立");
+        var restored = CraftPreset.FromJson(JsonNode.Parse(json.ToJsonString())!.AsObject());
+        Require(JsonNode.DeepEquals(json, restored.ToJson()) && restored.GoalGroups[0].Properties[0].Min == 40m &&
+                restored.GoalGroups[0].Properties[0].Max == 50m && restored.GoalGroups[1].Properties[0].Max is null,
+            "属性边界、两组 OR 与回退字段往返不丢失");
+        restored.ApplyTo(rules);
+        restored.GoalGroups[1].Properties[0].Min = 1m;
+        Require(rules.GoalGroups[1].Properties[0].Min == 90m, "应用预设时也须深拷贝");
+    }
+
 }

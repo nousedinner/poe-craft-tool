@@ -269,7 +269,26 @@ public static partial class AffixEngine
 
     /// <summary>使用结构化解析结果检查规则；显式词缀头和描述作为一个不可重复消费的候选。</summary>
     public static AffixCheckResult CheckAffixes(ItemParseResult parsed, CraftRules rules)
-        => CheckAffixes(parsed.MatchCandidates, rules);
+    {
+        var result = CheckAffixes(parsed.MatchCandidates, rules);
+        result.ParsedItem = parsed;
+        return result;
+    }
+
+    /// <summary>每组独立调用原分配算法；主/次池仍共用一份不可重复消费的候选。</summary>
+    public static AffixCheckResult CheckAffixes(ItemParseResult parsed, GoalGroup group,
+        IReadOnlyList<AffixRule> excludeAffixes)
+        => CheckAffixes(parsed, group.PrimaryAffixes, group.SecondaryAffixes, excludeAffixes);
+
+    public static AffixCheckResult CheckAffixes(ItemParseResult parsed, IReadOnlyList<AffixRule> primaryAffixes,
+        IReadOnlyList<AffixRule> secondaryAffixes, IReadOnlyList<AffixRule> excludeAffixes)
+    {
+        var pools = new CraftRules();
+        pools.PrimaryAffixes.AddRange(primaryAffixes);
+        pools.SecondaryAffixes.AddRange(secondaryAffixes);
+        pools.ExcludeAffixes.AddRange(excludeAffixes);
+        return CheckAffixes(parsed, pools);
+    }
 
     private static AffixCheckResult CheckAffixes(List<ItemMatchCandidate> candidates, CraftRules rules)
     {

@@ -173,6 +173,71 @@ internal static class UiArchitectureChecks
     private static T Find<T>(FrameworkElement root, string name) where T : class
         => root.FindName(name) as T ?? throw new InvalidOperationException("找不到控件: " + name);
 
+    public static void GoalGroupsSurviveToolStoragePresetAndLegacyEditing()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                WithIsolatedHost(host =>
+                {
+                    var initial = new CraftRules { Mode = CraftMode.Harvest, PrimaryHitCount = 1 };
+                    initial.PrimaryAffixes.Add(new AffixRule { Text = "原主池" });
+                    var goal = initial.CreateGoal();
+                    goal.Groups[0].Properties.Add(new PropertyRequirement { Key = "quantity", Min = 40m });
+                    var alternative = new GoalGroup();
+                    alternative.Properties.Add(new PropertyRequirement { Key = "rarity", Min = 90m });
+                    initial.GoalGroups.AddRange([goal.Groups[0], alternative]);
+                    var json = CraftPreset.FromRules(initial).ToJson();
+                    json["mode"] = 4;
+                    host.Storage.SaveRules(json);
+                    var tool = new CraftTool();
+                    tool.Initialize(host);
+                    try
+                    {
+                        Require(tool.Rules.GoalGroups.Count == 2 && tool.Rules.PrimaryAffixes.Single().Text == "原主池",
+                            "LoadRules 载入全部组且旧字段指向第一组");
+                        tool.SavePreset("完整目标");
+                        tool.Rules.PrimaryAffixes.Clear();
+                        tool.Rules.PrimaryAffixes.Add(new AffixRule { Text = "旧编辑字段修改" });
+                        tool.SaveRulesToStorage();
+                        var saved = host.Storage.LoadRules()!;
+                        Require(saved["primary_affixes"]![0]!.GetValue<string>() == "旧编辑字段修改" &&
+                                saved["goal_groups"]![0]!["primary_affixes"]![0]!.GetValue<string>() == "旧编辑字段修改" &&
+                                saved["goal_groups"]!.AsArray().Count == 2,
+                            "保存同步第一组回退字段，保留第二组与属性");
+                        var preset = tool.LoadPreset("完整目标")!;
+                        Require(tool.Rules.PrimaryAffixes.Single().Text == "原主池" && tool.Rules.GoalGroups.Count == 2,
+                            "不用修改 CraftPage 就能恢复预设中的所有组");
+                        tool.Rules.GoalGroups[1].Properties[0].Min = 1m;
+                        Require(preset.GoalGroups[1].Properties[0].Min == 90m, "预设与工具不共享属性对象");
+                        var reloaded = new CraftTool();
+                        reloaded.Initialize(host);
+                        try
+                        {
+                            Require(reloaded.Rules.GoalGroups[1].Properties[0].Min == 90m &&
+                                    reloaded.Rules.PrimaryAffixes.Single().Text == "旧编辑字段修改", "完整规则重新加载保持");
+                        }
+                        finally { reloaded.OnShutdown(); }
+                        host.Storage.SavePreset("旧单组", JsonNode.Parse("""
+                            {"primary_affixes":["旧预设"],"primary_hit_count":1,"secondary_hit_count":0}
+                            """)!.AsObject());
+                        tool.LoadPreset("旧单组");
+                        Require(tool.Rules.GoalGroups.Count == 1 && tool.Rules.GoalGroups[0].Properties.Count == 0 &&
+                                tool.Rules.PrimaryAffixes.Single().Text == "旧预设", "切换旧预设清除多组与属性残留");
+                    }
+                    finally { tool.OnShutdown(); }
+                });
+            }
+            catch (Exception error) { failure = error; }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Require(thread.Join(TimeSpan.FromSeconds(20)), "工具分组拷贝检查超时");
+        if (failure is not null) throw new InvalidOperationException(failure.ToString(), failure);
+    }
+
     private static Dictionary<string, byte[]> ReadFiles(string path)
         => Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
             .ToDictionary(file => file, File.ReadAllBytes, StringComparer.OrdinalIgnoreCase);

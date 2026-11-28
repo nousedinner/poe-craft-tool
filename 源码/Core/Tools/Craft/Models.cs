@@ -263,14 +263,28 @@ public static class CraftDecisions
 /// <summary>完整洗装规则（对齐 Python CraftRules + validate）。</summary>
 public sealed class CraftRules
 {
+    private readonly List<AffixRule> _primaryAffixes = [];
+    private readonly List<AffixRule> _secondaryAffixes = [];
+    private int _primaryHitCount = 1;
+    private int _secondaryHitCount;
     public CraftMode Mode { get; set; } = CraftMode.Single;
     public string SingleCurrency { get; set; } = Currency.Alteration;
 
-    public List<AffixRule> PrimaryAffixes { get; } = [];
-    public int PrimaryHitCount { get; set; } = 1;
+    // 旧编辑字段直接代理第一组；UI 清空/添加列表或改命中数不会留下失效的目标副本。
+    public List<GoalGroup> GoalGroups { get; } = [];
+    public List<AffixRule> PrimaryAffixes => GoalGroups.Count > 0 ? GoalGroups[0].PrimaryAffixes : _primaryAffixes;
+    public int PrimaryHitCount
+    {
+        get => GoalGroups.Count > 0 ? GoalGroups[0].RequiredPrimaryHits : _primaryHitCount;
+        set { if (GoalGroups.Count > 0) GoalGroups[0].RequiredPrimaryHits = value; else _primaryHitCount = value; }
+    }
 
-    public List<AffixRule> SecondaryAffixes { get; } = [];
-    public int SecondaryHitCount { get; set; } = 0;
+    public List<AffixRule> SecondaryAffixes => GoalGroups.Count > 0 ? GoalGroups[0].SecondaryAffixes : _secondaryAffixes;
+    public int SecondaryHitCount
+    {
+        get => GoalGroups.Count > 0 ? GoalGroups[0].RequiredSecondaryHits : _secondaryHitCount;
+        set { if (GoalGroups.Count > 0) GoalGroups[0].RequiredSecondaryHits = value; else _secondaryHitCount = value; }
+    }
 
     public List<AffixRule> ExcludeAffixes { get; } = [];
 
@@ -278,6 +292,23 @@ public sealed class CraftRules
     // 庄园工艺兼做道具转换与洗装备，因此沿用可配置命中数；通货物品只有名称一个候选，主、次池合计最多命中 1 次。
     public int RequiredPrimaryHits => Mode == CraftMode.Single ? 1 : PrimaryHitCount;
     public int RequiredSecondaryHits => Mode == CraftMode.Single ? 0 : SecondaryHitCount;
+
+    public CraftGoal CreateGoal()
+    {
+        var goal = new CraftGoal();
+        if (GoalGroups.Count > 0) goal.Groups.AddRange(GoalGroups.Select(group => group.CreateSnapshot()));
+        else
+        {
+            var group = new GoalGroup { RequiredPrimaryHits = RequiredPrimaryHits, RequiredSecondaryHits = RequiredSecondaryHits };
+            group.PrimaryAffixes.AddRange(PrimaryAffixes);
+            group.SecondaryAffixes.AddRange(SecondaryAffixes);
+            goal.Groups.Add(group);
+        }
+        if (Mode == CraftMode.Single)
+            foreach (var group in goal.Groups) { group.RequiredPrimaryHits = 1; group.RequiredSecondaryHits = 0; }
+        goal.ExcludeAffixes.AddRange(ExcludeAffixes);
+        return goal;
+    }
 
     /// <summary>创建一次洗装运行使用的深拷贝，避免 UI 修改正在执行的规则。</summary>
     public CraftRules CreateSnapshot()
@@ -292,6 +323,7 @@ public sealed class CraftRules
         snapshot.PrimaryAffixes.AddRange(PrimaryAffixes.Select(rule => new AffixRule { Text = rule.Text }));
         snapshot.SecondaryAffixes.AddRange(SecondaryAffixes.Select(rule => new AffixRule { Text = rule.Text }));
         snapshot.ExcludeAffixes.AddRange(ExcludeAffixes.Select(rule => new AffixRule { Text = rule.Text }));
+        snapshot.GoalGroups.AddRange(CreateGoal().Groups.Select(group => group.CreateSnapshot()));
         return snapshot;
     }
 
@@ -300,6 +332,20 @@ public sealed class CraftRules
     {
         if (!Enum.IsDefined(Mode))
             return (false, "洗词缀模式无法识别。请重新选择工作模式。");
+        if (GoalGroups.Count > 1 || GoalGroups.Any(group => group.Properties.Count > 0))
+        {
+            if (GoalGroups.Any(group => group.RequiredPrimaryHits < 0 || group.RequiredSecondaryHits < 0))
+                return (false, "主、次词缀的命中数须为 0 或正整数。请重新设置。");
+            var validation = CreateGoal().Validate();
+            if (!validation.Ok) return validation;
+            foreach (var group in CreateGoal().Groups)
+            {
+                var hits = group.RequiredPrimaryHits + group.RequiredSecondaryHits;
+                if (Mode == CraftMode.AltAug && hits > 2) return (false, "主、次词缀合计命中数不能超过 2。请降低命中要求。");
+                if (Mode == CraftMode.AltAugRegal && hits > 3) return (false, "主、次词缀合计命中数不能超过 3。请降低命中要求。");
+            }
+            return (true, "");
+        }
         if (PrimaryHitCount < 0 || SecondaryHitCount < 0)
             return (false, "主、次词缀的命中数须为 0 或正整数。请重新设置。");
         // 主0且次0 时 MeetsFinalRules 对任何物品都为真，第一次转换就会报「匹配成功」——必须启动前拦下。
@@ -348,6 +394,7 @@ public sealed class CraftRules
 /// <summary>词缀检查结果（对齐 Python AffixCheckResult）。</summary>
 public sealed class AffixCheckResult
 {
+    internal ItemParseResult? ParsedItem { get; set; }
     public int PrimaryHits { get; set; }
     public int SecondaryHits { get; set; }
     public bool HasExclude { get; set; }
@@ -362,12 +409,7 @@ public sealed class AffixCheckResult
 
     /// <summary>终检（对齐 Python meets_final_rules；排除=失败，铁律 #7 终检语义）。</summary>
     public bool MeetsFinalRules(CraftRules rules)
-    {
-        if (HasExclude) return false;
-        if (PrimaryHits < rules.RequiredPrimaryHits) return false;
-        if (SecondaryHits < rules.RequiredSecondaryHits) return false;
-        return true;
-    }
+        => rules.CreateGoal().Meets(this).Matched;
 
     public bool HasAnyHit => PrimaryHits > 0 || SecondaryHits > 0;
 }

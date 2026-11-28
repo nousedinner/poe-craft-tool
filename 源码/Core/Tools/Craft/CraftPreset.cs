@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Globalization;
 
 namespace ShiKe.Tools.Craft;
 
@@ -10,31 +11,132 @@ public sealed record CraftPreset(
     int SecondaryHitCount,
     IReadOnlyList<string> ExcludeAffixes)
 {
+    public IReadOnlyList<GoalGroup> GoalGroups { get; init; } = [];
+    private bool LegacyDraft { get; init; }
+
     public static CraftPreset FromRules(CraftRules rules) => new(
         rules.PrimaryAffixes.Select(rule => rule.Text).ToArray(), rules.RequiredPrimaryHits,
         rules.SecondaryAffixes.Select(rule => rule.Text).ToArray(), rules.RequiredSecondaryHits,
-        rules.ExcludeAffixes.Select(rule => rule.Text).ToArray());
+        rules.ExcludeAffixes.Select(rule => rule.Text).ToArray())
+        {
+            GoalGroups = rules.CreateGoal().Groups.Select(group => group.CreateSnapshot()).ToArray(),
+            LegacyDraft = !rules.Validate().Ok && rules.GoalGroups.Count <= 1 &&
+                          rules.GoalGroups.All(group => group.Properties.Count == 0),
+        };
 
-    public static CraftPreset FromJson(JsonObject data) => new(
-        ReadAffixes(data, "primary_affixes"), ReadInt(data, "primary_hit_count"),
-        ReadAffixes(data, "secondary_affixes"), ReadInt(data, "secondary_hit_count"),
-        ReadAffixes(data, "exclude_affixes"));
-
-    public JsonObject ToJson() => new()
+    public static CraftPreset FromJson(JsonObject data)
     {
-        ["primary_affixes"] = new JsonArray(PrimaryAffixes.Select(text => (JsonNode)text).ToArray()),
-        ["primary_hit_count"] = PrimaryHitCount,
-        ["secondary_affixes"] = new JsonArray(SecondaryAffixes.Select(text => (JsonNode)text).ToArray()),
-        ["secondary_hit_count"] = SecondaryHitCount,
-        ["exclude_affixes"] = new JsonArray(ExcludeAffixes.Select(text => (JsonNode)text).ToArray()),
+        var legacy = new CraftPreset(ReadAffixes(data, "primary_affixes"), ReadInt(data, "primary_hit_count"),
+            ReadAffixes(data, "secondary_affixes"), ReadInt(data, "secondary_hit_count"), ReadAffixes(data, "exclude_affixes"));
+        if (!data.ContainsKey("goal_groups")) return legacy with { GoalGroups = legacy.CopyGroups() };
+        if (data["goal_groups"] is not JsonArray entries || entries.Count == 0)
+            throw new InvalidDataException("goal_groups 必须是非空条件组数组");
+        var groups = entries.Select(entry => entry is JsonObject group
+            ? ReadGroup(group) : throw new InvalidDataException("goal_groups 中的条件组必须是对象")).ToArray();
+        var goal = new CraftGoal();
+        goal.Groups.AddRange(groups);
+        goal.ExcludeAffixes.AddRange(legacy.ExcludeAffixes.Select(text => new AffixRule { Text = text }));
+        var validation = goal.Validate();
+        if (!validation.Ok) throw new InvalidDataException(validation.Message);
+        var first = groups[0];
+        return new CraftPreset(first.PrimaryAffixes.Select(rule => rule.Text).ToArray(), first.RequiredPrimaryHits,
+            first.SecondaryAffixes.Select(rule => rule.Text).ToArray(), first.RequiredSecondaryHits, legacy.ExcludeAffixes)
+            { GoalGroups = groups };
+    }
+
+    public JsonObject ToJson()
+    {
+        var groups = CopyGroups();
+        var first = groups[0];
+        var data = WriteGroup(first);
+        data.Remove("properties");
+        data["exclude_affixes"] = new JsonArray(ExcludeAffixes.Select(text => (JsonNode)text).ToArray());
+        var goal = new CraftGoal();
+        goal.Groups.AddRange(groups);
+        goal.ExcludeAffixes.AddRange(ExcludeAffixes.Select(text => new AffixRule { Text = text }));
+        if (!LegacyDraft && goal.Validate().Ok)
+            data["goal_groups"] = new JsonArray(groups.Select(group => (JsonNode)WriteGroup(group)).ToArray());
+        else if (groups.Count > 1 || first.Properties.Count > 0)
+            throw new InvalidDataException(goal.Validate().Message);
+        // 旧装备编辑器允许保存未配置/编辑中的单池。沿用旧字段存这种草稿，避免生成非法 goal_groups。
+        return data;
+    }
+
+    public void ApplyTo(CraftRules rules)
+    {
+        rules.GoalGroups.Clear();
+        rules.GoalGroups.AddRange(CopyGroups());
+        rules.ExcludeAffixes.Clear();
+        rules.ExcludeAffixes.AddRange(ExcludeAffixes.Select(text => new AffixRule { Text = text }));
+    }
+
+    private List<GoalGroup> CopyGroups()
+    {
+        if (GoalGroups.Count > 0) return GoalGroups.Select(group => group.CreateSnapshot()).ToList();
+        var group = new GoalGroup { RequiredPrimaryHits = PrimaryHitCount, RequiredSecondaryHits = SecondaryHitCount };
+        group.PrimaryAffixes.AddRange(PrimaryAffixes.Select(text => new AffixRule { Text = text }));
+        group.SecondaryAffixes.AddRange(SecondaryAffixes.Select(text => new AffixRule { Text = text }));
+        return [group];
+    }
+
+    private static JsonObject WriteGroup(GoalGroup group) => new()
+    {
+        ["properties"] = new JsonArray(group.Properties.Select(property => (JsonNode)new JsonObject
+            { ["key"] = property.Key, ["min"] = property.Min, ["max"] = property.Max }).ToArray()),
+        ["primary_affixes"] = new JsonArray(group.PrimaryAffixes.Select(rule => (JsonNode)rule.Text).ToArray()),
+        ["primary_hit_count"] = group.RequiredPrimaryHits,
+        ["secondary_affixes"] = new JsonArray(group.SecondaryAffixes.Select(rule => (JsonNode)rule.Text).ToArray()),
+        ["secondary_hit_count"] = group.RequiredSecondaryHits,
     };
+
+    private static GoalGroup ReadGroup(JsonObject data)
+    {
+        var group = new GoalGroup { RequiredPrimaryHits = ReadGroupCount("primary_hit_count"),
+            RequiredSecondaryHits = ReadGroupCount("secondary_hit_count") };
+        group.PrimaryAffixes.AddRange(ReadAffixes(data, "primary_affixes", strict: true).Select(text => new AffixRule { Text = text }));
+        group.SecondaryAffixes.AddRange(ReadAffixes(data, "secondary_affixes", strict: true).Select(text => new AffixRule { Text = text }));
+        if (data.ContainsKey("properties"))
+        {
+            if (data["properties"] is not JsonArray properties) throw new InvalidDataException("properties 必须是属性数组");
+            foreach (var entry in properties)
+            {
+                if (entry is not JsonObject property || property["key"] is not JsonValue key || !key.TryGetValue<string>(out var name))
+                    throw new InvalidDataException("属性条件必须含 key 字符串");
+                group.Properties.Add(new PropertyRequirement { Key = name, Min = ReadDecimal(property["min"]),
+                    Max = property["max"] is { } max ? ReadDecimal(max) : null });
+            }
+        }
+        return group;
+
+        int ReadGroupCount(string key)
+        {
+            if (!data.ContainsKey(key)) return 0;
+            return data[key] is JsonValue value && value.TryGetValue<int>(out var count)
+                ? count : throw new InvalidDataException($"{key} 必须是整数");
+        }
+    }
+
+    private static decimal ReadDecimal(JsonNode? node)
+    {
+        try
+        {
+            if (node is JsonValue && node.GetValueKind() == System.Text.Json.JsonValueKind.Number &&
+                decimal.TryParse(node.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return number;
+        }
+        catch (ArgumentException) { }
+        throw new InvalidDataException("属性 min/max 必须是 decimal 范围内的数值");
+    }
 
     private static int ReadInt(JsonObject data, string key)
         => data[key] is JsonValue value && value.TryGetValue<int>(out var number) ? number : 0;
 
-    private static IReadOnlyList<string> ReadAffixes(JsonObject data, string key)
+    private static IReadOnlyList<string> ReadAffixes(JsonObject data, string key, bool strict = false)
     {
-        if (data[key] is not JsonArray values) return [];
+        if (data[key] is not JsonArray values)
+        {
+            if (strict && data.ContainsKey(key)) throw new InvalidDataException($"{key} 必须是词缀数组");
+            return [];
+        }
         var result = new List<string>();
         foreach (var item in values)
         {
@@ -44,6 +146,7 @@ public sealed record CraftPreset(
                 JsonObject obj when obj["text"] is JsonValue value && value.TryGetValue<string>(out var candidate) => candidate,
                 _ => null,
             };
+            if (strict && text is null) throw new InvalidDataException($"{key} 中的词缀必须是字符串或含 text 字符串的对象");
             if (!string.IsNullOrWhiteSpace(text)) result.Add(text);
         }
         return result;

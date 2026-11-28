@@ -96,6 +96,8 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         ReadAffixes(data, "primary_affixes", Rules.PrimaryAffixes);
         ReadAffixes(data, "secondary_affixes", Rules.SecondaryAffixes);
         ReadAffixes(data, "exclude_affixes", Rules.ExcludeAffixes);
+        var preset = data.ContainsKey("goal_groups") ? CraftPreset.FromJson(data) : CraftPreset.FromRules(Rules);
+        preset.ApplyTo(Rules);
     }
 
     private void LoadCoordinates()
@@ -161,7 +163,10 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
     public CraftPreset? LoadPreset(string name)
     {
         var data = _host?.Storage.LoadPreset(name);
-        return data is null ? null : CraftPreset.FromJson(data);
+        if (data is null) return null;
+        var preset = CraftPreset.FromJson(data);
+        preset.ApplyTo(Rules);
+        return preset;
     }
 
     public void SavePreset(string name) => _host?.Storage.SavePreset(name, CraftPreset.FromRules(Rules).ToJson());
@@ -216,16 +221,9 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
     public void SaveRulesToStorage()
     {
         if (_host is null) return;
-        var obj = new JsonObject
-        {
-            ["mode"] = (int)Rules.Mode,
-            ["single_currency"] = Rules.SingleCurrency,
-            ["primary_affixes"] = new JsonArray(Rules.PrimaryAffixes.Select(a => (JsonNode)a.Text).ToArray()),
-            ["primary_hit_count"] = Rules.RequiredPrimaryHits,
-            ["secondary_affixes"] = new JsonArray(Rules.SecondaryAffixes.Select(a => (JsonNode)a.Text).ToArray()),
-            ["secondary_hit_count"] = Rules.RequiredSecondaryHits,
-            ["exclude_affixes"] = new JsonArray(Rules.ExcludeAffixes.Select(a => (JsonNode)a.Text).ToArray()),
-        };
+        var obj = CraftPreset.FromRules(Rules).ToJson();
+        obj["mode"] = (int)Rules.Mode;
+        obj["single_currency"] = Rules.SingleCurrency;
         _host.Storage.SaveRules(obj);
     }
 

@@ -239,6 +239,139 @@ internal static class CraftLoopChecks
             first.State, next.State, first.HasChangedTo(next.Text)).Accepted, "数量增加不等于富豪成功");
     }
 
+    public static void GoalPropertiesAndGroupsRespectAndOrAndMissingValues()
+    {
+        var group = new GoalGroup { RequiredPrimaryHits = 1 };
+        group.PrimaryAffixes.Add(new AffixRule { Text = "目标甲" });
+        group.Properties.Add(new PropertyRequirement { Key = "quantity", Min = 40m, Max = 50m });
+        group.Properties.Add(new PropertyRequirement { Key = "rarity", Min = 90m });
+        var goal = new CraftGoal();
+        goal.Groups.Add(group);
+        var facts = AffixEngine.ParseItem(Text("目标甲"));
+        facts.Properties = new Dictionary<string, decimal> { ["quantity"] = 40m, ["rarity"] = 90m };
+        Require(goal.Meets(facts).Matched, "属性 AND 词缀，包含下限");
+        facts.Properties = new Dictionary<string, decimal> { ["quantity"] = 50m, ["rarity"] = 90m };
+        Require(goal.Meets(facts).Matched, "包含上限");
+        facts.Properties = new Dictionary<string, decimal> { ["quantity"] = 51m, ["rarity"] = 90m };
+        var failed = goal.Meets(facts);
+        Require(!failed.Matched && failed.Groups[0].MissingProperties.SequenceEqual(["quantity"]), "超过上限须报告缺口");
+        facts.Properties = new Dictionary<string, decimal> { ["quantity"] = 40m };
+        Require(!goal.Meets(facts).Matched, "属性缺失不能当作零，也不能忽略");
+        var fallback = new GoalGroup { RequiredPrimaryHits = 1 };
+        fallback.PrimaryAffixes.Add(new AffixRule { Text = "目标甲" });
+        goal.Groups.Add(fallback);
+        Require(goal.Meets(facts).MatchedGroupIndices.SequenceEqual([1]), "第二组满足即可，组外 OR");
+        Require(!goal.Meets(AffixEngine.ParseItem(Text("其他"))).Matched, "所有组失败则失败");
+    }
+
+    public static void GoalExclusionsOverrideEveryGroup()
+    {
+        var goal = new CraftGoal();
+        foreach (var key in new[] { "quantity", "rarity" })
+        {
+            var group = new GoalGroup();
+            group.Properties.Add(new PropertyRequirement { Key = key, Min = 0m });
+            goal.Groups.Add(group);
+        }
+        var facts = AffixEngine.ParseItem(Text("排除目标"));
+        facts.Properties = new Dictionary<string, decimal> { ["quantity"] = 1m, ["rarity"] = 1m };
+        Require(goal.Meets(facts).MatchedGroupIndices.SequenceEqual([0, 1]), "排除前两个属性组均满足");
+        goal.ExcludeAffixes.Add(new AffixRule { Text = "排除目标" });
+        var match = goal.Meets(facts);
+        Require(!match.Matched && match.HasExclude && !match.MatchedGroupIndices.Any() &&
+                match.Exclusions.MatchedExcludeRules.SequenceEqual(["排除目标"]), "全局排除优先，保留命中项");
+    }
+
+    public static void GoalCandidatesAreConsumedOncePerGroupAndReusableAcrossGroups()
+    {
+        var goal = new CraftGoal();
+        var group = new GoalGroup { RequiredPrimaryHits = 1, RequiredSecondaryHits = 1 };
+        group.PrimaryAffixes.Add(new AffixRule { Text = "目标甲" });
+        group.SecondaryAffixes.Add(new AffixRule { Text = "甲" });
+        goal.Groups.Add(group);
+        var facts = AffixEngine.ParseItem(Text("目标甲"));
+        var match = goal.Meets(facts);
+        Require(!match.Matched && match.Groups[0].Affixes.PrimaryHits == 1 && match.Groups[0].MissingSecondaryHits == 1,
+            "组内主次池不能重复消费同一候选");
+        group.RequiredSecondaryHits = 0;
+        var other = new GoalGroup { RequiredPrimaryHits = 1 };
+        other.PrimaryAffixes.Add(new AffixRule { Text = "目标甲" });
+        goal.Groups.Add(other);
+        Require(goal.Meets(facts).MatchedGroupIndices.SequenceEqual([0, 1]), "跨组独立匹配，可复用同一个候选");
+    }
+
+    public static void GoalValidationAcceptsPropertiesAndRejectsInvalidGroups()
+    {
+        var goal = new CraftGoal();
+        Require(!goal.Validate().Ok, "无组非法");
+        var group = new GoalGroup();
+        goal.Groups.Add(group);
+        Require(!goal.Validate().Ok, "空组非法");
+        var property = new PropertyRequirement { Key = "quantity", Min = -1m, Max = 0m };
+        group.Properties.Add(property);
+        Require(goal.Validate().Ok, "属性-only 主0次0合法，允许负属性");
+        var propertyOnlyRules = new CraftRules { Mode = CraftMode.Harvest };
+        propertyOnlyRules.GoalGroups.Add(group.CreateSnapshot());
+        Require(propertyOnlyRules.Validate().Ok, "CraftRules 也必须允许纯属性组");
+        property.Key = "tier";
+        Require(!goal.Validate().Ok, "不支持的 key 非法");
+        property.Key = "quantity";
+        property.Min = 1m;
+        Require(!goal.Validate().Ok, "min 大于 max 非法");
+        property.Min = 0m;
+        group.PrimaryAffixes.Add(new AffixRule { Text = " 重复 " });
+        group.SecondaryAffixes.Add(new AffixRule { Text = "重复" });
+        Require(!goal.Validate().Ok, "同组主次重复非法");
+        group.SecondaryAffixes.Clear();
+        goal.ExcludeAffixes.Add(new AffixRule { Text = "重复" });
+        Require(!goal.Validate().Ok, "同组主池和全局排除重复非法");
+        goal.ExcludeAffixes.Clear();
+        goal.Groups.Add(group.CreateSnapshot());
+        Require(goal.Validate().Ok, "跨组重复合法");
+        group.RequiredPrimaryHits = 2;
+        Require(!goal.Validate().Ok, "命中数不能超过池大小");
+    }
+
+    public static void GoalSnapshotAndLegacyEditorKeepAnIndependentFirstGroup()
+    {
+        var rules = Rules();
+        rules.GoalGroups.Add(rules.CreateGoal().Groups[0]);
+        rules.GoalGroups[0].Properties.Add(new PropertyRequirement { Key = "rarity", Min = 90m });
+        var second = new GoalGroup();
+        second.Properties.Add(new PropertyRequirement { Key = "quantity", Min = 40m });
+        rules.GoalGroups.Add(second);
+        var snapshot = rules.CreateSnapshot();
+        rules.PrimaryAffixes.Clear();
+        rules.PrimaryAffixes.Add(new AffixRule { Text = "编辑后的主池" });
+        rules.PrimaryHitCount = 0;
+        rules.GoalGroups[0].Properties[0].Min = 1m;
+        second.Properties[0].Min = 2m;
+        Require(rules.GoalGroups[0].PrimaryAffixes.Single().Text == "编辑后的主池" &&
+                rules.GoalGroups[0].RequiredPrimaryHits == 0, "旧 UI 字段直接编辑第一组");
+        Require(snapshot.PrimaryAffixes.Single().Text == "目标甲" && snapshot.PrimaryHitCount == 1 &&
+                snapshot.GoalGroups[0].Properties[0].Min == 90m && snapshot.GoalGroups[1].Properties[0].Min == 40m,
+            "所有组、属性、池、计数深拷贝，不能污染本轮快照");
+        snapshot.Mode = CraftMode.Single;
+        Require(snapshot.CreateGoal().Groups.All(group => group.RequiredPrimaryHits == 1 && group.RequiredSecondaryHits == 0),
+            "单通货保持主1次0");
+    }
+
+    public static void GoalFinalRulesAgreeWithLegacyCountOracle()
+    {
+        foreach (var mode in Enum.GetValues<CraftMode>())
+        foreach (var primary in Enumerable.Range(0, 4))
+        foreach (var secondary in Enumerable.Range(0, 4))
+        foreach (var excluded in new[] { false, true })
+        {
+            var rules = new CraftRules { Mode = mode, PrimaryHitCount = 2, SecondaryHitCount = 1 };
+            var result = new AffixCheckResult { PrimaryHits = primary, SecondaryHits = secondary, HasExclude = excluded };
+            // 2f363e2 的旧终检参考，仅存于测试；生产只保留 CraftGoal 一份终检。
+            var expected = !excluded && primary >= (mode == CraftMode.Single ? 1 : 2) &&
+                           secondary >= (mode == CraftMode.Single ? 0 : 1);
+            Equal(expected, result.MeetsFinalRules(rules), "兼容代理的终检口径不能变化");
+        }
+    }
+
     private static CraftRules Rules()
     {
         var rules = new CraftRules { Mode = CraftMode.AltAug, PrimaryHitCount = 1, SecondaryHitCount = 1 };
