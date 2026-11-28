@@ -73,6 +73,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             CraftMode.AltAug => Request.Mode2ScourAlch ? Mode2ScourAlchAsync(token) : Mode2Async(token),
             CraftMode.AltAugRegal => Mode3Async(token),
             CraftMode.Harvest => HarvestAsync(token),
+            CraftMode.Map => MapAsync(token),
             _ => Task.CompletedTask,
         };
     }
@@ -1077,6 +1078,118 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             return item;
         }
         finally { await ReleaseShiftQuietlyAsync(CancellationToken.None); }
+    }
+
+    // 地图只编排通货；点击、复制、重选和补点仍由既有执行层负责。
+    private async Task<CraftItemSnapshot> UseMapCurrencyOnceAsync(string currency, CraftCurrencyOperation operation,
+        CraftItemSnapshot baseline, CraftGoal goal, CancellationToken token)
+    {
+        if (!CanUseMapCurrency(baseline, currency))
+            throw new CraftRunException($"该地图无法使用{Currency.Label(currency)}修改，请核对地图限制或切换策略。");
+
+        try
+        {
+            await SelectCurrencyAsync(currency, Request.Coordinates[currency], token);
+            await _environment.HoldShiftAsync(token);
+            var step = CurrencyStep(currency, operation, preserveMatch: item => goal.Meets(item.Parsed).Matched);
+            var item = await ExecuteStepWithRecoveryAsync(baseline, step, token);
+            if (currency == Currency.Exalted && ReferenceEquals(item, baseline))
+                throw new CraftRunException("崇高后未观察到新增词缀，已停止继续添加。");
+            return item;
+        }
+        catch (Exception error) when (currency == Currency.Exalted && error is CraftRunException or InputSimulationException)
+        {
+            _environment.Log($"[洗地图] 崇高停止: {error}");
+            throw new CraftRunException($"{error.Message} 当前地图状态仍可手动取用。");
+        }
+        finally { await ReleaseShiftQuietlyAsync(CancellationToken.None); }
+    }
+
+    private static bool CanUseMapCurrency(CraftItemSnapshot item, string currency)
+        => item.Parsed.AllowedCurrencies is null || item.Parsed.AllowedCurrencies.Contains(currency);
+
+    // ── Mode 5：洗地图；达标后补满，任何一次崇高破坏目标都按原策略回滚。──
+    private async Task MapAsync(CancellationToken token)
+    {
+        var strategy = Request.Rules.MapStrategy;
+        var strategyLabel = strategy == MapStrategy.AlchScourExalt ? "点金+重铸+崇高" : "混沌+崇高";
+        var goal = Request.Rules.CreateGoal();
+        var lastGoalLogTime = DateTime.MinValue;
+        ReportStatus($"启动洗地图模式（{strategyLabel}），正在检查地图…", force: true);
+        var item = await CopyBaselineWithRetryAsync("洗地图", token);
+        var parsed = item.Parsed;
+        if (parsed.ItemClass != "地图") throw new CraftRunException("请放入地图");
+        if (parsed.IsCorrupted) throw new CraftRunException("地图已腐化，无法修改");
+        if (parsed.IsUnidentified) throw new CraftRunException("请先鉴定地图");
+        if (parsed.Rarity is not (ItemRarity.Normal or ItemRarity.Rare))
+            throw new CraftRunException("洗地图仅适用于普通及稀有地图，请先核对地图稀有度。");
+        if ((strategy == MapStrategy.AlchScourExalt || parsed.Rarity == ItemRarity.Normal) &&
+            !CanUseMapCurrency(item, Currency.Alchemy))
+            throw new CraftRunException("该地图只能使用混沌石修改，请切换策略");
+
+        if (parsed.Rarity == ItemRarity.Normal)
+            item = await UseMapCurrencyOnceAsync(Currency.Alchemy, CraftCurrencyOperation.Alchemy, item, goal, token);
+
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var match = CheckGoal(item);
+            if (match.Matched)
+            {
+                if (Request.UseExalt)
+                {
+                    while ((item.Parsed.PrefixCount < 3 || item.Parsed.SuffixCount < 3) &&
+                           CanUseMapCurrency(item, Currency.Exalted))
+                    {
+                        item = await UseMapCurrencyOnceAsync(Currency.Exalted, CraftCurrencyOperation.Exalted, item, goal, token);
+                        match = CheckGoal(item, forceLog: true);
+                        if (!match.Matched) break;
+                    }
+                }
+                if (match.Matched)
+                {
+                    OnSuccess(token);
+                    return;
+                }
+            }
+
+            ReportStatus($"#{UseCount} 地图未满足目标，按{strategyLabel}继续…");
+            if (strategy == MapStrategy.AlchScourExalt)
+            {
+                item = await UseMapCurrencyOnceAsync(Currency.Scouring, CraftCurrencyOperation.Scouring, item, goal, token);
+                item = await UseMapCurrencyOnceAsync(Currency.Alchemy, CraftCurrencyOperation.Alchemy, item, goal, token);
+            }
+            else
+                item = await UseMapCurrencyOnceAsync(Currency.Chaos, CraftCurrencyOperation.AnyChange, item, goal, token);
+        }
+
+        GoalMatch CheckGoal(CraftItemSnapshot current, bool forceLog = false)
+        {
+            var facts = current.Parsed;
+            var match = goal.Meets(facts);
+            var representative = match.HasExclude ? match.Exclusions :
+                (match.Groups.FirstOrDefault(group => group.Matched) ?? match.Groups.First()).Affixes;
+            MatchCount = representative.TotalHits;
+            Measurement.CompleteMatching(current.Text, representative);
+            var matchedGroups = string.Join(',', match.MatchedGroupIndices.Select(index => index + 1));
+            ReportStatus($"#{UseCount} {strategyLabel} {RarityLabel(facts.Rarity)} {facts.ExplicitAffixCount}条 " +
+                         $"前:{facts.PrefixCount} 后:{facts.SuffixCount} 目标组:{(match.HasExclude ? "排除命中" : match.Matched ? matchedGroups : "未命中")}");
+            var now = DateTime.UtcNow;
+            // 连续未达标最多每5秒记一份摘要；命中和崇高后的判定保留完整证据。
+            if (forceLog || match.Matched || now - lastGoalLogTime >= TimeSpan.FromSeconds(5))
+            {
+                lastGoalLogTime = now;
+                var gaps = string.Join("; ", match.Groups.Select(group =>
+                    $"组{group.GroupIndex + 1}:主缺{group.MissingPrimaryHits}/次缺{group.MissingSecondaryHits}/属性缺[{string.Join(',', group.MissingProperties)}]"));
+                var actual = string.Join(',', facts.Properties.Keys.Concat(goal.Groups.SelectMany(group => group.Properties)
+                    .Select(property => property.Key)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
+                    .Select(key => $"{key}={(facts.Properties.TryGetValue(key, out var value) ? value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "缺失")}"));
+                _environment.Log($"[洗地图] 策略={strategyLabel}, rarity={facts.Rarity}, affixes={facts.ExplicitAffixCount}, " +
+                                 $"prefix={facts.PrefixCount}, suffix={facts.SuffixCount}, 命中组=[{matchedGroups}], " +
+                                 $"排除=[{string.Join(',', match.Exclusions.MatchedExcludeRules)}], 缺口=[{gaps}], 属性=[{actual}]");
+            }
+            return match;
+        }
     }
 
     private async Task<(CraftItemSnapshot Item, FlowRoute Decision)> RollMode3AlterationsAsync(

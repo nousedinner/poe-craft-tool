@@ -1,0 +1,252 @@
+using System.Text.Json;
+using System.Windows;
+using ShiKe.Tools.Craft;
+
+internal static class MapFlowChecks
+{
+    private const string Nightmare = "只能使用混沌石、瓦尔宝珠、雾魇宝珠和钉子修改";
+    private static readonly Dictionary<string, Point> Coordinates = new()
+    {
+        [CraftSlot.Item] = new(100, 100), [Currency.Alchemy] = new(25, 20),
+        [Currency.Scouring] = new(50, 20), [Currency.Chaos] = new(80, 20), [Currency.Exalted] = new(70, 20),
+    };
+
+    public static void MapStartupStopsInOrderWithoutSelectingOrClicking(string directory)
+    {
+        var cases = new[]
+        {
+            ("非地图", MapGoalChecks.MapText("稀有", 4, extra: "已腐化\n未鉴定", itemClass: "手套"), "请放入地图"),
+            ("已腐化", Map("稀有", 4, extra: "已腐化\n未鉴定"), "地图已腐化，无法修改"),
+            ("已污染", Map("稀有", 4, extra: "已污染"), "地图已腐化，无法修改"),
+            ("Corrupted", Map("稀有", 4, extra: "Corrupted"), "地图已腐化，无法修改"),
+            ("未鉴定", Map("魔法", 2, extra: "未鉴定\n" + Nightmare), "请先鉴定地图"),
+            ("Unidentified", Map("稀有", 4, extra: "Unidentified"), "请先鉴定地图"),
+            ("魔法", Map("魔法", 2, extra: Nightmare), "仅适用于普通及稀有地图"),
+            ("传奇", Map("传奇", 6, extra: Nightmare), "仅适用于普通及稀有地图"),
+            ("未知稀有度", Map("未知", 0), "仅适用于普通及稀有地图"),
+        };
+        foreach (var (name, text, message) in cases)
+        foreach (var strategy in Enum.GetValues<MapStrategy>())
+            Run(directory, "启动-" + name + "-" + strategy, Rules(strategy), [text], [], error: message);
+    }
+
+    public static void MapNightmareRejectsAlchAndNormalChaosAtStartup(string directory)
+    {
+        foreach (var rarity in new[] { "普通", "稀有" })
+            Run(directory, "梦魇点金-" + rarity, Rules(), [Map(rarity, rarity == "普通" ? 0 : 4, extra: Nightmare)], [],
+                error: "该地图只能使用混沌石修改，请切换策略");
+        Run(directory, "梦魇白图混沌", Rules(MapStrategy.ChaosExalt), [Map("普通", 0, extra: Nightmare)], [],
+            error: "该地图只能使用混沌石修改，请切换策略");
+    }
+
+    public static void MapAlchWhiteFillsTwoExalts(string directory)
+        => Run(directory, "A-白图补满", Rules(),
+            [Map("普通", 0), Map("稀有", 4), Map("稀有", 5), Map("稀有", 6)],
+            [Currency.Alchemy, Currency.Exalted, Currency.Exalted]);
+
+    public static void MapAlchMissUsesOnlyScourAndAlch(string directory)
+        => Run(directory, "A-点金未达标", Rules(),
+            [Map("普通", 0), Map("稀有", 4, 30), Map("普通", 0), Map("稀有", 6)],
+            [Currency.Alchemy, Currency.Scouring, Currency.Alchemy]);
+
+    public static void MapAlchFirstExaltBreakRollsBack(string directory)
+    {
+        var rules = Rules();
+        rules.ExcludeAffixes.Add(new AffixRule { Text = "反射" });
+        Run(directory, "A-首次崇高破坏目标", rules,
+            [Map("稀有", 4), Map("稀有", 5, extra: "反射"), Map("普通", 0), Map("稀有", 6)],
+            [Currency.Exalted, Currency.Scouring, Currency.Alchemy]);
+    }
+
+    public static void MapAlchSecondExaltBreakRollsBack(string directory)
+        => Run(directory, "A-第二次崇高破坏目标", Rules(),
+            [Map("稀有", 4), Map("稀有", 5), Map("稀有", 6, 30), Map("普通", 0), Map("稀有", 6)],
+            [Currency.Exalted, Currency.Exalted, Currency.Scouring, Currency.Alchemy]);
+
+    public static void MapFullMapsSkipExaltForBothStrategies(string directory)
+    {
+        foreach (var strategy in Enum.GetValues<MapStrategy>())
+            Run(directory, "满6条-" + strategy, Rules(strategy), [Map("稀有", 6)], []);
+    }
+
+    public static void MapUseExaltFalseCompletesAtFourAffixes(string directory)
+    {
+        foreach (var strategy in Enum.GetValues<MapStrategy>())
+            Run(directory, "关闭崇高-" + strategy, Rules(strategy), [Map("普通", 0), Map("稀有", 4)],
+                [Currency.Alchemy], useExalt: false);
+    }
+
+    public static void MapChaosWhiteLoopsAndFillsWithoutScouring(string directory)
+        => Run(directory, "B-白图连续混沌再补满", Rules(MapStrategy.ChaosExalt),
+            [Map("普通", 0), Map("稀有", 4, 30), Map("稀有", 4, 31), Map("稀有", 4), Map("稀有", 5), Map("稀有", 6)],
+            [Currency.Alchemy, Currency.Chaos, Currency.Chaos, Currency.Exalted, Currency.Exalted]);
+
+    public static void MapChaosBrokenExaltAlwaysReturnsToChaos(string directory)
+    {
+        Run(directory, "B-首次崇高破坏目标", Rules(MapStrategy.ChaosExalt),
+            [Map("稀有", 4), Map("稀有", 5, 30), Map("稀有", 6)], [Currency.Exalted, Currency.Chaos]);
+        Run(directory, "B-第二次崇高破坏目标", Rules(MapStrategy.ChaosExalt),
+            [Map("稀有", 4), Map("稀有", 5), Map("稀有", 6, 30), Map("稀有", 6)],
+            [Currency.Exalted, Currency.Exalted, Currency.Chaos]);
+    }
+
+    public static void MapNightmareChaosCompletesWithoutAnyExalt(string directory)
+    {
+        Run(directory, "梦魇混沌达标", Rules(MapStrategy.ChaosExalt),
+            [Map("稀有", 4, 30, Nightmare), Map("稀有", 4, extra: Nightmare)], [Currency.Chaos]);
+        Run(directory, "梦魇已达标", Rules(MapStrategy.ChaosExalt), [Map("稀有", 4, extra: Nightmare)], []);
+    }
+
+    public static void MapGroupedGoalsAndMissingPropertiesControlFlow(string directory)
+    {
+        var rules = Rules(MapStrategy.ChaosExalt);
+        rules.GoalGroups.Clear();
+        rules.GoalGroups.AddRange(MapGoalChecks.GroupedGoal().Groups);
+        Run(directory, "属性组达标", rules, [MapGoalChecks.MapText("稀有", 4)], [], useExalt: false);
+        Run(directory, "词缀组达标", rules,
+            [MapGoalChecks.MapText("稀有", 4, null, null, affixGoal: true)], [], useExalt: false);
+        Run(directory, "缺失属性先混沌", rules,
+            [MapGoalChecks.MapText("稀有", 4, null), MapGoalChecks.MapText("稀有", 4)],
+            [Currency.Chaos], useExalt: false);
+        Run(directory, "属性组AND不满足先混沌", rules,
+            [MapGoalChecks.MapText("稀有", 4, 89), MapGoalChecks.MapText("稀有", 4)],
+            [Currency.Chaos], useExalt: false);
+    }
+
+    public static void MapGlobalExclusionForcesTheSelectedRollback(string directory)
+    {
+        foreach (var strategy in Enum.GetValues<MapStrategy>())
+        {
+            var rules = Rules(strategy);
+            rules.GoalGroups.Clear();
+            rules.GoalGroups.AddRange(MapGoalChecks.GroupedGoal().Groups);
+            rules.ExcludeAffixes.Add(new AffixRule { Text = "反射" });
+            var excluded = MapGoalChecks.MapText("稀有", 4, affixGoal: true, extra: "反射");
+            var replies = strategy == MapStrategy.ChaosExalt
+                ? new[] { excluded, Map("稀有", 6) } : new[] { excluded, Map("普通", 0), Map("稀有", 6) };
+            Run(directory, "全局排除-" + strategy, rules, replies, strategy == MapStrategy.ChaosExalt
+                ? [Currency.Chaos] : [Currency.Scouring, Currency.Alchemy]);
+        }
+    }
+
+    public static void MapEveryCurrencyChecksCurrentPermissionsBeforeSelecting(string directory)
+    {
+        Run(directory, "点金后限制重铸", Rules(), [Map("普通", 0), Map("稀有", 4, 30, Nightmare)],
+            [Currency.Alchemy], error: "无法使用重铸石");
+        Run(directory, "重铸后限制点金", Rules(), [Map("稀有", 4, 30), Map("普通", 0, extra: Nightmare)],
+            [Currency.Scouring], error: "无法使用点金石");
+        Run(directory, "混沌被禁止", Rules(MapStrategy.ChaosExalt),
+            [Map("稀有", 4, 30, "只能使用瓦尔宝珠修改")], [], error: "无法使用混沌石");
+        Run(directory, "崇高后限制回滚", Rules(), [Map("稀有", 4), Map("稀有", 5, 30, Nightmare)],
+            [Currency.Exalted], error: "无法使用重铸石");
+        Run(directory, "首次崇高后禁止继续崇高", Rules(),
+            [Map("稀有", 4), Map("稀有", 5, extra: Nightmare)], [Currency.Exalted]);
+    }
+
+    public static void MapExaltUnchangedPreservesMatchAndStopsWithoutReclick(string directory)
+    {
+        Run(directory, "崇高同文保护", Rules(), [Map("稀有", 4)], [Currency.Exalted],
+            error: "当前地图状态仍可手动取用", expectedCopies: 3, configure: environment =>
+            {
+                var reads = 0;
+                environment.BeforeClipboardRead = () =>
+                {
+                    if (environment.Clicks.Count > 0 && ++reads == 2) Thread.Sleep(1000);
+                };
+            });
+    }
+
+    public static void MapExaltEmptyReadStopsWithManualTakeHint(string directory)
+        => Run(directory, "崇高空读停止", Rules(), [Map("稀有", 4), null], [Currency.Exalted],
+            error: "当前地图状态仍可手动取用", expectedCopies: 2, configure: environment =>
+                environment.BeforeClipboardRead = () => { if (environment.Clicks.Count > 0) Thread.Sleep(1000); });
+
+    public static void MapExaltRejectedTransitionStopsWithoutRollback(string directory)
+        => Run(directory, "崇高转换拒绝", Rules(), [Map("稀有", 4), Map("稀有", 6)], [Currency.Exalted],
+            error: "当前地图状态仍可手动取用");
+
+    public static void MapGoalLogsContainEvidenceWithoutLoggingEveryMiss(string directory)
+    {
+        var environment = Run(directory, "目标日志限频", Rules(MapStrategy.ChaosExalt),
+            [Map("稀有", 4, 30), Map("稀有", 4, 31), Map("稀有", 4, 32), Map("稀有", 4)],
+            [Currency.Chaos, Currency.Chaos, Currency.Chaos], useExalt: false);
+        var logs = environment.LogMessages.Where(message => message.StartsWith("[洗地图] 策略=", StringComparison.Ordinal)).ToArray();
+        Require(logs.Length == 2 && logs[0].Contains("属性缺[more_currency]", StringComparison.Ordinal) &&
+                logs[0].Contains("more_currency=30", StringComparison.Ordinal) &&
+                logs[^1].Contains("命中组=[1]", StringComparison.Ordinal) &&
+                logs[^1].Contains("prefix=2, suffix=2", StringComparison.Ordinal),
+            "仅记录首个缺口和最终命中，保留策略、命中组、各组缺口、属性实际值及前后缀");
+    }
+
+    private static CraftRules Rules(MapStrategy strategy = MapStrategy.AlchScourExalt)
+    {
+        var rules = new CraftRules { Mode = CraftMode.Map, MapStrategy = strategy };
+        var group = new GoalGroup();
+        group.Properties.Add(new PropertyRequirement { Key = "more_currency", Min = 90 });
+        rules.GoalGroups.Add(group);
+        return rules;
+    }
+
+    private static string Map(string rarity, int count, decimal? quantity = 90, string extra = "")
+        => MapGoalChecks.MapText(rarity, count, quantity, extra: extra);
+
+    private static CraftTestEnvironment Run(string directory, string name, CraftRules rules, string?[] replies,
+        string[] expectedCurrencies, bool useExalt = true, string? error = null, int? expectedCopies = null,
+        Action<CraftTestEnvironment>? configure = null)
+    {
+        Require(rules.Validate().Ok, "测试必须使用合法地图目标");
+        var environment = new CraftTestEnvironment(directory);
+        environment.CopyReply = (_, _) => replies[Math.Min(environment.Clicks.Count, replies.Length - 1)];
+        environment.BeforeSend = (action, _, _) =>
+        {
+            if (action == "left")
+            {
+                var index = environment.Clicks.Count;
+                Require(index < expectedCurrencies.Length && environment.Selections[^1] == (int)Coordinates[expectedCurrencies[index]].X,
+                    name + " 提前出现非预期通货或多余点击");
+            }
+            return Task.CompletedTask;
+        };
+        configure?.Invoke(environment);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var request = new CraftRunRequest(1, rules.CreateSnapshot(), Coordinates, 10, false, false, "", 1, false,
+            useExalt, null, CancellationToken.None, cancellation);
+        var succeeded = false;
+        var statuses = new List<string>();
+        var run = new CraftRun(environment, request, (_, text, _) => statuses.Add(text),
+            (_, _) => succeeded = true, _ => throw new InvalidOperationException("地图不应写Mode3诊断"));
+        Exception? failure = null;
+        try { run.ExecuteAsync(cancellation.Token).GetAwaiter().GetResult(); }
+        catch (Exception exception) { failure = exception; }
+        Require(error is null ? succeeded && failure is null : !succeeded && failure is CraftRunException &&
+                failure.Message.Contains(error, StringComparison.Ordinal),
+            $"{name}: 预期 {(error ?? "成功")}，实际 {failure?.ToString() ?? (succeeded ? "成功" : "未完成")}");
+        var expectedSelections = expectedCurrencies.Select(currency => (int)Coordinates[currency].X).ToArray();
+        Require(environment.Selections.SequenceEqual(expectedSelections) && environment.Clicks.Select(click => click.Selected)
+                .SequenceEqual(expectedSelections) && environment.Clicks.All(click => !click.Paired), name + " 选币/点击轨迹不符");
+        Require(run.UseCount == expectedCurrencies.Length && environment.ShiftHolds == expectedCurrencies.Length &&
+                environment.ShiftReleases == expectedCurrencies.Length && !environment.IsShiftHeld &&
+                environment.AltHolds == 0 && environment.AltReleases == 0, name + " 点击统计及Shift会话必须逐步配对，不能混入Alt");
+        var copies = expectedCopies ?? expectedCurrencies.Length + 1;
+        Require(environment.CopyShortcuts.Count == copies && !environment.CopyShortcuts[0].Shift &&
+                environment.CopyShortcuts.Skip(1).All(copy => copy.Shift) && environment.CopyShortcuts.All(copy => !copy.Alt),
+            $"{name} 复制次数/Shift不符：预期 {copies}，实际 {environment.CopyShortcuts.Count}");
+        var summary = run.Measurement.Stop(failure?.Message ?? "匹配成功");
+        Require(summary.SentClicks == run.UseCount && summary.CopyAttempts == copies, name + " 报告次数必须与实际输入一致");
+        if (succeeded)
+            Require(statuses.Any(status => status.Contains("前:", StringComparison.Ordinal) &&
+                status.Contains("后:", StringComparison.Ordinal) && status.Contains("目标组:", StringComparison.Ordinal)), "地图状态应包含前后缀数和目标组");
+        Console.WriteLine("INFO B1_MAP_TRACE " + JsonSerializer.Serialize(new
+        {
+            name, strategy = rules.MapStrategy.ToString(), currencies = expectedCurrencies,
+            clicks = run.UseCount, selections = environment.Selections.Count, copies,
+            environment.ShiftHolds, environment.ShiftReleases, succeeded, result = failure?.Message ?? "匹配成功",
+        }));
+        return environment;
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}
