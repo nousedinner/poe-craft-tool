@@ -15,12 +15,14 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     Action<CraftRun, string, bool> statusUpdated, Action<CraftRun, CancellationToken> completed,
     Action<Mode3DiagnosticSample> recordMode3Miss)
 {
+    private const int ZeroAffixAlterationLimit = 3;
     private static readonly CraftTimingProfile Timing = CraftTimingProfile.Default;
     private readonly ICraftEnvironment _environment = environment;
     private readonly CraftCopyPreference? _copyPreference = request.Rules.Mode is
         CraftMode.Single or CraftMode.AltAug or CraftMode.AltAugRegal ? new CraftCopyPreference() : null;
     private string? _activeCurrency;
     private Point _activeCurrencyCoordinate;
+    private int _consecutiveZeroAffixAlterations;
 
     private sealed record CraftStep(string Label, string? Currency, CraftCurrencyOperation Operation, string CopySlot,
         Func<CraftInputWindow, CancellationToken, Task> Click,
@@ -290,8 +292,11 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                     var check = CraftStateSync.CheckTransition(step.Operation, before, after, changed, observed.Parsed);
                     var badHeader = IsAffixHeaderIssue(check.Reason);
                     var corrupted = changed && observed.IsCorrupted;
-                    if (check.Accepted && !badHeader && !corrupted)
+                    if (check.Accepted && !corrupted &&
+                        (!badHeader || CanProceedWithoutExplicitAffixHeaders(step.Operation, observed, changed)))
                     {
+                        if (badHeader)
+                            _environment.Log($"[同步] {step.Label}收到符合转换的文本，词缀头证据={check.Reason}");
                         if (!alternatePending) return Confirm(observed);
                         acceptedWithoutHeaders = observed;
                         continue;
@@ -562,7 +567,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             var headerIssue = check.Reason;
             if (step.Currency is not (null or Currency.Custom) && item.Parsed.Rarity is ItemRarity.Magic or ItemRarity.Rare)
                 headerIssue = CraftDecisions.GetAffixHeaderIssue(item.Parsed);
-            if (IsAffixHeaderIssue(headerIssue))
+            var hasHeaderIssue = IsAffixHeaderIssue(headerIssue);
+            if (hasHeaderIssue && !CanProceedWithoutExplicitAffixHeaders(step.Operation, item, changed))
                 return new(item, changed, AffixEvidence: check with
                 {
                     Reason = headerIssue,
@@ -570,7 +576,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 });
             return changed && !check.Accepted
                 ? new(item, true, $"状态转换不符合 {step.Operation}（{check.Reason}）", check.Reason.ToString())
-                : new(item, changed);
+                : new(item, changed, ReasonCode: hasHeaderIssue ? headerIssue.ToString() : null);
         }
     }
 
@@ -641,6 +647,11 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     private static bool IsAffixHeaderIssue(CraftTransitionReason reason)
         => reason is CraftTransitionReason.MissingAdvancedAffixHeaders or CraftTransitionReason.NoRecognizedExplicitAffixHeaders;
 
+    private static bool CanProceedWithoutExplicitAffixHeaders(CraftCurrencyOperation operation, CraftItemSnapshot item, bool changed)
+        => operation is CraftCurrencyOperation.Alteration or CraftCurrencyOperation.Transmutation ||
+           (!changed && operation == CraftCurrencyOperation.Scouring &&
+            item.State is { Rarity: ItemRarity.Magic, ExplicitAffixCount: 0 });
+
     private static string DescribeAffixHeaderIssue(CraftTransitionReason reason)
         => reason == CraftTransitionReason.MissingAdvancedAffixHeaders
             ? "未获取到高级词缀头（请确认游戏内已开启高级物品描述）"
@@ -649,7 +660,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     private InvalidOperationException CreateAffixTransitionFailure(string operationLabel, ItemRarity before,
         ItemRarity expected, CraftTransitionReason reason, CraftItemSnapshot observed)
     {
-        Measurement.RecordAffixFailure(reason, observed);
+        Measurement.RecordAffixFailure(reason.ToString(), observed);
         var clicks = Measurement.SentClicks == 0 ? "通货点击 0 次" : $"已发送 {Measurement.SentClicks} 次通货点击";
         return new InvalidOperationException(
             $"{operationLabel}后无法确认显式词缀数量（{DescribeAffixHeaderIssue(reason)}），" +
@@ -665,10 +676,12 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         _ => rarity.ToString(),
     };
 
-    private (AffixCheckResult Result, int AffixCount) CheckItem(CraftItemSnapshot item)
+    private (AffixCheckResult Result, int AffixCount) CheckItem(CraftItemSnapshot item, string? confirmedAlterationPhase = null)
     {
         var parsed = item.Parsed;
         var result = AffixEngine.CheckAffixes(parsed, Request.Rules);
+        if (confirmedAlterationPhase is not null)
+            CheckZeroAffixAlteration(item, result.HasExclude, confirmedAlterationPhase);
         if (result.HasAnyHit || result.HasExclude)
         {
             _environment.Log($"[词缀] rarity={parsed.Rarity}, affixes={parsed.ExplicitAffixCount}, " +
@@ -679,6 +692,37 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         }
         Measurement.CompleteMatching(item.Text, result);
         return (result, parsed.ExplicitAffixCount);
+    }
+
+    private void CheckZeroAffixAlteration(CraftItemSnapshot item, bool hasExclude, string phase)
+    {
+        var parsed = item.Parsed;
+        if (parsed.ExplicitAffixCount > 0 || hasExclude)
+        {
+            _consecutiveZeroAffixAlterations = 0;
+            return;
+        }
+        if (++_consecutiveZeroAffixAlterations < ZeroAffixAlterationLimit) return;
+
+        Measurement.RecordAffixFailure("ConsecutiveZeroAffixAlterations", item, phase, _consecutiveZeroAffixAlterations);
+        var evidence = (parsed.HeaderLineCount, parsed.RecognizedExplicitHeaderCount) switch
+        {
+            (0, _) => "复制文本没有属性头，请悬停物品按 Ctrl+C 反馈原文。",
+            (_, 0) => "复制文本有属性头，当前识别到 0 个前缀或后缀头，请反馈完整原文。",
+            _ => "文本有已识别的词缀头，本模式计入 0 条，请反馈完整原文。",
+        };
+        throw new InvalidOperationException(
+            $"连续 {ZeroAffixAlterationLimit} 次改造后物品文本均有变化，显式词缀识别数均为 0，已停止。{evidence}");
+    }
+
+    private async Task<(CraftItemSnapshot Item, AffixCheckResult Result)> RollAlterationAsync(
+        CraftItemSnapshot baseline, CraftStep step, CancellationToken token)
+    {
+        var item = await ExecuteStepWithRecoveryAsync(baseline, step, token);
+        // 命中保护返回原基线，晚到的转换返回新快照。
+        var (result, _) = CheckItem(item, ReferenceEquals(item, baseline) ? null : step.Label);
+        MatchCount = result.TotalHits;
+        return (item, result);
     }
 
     /// <summary>
@@ -848,13 +892,6 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         if (initialItem.Rarity != ItemRarity.Magic)
             throw new InvalidOperationException(
                 $"Mode 2 改造+增幅要求启动物品为魔法稀有度，当前为 {initialItem.Rarity}，未执行通货操作");
-        var headerIssue = CraftDecisions.GetAffixHeaderIssue(initialItem);
-        if (IsAffixHeaderIssue(headerIssue))
-        {
-            Measurement.RecordAffixFailure(headerIssue, text);
-            throw new InvalidOperationException(
-                $"启动时无法确认显式词缀数量（{DescribeAffixHeaderIssue(headerIssue)}），通货点击 0 次，请核查复制文本");
-        }
         var alteration = CurrencyStep(Currency.Alteration, CraftCurrencyOperation.Alteration,
             preserveMatch: item => item.State.ExplicitAffixCount == 2 && MeetsFinalRules(item));
         var augmentation = CurrencyStep(Currency.Augmentation, CraftCurrencyOperation.Augmentation,
@@ -867,17 +904,16 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 await _environment.HoldShiftAsync(workToken);
                 _environment.Log("[引擎] Mode2: 常驻改造石并保持Shift，Alt临时使用增幅石");
             },
-            ReleaseShiftQuietlyAsync,
+            FinishAlterationPhaseAsync,
             async workToken =>
             {
-                text = await ExecuteStepWithRecoveryAsync(text, alteration, workToken);
-                var (result, _) = CheckItem(text);
-                MatchCount = result.TotalHits;
+                (text, var result) = await RollAlterationAsync(text, alteration, workToken);
                 return new Mode2AlterationStep(text, result);
             },
             async workToken =>
             {
                 // 仍只在恰好一条词缀且有命中时增幅。左键/Alt释放后才复制。
+                _consecutiveZeroAffixAlterations = 0;
                 text = await ExecuteStepWithRecoveryAsync(text, augmentation, workToken);
                 var (result, _) = CheckItem(text);
                 MatchCount = result.TotalHits;
@@ -941,6 +977,12 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         try { await _environment.ReleaseShiftAsync(token); } catch { }
     }
 
+    private Task FinishAlterationPhaseAsync(CancellationToken token)
+    {
+        _consecutiveZeroAffixAlterations = 0;
+        return ReleaseShiftQuietlyAsync(token);
+    }
+
     // 一次性通货共用选择、按住 Shift、点击、确认与释放。需要判定词缀时在释放前完成判定。
     private async Task<CraftItemSnapshot> UseMode3CurrencyOnceAsync(string currency, CraftCurrencyOperation operation,
         CraftItemSnapshot baseline, CancellationToken token, Action<CraftItemSnapshot>? onConfirmed = null, string? label = null)
@@ -968,9 +1010,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             var step = CurrencyStep(Currency.Alteration, CraftCurrencyOperation.Alteration);
             while (true)
             {
-                item = await ExecuteStepWithRecoveryAsync(item, step, token);
-                var (result, affixCount) = CheckItem(item);
-                MatchCount = result.TotalHits;
+                (item, var result) = await RollAlterationAsync(item, step, token);
+                var affixCount = item.Parsed.ExplicitAffixCount;
                 if (result.HasExclude)
                 {
                     ReportStatus($"#{UseCount} 排除命中，继续改造...");
@@ -991,7 +1032,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                     : $"#{UseCount} 改造中...");
             }
         }
-        finally { await ReleaseShiftQuietlyAsync(CancellationToken.None); }
+        finally { await FinishAlterationPhaseAsync(CancellationToken.None); }
     }
 
     private async Task Mode3Async(CancellationToken token)
@@ -1025,6 +1066,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
             // 蜕变直出的词缀先判定，再决定改造、增幅或富豪。
             var (transmutation, affixCount) = CheckItem(item);
+            if (affixCount > 2)
+                throw new InvalidOperationException($"已变为魔法，识别到 {affixCount} 条显式词缀，超出当前流程支持范围，请核对原文");
             MatchCount = transmutation.TotalHits;
             var decision = CraftDecisions.AfterTransmutation(affixCount, MatchCount, threshold, transmutation.HasExclude);
             _environment.Log($"[引擎] Mode3 蜕变后判定: affixes={affixCount}, hits={MatchCount}, " +
@@ -1033,6 +1076,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             {
                 Mode3MagicDecision.ProceedToRegal => $"#{UseCount} 蜕变后命中{MatchCount}，进入富豪...",
                 Mode3MagicDecision.UseAugmentation => $"#{UseCount} 蜕变后单词缀命中，进入增幅...",
+                _ when affixCount == 0 => $"#{UseCount} 已蜕变为魔法，识别到 0 条显式词缀，开始改造...",
                 _ when transmutation.HasExclude => $"#{UseCount} 蜕变后命中排除，进入改造...",
                 _ => $"#{UseCount} 蜕变后未达阈值，进入改造...",
             }, force: true);

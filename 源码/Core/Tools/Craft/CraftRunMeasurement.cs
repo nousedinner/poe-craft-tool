@@ -118,17 +118,21 @@ internal sealed class CraftRunMeasurement
 
     public void RecordBaseline(string text) => _lastText = text;
 
-    internal void RecordAffixFailure(CraftTransitionReason reason, CraftItemSnapshot item)
+    internal void RecordAffixFailure(string reasonCode, CraftItemSnapshot item,
+        string? phase = null, int? consecutiveZeroAffixAlterations = null)
     {
         _affixFailureEvidence = new
         {
-            reasonCode = reason.ToString(),
+            reasonCode,
+            phase,
+            consecutiveZeroAffixAlterations,
             item.Parsed.HeaderLineCount,
             item.Parsed.RecognizedExplicitHeaderCount,
+            item.Parsed.ExplicitAffixCount,
             itemText = TruncateEvidence(item.Text),
         };
 
-        // 未确认的原文只出现在限长证据中。
+        // 触发停机的原文只保留在限长证据中，已确认的转换仍然计数。
         if (_step is { } step && step.AfterText == item.Text) step.AfterText = null;
     }
 

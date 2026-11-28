@@ -26,7 +26,7 @@ public enum CraftTransitionReason
     AffixCountMismatch,
 }
 
-/// <summary>通货转换校验结果与观测证据。改造的同步校验通过时也可带有词缀头问题。</summary>
+/// <summary>通货转换校验结果与观测证据。改造和蜕变通过时也可带有词缀头证据。</summary>
 public readonly record struct CraftTransitionCheck(bool Accepted, CraftTransitionReason Reason,
     ItemRarity ExpectedRarity, ItemRarity ActualRarity, int HeaderLineCount, int RecognizedExplicitHeaderCount);
 
@@ -78,7 +78,7 @@ public static class CraftStateSync
 
     /// <summary>
     /// 根据通货种类校验服务器返回的状态转换。
-    /// 先要求完整文本发生变化，再检查稀有度和真实显式词缀数。
+    /// 先要求完整文本发生变化，再检查稀有度与该通货要求的显式词缀数。
     /// </summary>
     public static CraftTransitionCheck CheckTransition(CraftCurrencyOperation operation,
         CraftItemState before, CraftItemState after, bool textChanged, ItemParseResult? observed = null)
@@ -107,7 +107,6 @@ public static class CraftStateSync
         {
             CraftCurrencyOperation.Augmentation => before.ExplicitAffixCount == 1 && after.ExplicitAffixCount == 2,
             CraftCurrencyOperation.Scouring => after.ExplicitAffixCount == 0,
-            CraftCurrencyOperation.Transmutation => after.ExplicitAffixCount is 1 or 2,
             CraftCurrencyOperation.Alchemy => after.ExplicitAffixCount > 0,
             CraftCurrencyOperation.Regal or CraftCurrencyOperation.Exalted =>
                 after.ExplicitAffixCount == before.ExplicitAffixCount + 1,

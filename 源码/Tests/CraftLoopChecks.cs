@@ -5,13 +5,13 @@ internal static class CraftLoopChecks
     public static void Mode2DecisionMatrixKeepsContracts()
     {
         var rules = Rules();
-        foreach (var count in new[] { 1, 2 })
+        foreach (var count in new[] { 0, 1, 2 })
         foreach (var primary in new[] { 0, 1 })
         foreach (var secondary in new[] { 0, 1 })
         foreach (var exclude in new[] { false, true })
         {
             var result = new AffixCheckResult { PrimaryHits = primary, SecondaryHits = secondary, HasExclude = exclude };
-            var expected = exclude || primary + secondary == 0
+            var expected = count == 0 || exclude || primary + secondary == 0
                 ? Mode2AlterationDecision.ContinueAlteration
                 : count == 1 ? Mode2AlterationDecision.UseAugmentation
                 : primary == 1 && secondary == 1 ? Mode2AlterationDecision.Complete
@@ -69,18 +69,20 @@ internal static class CraftLoopChecks
         Require(ReferenceEquals(first.Item, outcome.Step.Item), "增幅应使用最后已确认的物品快照");
     }
 
-    public static void Mode2UnrecognizedCountStopsWithoutNextRoll()
+    public static void Mode2UnsupportedCountStopsWithoutNextRoll()
     {
         var rules = Rules();
-        var item = new CraftItemSnapshot("物品类别: 头盔\n稀有度: 魔法\n测试物品\n铁帽\n--------\n目标甲\n目标乙");
+        var step = Step(rules, "目标甲", "目标乙", "第三条词缀");
         var reads = 0;
+        var continuations = 0;
         Throws<InvalidOperationException>(() => Mode2AlterationLoop.RunAsync(rules, _ =>
         {
-            reads++;
-            return Task.FromResult(new Mode2AlterationStep(item, AffixEngine.CheckAffixes(item.Parsed, rules)));
-        }, _ => throw new InvalidOperationException("未知数量不能继续"), CancellationToken.None)
+            if (++reads > 1) throw new InvalidOperationException("重复改造");
+            return Task.FromResult(step);
+        }, _ => continuations++, CancellationToken.None)
             .GetAwaiter().GetResult());
-        Equal(1, reads, "不能把没有高级词缀头的文本当作一词缀去增幅或追加改造");
+        Equal(1, reads, "三条显式词缀应在本次结果后停止");
+        Equal(0, continuations, "三条显式词缀不能进入下一次改造或增幅");
     }
 
     public static void Mode2CancelledBeforeReadDoesNotRoll()
@@ -302,19 +304,23 @@ internal static class CraftLoopChecks
         var recognized = missing.Replace("+10 敏捷", "{ 前缀属性 \"样本\" }\n+10 敏捷", StringComparison.Ordinal);
         var magic = recognized.Replace("+10 敏捷", "+9 敏捷", StringComparison.Ordinal);
 
-        AssertCheck(CraftCurrencyOperation.Transmutation, normal, missing, false,
+        AssertCheck(CraftCurrencyOperation.Transmutation, normal, missing, true,
             CraftTransitionReason.MissingAdvancedAffixHeaders, ItemRarity.Magic, ItemRarity.Magic, 0, 0);
-        AssertCheck(CraftCurrencyOperation.Transmutation, normal, unrecognized, false,
+        AssertCheck(CraftCurrencyOperation.Transmutation, normal, unrecognized, true,
             CraftTransitionReason.NoRecognizedExplicitAffixHeaders, ItemRarity.Magic, ItemRarity.Magic, 1, 0);
         AssertCheck(CraftCurrencyOperation.Augmentation, magic, recognized, false,
             CraftTransitionReason.AffixCountMismatch, ItemRarity.Magic, ItemRarity.Magic, 1, 1);
+        AssertCheck(CraftCurrencyOperation.Augmentation, missing, recognized, false,
+            CraftTransitionReason.AffixCountMismatch, ItemRarity.Magic, ItemRarity.Magic, 1, 1);
         AssertCheck(CraftCurrencyOperation.Transmutation, normal, normal.Replace("测试样本", "另一件", StringComparison.Ordinal), false,
             CraftTransitionReason.RarityMismatch, ItemRarity.Magic, ItemRarity.Normal, 0, 0);
+        AssertCheck(CraftCurrencyOperation.Transmutation, magic, recognized, false,
+            CraftTransitionReason.RarityMismatch, ItemRarity.Magic, ItemRarity.Magic, 1, 1);
         AssertCheck(CraftCurrencyOperation.Augmentation, recognized, recognized, false,
             CraftTransitionReason.UnchangedText, ItemRarity.Magic, ItemRarity.Magic, 1, 1);
         AssertCheck(CraftCurrencyOperation.Alteration, magic, unrecognized, true,
             CraftTransitionReason.NoRecognizedExplicitAffixHeaders, ItemRarity.Magic, ItemRarity.Magic, 1, 0);
-        AssertCheck(CraftCurrencyOperation.Scouring, magic, normal, true,
+        AssertCheck(CraftCurrencyOperation.Scouring, missing, normal, true,
             CraftTransitionReason.None, ItemRarity.Normal, ItemRarity.Normal, 0, 0);
         Equal(CraftTransitionReason.None, CraftDecisions.GetAffixHeaderIssue(AffixEngine.ParseItem(normal)),
             "普通物品无头时，证据门禁允许继续");

@@ -195,11 +195,12 @@ public static class CraftDecisions
 
     /// <summary>
     /// 保持原改造命中门槛：没有命中或排除命中继续；一词缀有命中去增幅，
-    /// 两词缀直接终检。未识别词缀数量不能被当作一条而误用增幅。
+    /// 零词缀继续改造，两词缀直接终检。
     /// </summary>
     public static Mode2AlterationDecision AfterMode2Alteration(
         int explicitAffixCount, AffixCheckResult result, CraftRules rules)
     {
+        if (explicitAffixCount == 0) return Mode2AlterationDecision.ContinueAlteration;
         if (explicitAffixCount is not (1 or 2)) return Mode2AlterationDecision.StopUnsupported;
         if (result.HasExclude || !result.HasAnyHit) return Mode2AlterationDecision.ContinueAlteration;
         if (explicitAffixCount == 1) return Mode2AlterationDecision.UseAugmentation;
