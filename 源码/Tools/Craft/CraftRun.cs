@@ -1017,7 +1017,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             throw new CraftRunException(CorruptedItemMessage);
 
         var currentItem = text.Parsed;
-        if (currentItem.Rarity is not (ItemRarity.Normal or ItemRarity.Magic or ItemRarity.Rare))
+        if (FlowPolicies.RarityPrep(currentItem.Rarity, ItemRarity.Normal, canUsePrep: true,
+                next: FlowRoute.Next(Currency.Alchemy)) == FlowRoute.Stop)
         {
             _environment.Log($"[引擎] Mode2 重铸点金初始预检: rarity={currentItem.Rarity}");
             throw new CraftRunException(Mode2PairedCurrencyLoop.UnsupportedScourAlchemyRarity);

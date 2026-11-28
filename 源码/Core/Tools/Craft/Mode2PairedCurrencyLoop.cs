@@ -19,12 +19,13 @@ internal static class Mode2PairedCurrencyLoop
             while (true)
             {
                 var outcome = await Mode2AlterationLoop.RunAsync(rules, alteration, continueAlteration, workToken);
-                if (outcome.Decision == Mode2AlterationDecision.Complete) return outcome.Step;
+                if (outcome.Decision == FlowRoute.Complete) return outcome.Step;
 
                 workToken.ThrowIfCancellationRequested();
                 var augmented = await augmentation(workToken);
                 workToken.ThrowIfCancellationRequested();
-                if (augmented.Result.MeetsFinalRules(rules)) return augmented;
+                if (FlowPolicies.GoalStep(augmented.Result.MeetsFinalRules(rules), FlowRoute.Complete,
+                        FlowRoute.Next(Currency.Alteration)) == FlowRoute.Complete) return augmented;
                 continueAfterAugmentation();
             }
         }, token);
@@ -35,16 +36,18 @@ internal static class Mode2PairedCurrencyLoop
         Func<CancellationToken, Task<Mode2AlterationStep>> alchemy,
         Action continueAfterAlchemy, CancellationToken token)
     {
-        if (initialRarity is not (ItemRarity.Normal or ItemRarity.Magic or ItemRarity.Rare))
+        var initialRoute = FlowPolicies.RarityPrep(initialRarity, ItemRarity.Normal, canUsePrep: true,
+            next: FlowRoute.Next(Currency.Alchemy));
+        if (initialRoute == FlowRoute.Stop)
             throw new CraftRunException(UnsupportedScourAlchemyRarity);
 
         return RunSessionAsync(beginSession, releaseShift, async workToken =>
         {
-            var needsScouring = initialRarity != ItemRarity.Normal;
+            var route = initialRoute;
             while (true)
             {
                 workToken.ThrowIfCancellationRequested();
-                if (needsScouring)
+                if (route == FlowRoute.Next(Currency.Scouring))
                 {
                     await scouring(workToken);
                     workToken.ThrowIfCancellationRequested();
@@ -52,8 +55,9 @@ internal static class Mode2PairedCurrencyLoop
 
                 var rolled = await alchemy(workToken);
                 workToken.ThrowIfCancellationRequested();
-                if (rolled.Result.MeetsFinalRules(rules)) return rolled;
-                needsScouring = true;
+                route = FlowPolicies.GoalStep(rolled.Result.MeetsFinalRules(rules), FlowRoute.Complete,
+                    FlowRoute.Next(Currency.Scouring));
+                if (route == FlowRoute.Complete) return rolled;
                 continueAfterAlchemy();
             }
         }, token);

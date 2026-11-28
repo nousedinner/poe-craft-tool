@@ -12,19 +12,19 @@ internal static class CraftLoopChecks
         {
             var result = new AffixCheckResult { PrimaryHits = primary, SecondaryHits = secondary, HasExclude = exclude };
             var expected = count == 0 || exclude || primary + secondary == 0
-                ? Mode2AlterationDecision.ContinueAlteration
-                : count == 1 ? Mode2AlterationDecision.UseAugmentation
-                : primary == 1 && secondary == 1 ? Mode2AlterationDecision.Complete
-                : Mode2AlterationDecision.ContinueAlteration;
+                ? FlowRoute.Repeat
+                : count == 1 ? FlowRoute.Next(Currency.Augmentation)
+                : primary == 1 && secondary == 1 ? FlowRoute.Complete
+                : FlowRoute.Repeat;
             Equal(expected, CraftDecisions.AfterMode2Alteration(count, result, rules), "Mode2阶段判定错误");
         }
         var oneRequired = Rules();
         oneRequired.SecondaryHitCount = 0;
-        Equal(Mode2AlterationDecision.UseAugmentation,
+        Equal(FlowRoute.Next(Currency.Augmentation),
             CraftDecisions.AfterMode2Alteration(1, new AffixCheckResult { PrimaryHits = 1 }, oneRequired),
             "Mode2一条命中仍按既有流程增幅，不新增提前成功规则");
         var zeroRequired = new CraftRules { Mode = CraftMode.AltAug, PrimaryHitCount = 0, SecondaryHitCount = 0 };
-        Equal(Mode2AlterationDecision.ContinueAlteration,
+        Equal(FlowRoute.Repeat,
             CraftDecisions.AfterMode2Alteration(2, new AffixCheckResult(), zeroRequired),
             "本次不改变无命中时继续改造的产品规则");
     }
@@ -49,7 +49,7 @@ internal static class CraftLoopChecks
         }, continued.Add, CancellationToken.None).GetAwaiter().GetResult();
         Equal(4, reads, "部分命中、排除和无命中应继续同一改造阶段");
         Equal(3, continued.Count, "每个未达标结果都应进入继续分支");
-        Equal(Mode2AlterationDecision.Complete, outcome.Decision, "两个独立目标才完成");
+        Equal(FlowRoute.Complete, outcome.Decision, "两个独立目标才完成");
         Require(queue.Count == 0, "命中后不应多取下一轮结果");
     }
 
@@ -65,7 +65,7 @@ internal static class CraftLoopChecks
         }, _ => throw new InvalidOperationException("一条命中不得继续改造"), CancellationToken.None)
             .GetAwaiter().GetResult();
         Equal(1, calls, "一条命中后只离开本阶段一次");
-        Equal(Mode2AlterationDecision.UseAugmentation, outcome.Decision, "应去增幅");
+        Equal(FlowRoute.Next(Currency.Augmentation), outcome.Decision, "应去增幅");
         Require(ReferenceEquals(first.Item, outcome.Step.Item), "增幅应使用最后已确认的物品快照");
     }
 

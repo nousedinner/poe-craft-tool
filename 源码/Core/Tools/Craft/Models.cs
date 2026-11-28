@@ -170,15 +170,6 @@ public sealed class ItemParseResult
     public bool IsCurrencyItem => Rarity == ItemRarity.Currency;
 }
 
-/// <summary>Mode2改造阶段下一步；两词缀失败继续当前改造阶段。</summary>
-public enum Mode2AlterationDecision
-{
-    ContinueAlteration,
-    UseAugmentation,
-    Complete,
-    StopUnsupported,
-}
-
 /// <summary>Mode 3 魔法阶段下一步；纯判定便于在不发送键鼠输入时验证状态机。</summary>
 public enum Mode3MagicDecision
 {
@@ -207,17 +198,11 @@ public static class CraftDecisions
     /// 保持原改造命中门槛：没有命中或排除命中继续；一词缀有命中去增幅，
     /// 零词缀继续改造，两词缀直接终检。
     /// </summary>
-    public static Mode2AlterationDecision AfterMode2Alteration(
+    public static FlowRoute AfterMode2Alteration(
         int explicitAffixCount, AffixCheckResult result, CraftRules rules)
-    {
-        if (explicitAffixCount == 0) return Mode2AlterationDecision.ContinueAlteration;
-        if (explicitAffixCount is not (1 or 2)) return Mode2AlterationDecision.StopUnsupported;
-        if (result.HasExclude || !result.HasAnyHit) return Mode2AlterationDecision.ContinueAlteration;
-        if (explicitAffixCount == 1) return Mode2AlterationDecision.UseAugmentation;
-        return result.MeetsFinalRules(rules)
-            ? Mode2AlterationDecision.Complete
-            : Mode2AlterationDecision.ContinueAlteration;
-    }
+        => FlowPolicies.AffixProgression(explicitAffixCount, result.TotalHits, result.HasExclude,
+            result.MeetsFinalRules(rules), allowedCounts: count => count is >= 0 and <= 2, goalMin: 2, gate: null,
+            singleHit: FlowRoute.Next(Currency.Augmentation), overflow: FlowRoute.Stop, onGoal: FlowRoute.Complete);
 
     /// <summary>
     /// Mode 3 改造得到两条显式词缀但未达到魔法阶段阈值时，记录完整样本用于排查漏识别。
