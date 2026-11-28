@@ -226,7 +226,9 @@ internal static partial class CraftFlowChecks
         Require(environment.Selections.Count == 0 && environment.ShiftHolds == 0 && environment.Clicks.Count == 0,
             $"启动应零选币、零 Shift、零点击。实际选币 {environment.Selections.Count}，Shift {environment.ShiftHolds}，" +
             $"点击 {environment.Clicks.Count}；停止信息：{message}");
-        Require(message.Contains($"启动时无法确认显式词缀数量（{reason}），通货点击 0 次，请核查复制文本", StringComparison.Ordinal),
+        Require(message.Contains("启动时无法确认显式词缀数量", StringComparison.Ordinal) &&
+                message.Contains(reason, StringComparison.Ordinal) &&
+                message.Contains("通货点击 0 次", StringComparison.Ordinal),
             $"实际停止信息：{message}");
         Require(environment.CopyShortcuts.SequenceEqual(expectedCopies), "只对无头基线尝试一次备用复制");
         Console.WriteLine($"INFO {message}");

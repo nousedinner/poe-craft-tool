@@ -241,7 +241,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         if (!isBaseline) Measurement.SyncFailed();
         var location = slot == CraftSlot.HarvestArea ? "工艺区域" : "装备上";
         throw new InvalidOperationException(isBaseline
-            ? $"启动时连续复制物品信息失败（{timeoutMs}ms）；已安全停止，请确认鼠标位于装备上"
+            ? $"启动时连续复制物品信息失败（{timeoutMs}ms）；已安全停止，请确认鼠标位于装备上；若游戏以管理员身份运行，拾刻也需以管理员身份启动"
             : $"{context}连续复制物品信息失败（{timeoutMs}ms）；已安全停止，请确认鼠标位于{location}");
     }
 
@@ -607,6 +607,21 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             ? ("NotApplicable", $"稀有度或显式词缀数量不适用（{item.State.Rarity}/{item.State.ExplicitAffixCount}）") : null;
     }
 
+    /// <summary>单通货启动的必要适用性检查：明确币种与物品稀有度/污染不符时零点击停止。</summary>
+    private static string? StartupApplicabilityIssue(string currency, CraftItemSnapshot item)
+    {
+        var label = Currency.Label(currency);
+        if (item.IsCorrupted) return $"物品已污染，{label}无法使用，未点击装备";
+        var expected = currency switch
+        {
+            Currency.Alteration => ItemRarity.Magic,
+            Currency.Chaos => ItemRarity.Rare,
+            _ => ItemRarity.Unknown,
+        };
+        if (expected == ItemRarity.Unknown || item.State.Rarity == expected) return null;
+        return $"{label}需要{RarityLabel(expected)}物品，当前为{RarityLabel(item.State.Rarity)}，未点击装备";
+    }
+
     private InvalidOperationException CreateObservationFailure(CraftItemSnapshot baseline, CraftStep step, CraftObservation observation)
     {
         var window = observation.Window;
@@ -628,8 +643,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
     private static string DescribeAffixHeaderIssue(CraftTransitionReason reason)
         => reason == CraftTransitionReason.MissingAdvancedAffixHeaders
-            ? "未获取到高级词缀头"
-            : "有属性头但未识别到显式前缀或后缀";
+            ? "未获取到高级词缀头（请确认游戏内已开启高级物品描述）"
+            : "有属性头但未识别到显式前缀或后缀（请反馈该物品的 Ctrl+C 原文）";
 
     private InvalidOperationException CreateAffixTransitionFailure(string operationLabel, ItemRarity before,
         ItemRarity expected, CraftTransitionReason reason, CraftItemSnapshot observed)
@@ -749,6 +764,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         var step = CurrencyStep(Request.Rules.SingleCurrency, operation, preserveMatch: MeetsFinalRules);
         try
         {
+            var startupIssue = StartupApplicabilityIssue(Request.Rules.SingleCurrency, baseline);
+            if (startupIssue is not null) throw new InvalidOperationException(startupIssue);
             while (true)
             {
                 var text = await ExecuteStepWithRecoveryAsync(baseline, step, token);

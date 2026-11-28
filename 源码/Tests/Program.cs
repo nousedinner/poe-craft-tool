@@ -243,6 +243,7 @@ var tests = new (string Name, Action Run)[]
     ("首次合格变化在第十一读仍归原击", () => WithTempDirectory(CraftFlowChecks.EleventhReadConfirmsWithoutReclick)),
     ("各模式步骤空读夹同文后用原动作恢复", () => WithTempDirectory(CraftFlowChecks.EveryStepRecoversWithItsOwnInput)),
     ("全同文在第十窗软停", () => WithTempDirectory(CraftFlowChecks.ConstantTextStopsOnTheTenthWindow)),
+    ("单通货启动零点击拦不适用稀有度", () => WithTempDirectory(CraftFlowChecks.SingleStartupRejectsInapplicableCurrencyWithoutClick)),
     ("第十击有合格变化仍优先命中", () => WithTempDirectory(CraftFlowChecks.LastPermittedWindowCanStillMatch)),
     ("补点前复查保护命中并拒绝异常", () => WithTempDirectory(CraftFlowChecks.RecoveryRecheckPreventsAnExtraClick)),
     ("一份有效同文只够诊断不够补点", () => WithTempDirectory(CraftFlowChecks.OneFreshSameCopyDoesNotQualify)),

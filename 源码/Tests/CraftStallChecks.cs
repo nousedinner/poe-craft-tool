@@ -451,6 +451,25 @@ internal static partial class CraftFlowChecks
             "庄园首击零预读、首读建立基线并立即匹配，读取保持原快捷键路径");
     }
 
+    public static void SingleStartupRejectsInapplicableCurrencyWithoutClick(string directory)
+    {
+        foreach (var (name, item, expected) in new[]
+                 {
+                     ("rare", Item("稀有", "+9 最大魔力", "+8 力量", "+7 敏捷"), "改造石需要魔法物品，当前为稀有，未点击装备"),
+                     ("normal", Item("普通"), "改造石需要魔法物品，当前为普通，未点击装备"),
+                 })
+        {
+            var environment = new CraftTestEnvironment(Path.Combine(directory, name)) { CopyReply = (_, _) => item };
+            var rules = Rules(CraftMode.Single, "最大生命");
+            rules.SingleCurrency = Currency.Alteration;
+            var message = Run(rules, environment, expectSuccess: false, expectedUseCount: 0);
+            Require(environment.Clicks.Count == 0 && environment.Selections.Count == 1 &&
+                    environment.ShiftHolds == 1 && environment.ShiftReleases == 1 &&
+                    message.Contains(expected, StringComparison.Ordinal),
+                $"{name} 应在启动时零点击停止并说明稀有度不适用，实际 clicks={environment.Clicks.Count}, sel={environment.Selections.Count}, hold={environment.ShiftHolds}, rel={environment.ShiftReleases}, msg={message}");
+        }
+    }
+
     private static JsonDocument ReadRunReport(string directory)
         => JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(Path.Combine(directory, "craft-runs"), "run-*.json").Single()));
 }
