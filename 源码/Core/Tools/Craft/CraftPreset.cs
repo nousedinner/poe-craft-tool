@@ -105,7 +105,8 @@ public sealed record CraftPreset(
     private static JsonObject WriteGroup(GoalGroup group) => new()
     {
         ["properties"] = new JsonArray(group.Properties.Select(property => (JsonNode)new JsonObject
-            { ["key"] = property.Key, ["min"] = property.Min, ["max"] = property.Max }).ToArray()),
+            { ["key"] = property.Key, ["min"] = property.Min == decimal.MinValue ? null : property.Min,
+                ["max"] = property.Max }).ToArray()),
         ["primary_affixes"] = new JsonArray(group.PrimaryAffixes.Select(rule => (JsonNode)rule.Text).ToArray()),
         ["primary_hit_count"] = group.RequiredPrimaryHits,
         ["secondary_affixes"] = new JsonArray(group.SecondaryAffixes.Select(rule => (JsonNode)rule.Text).ToArray()),
@@ -125,7 +126,8 @@ public sealed record CraftPreset(
             {
                 if (entry is not JsonObject property || property["key"] is not JsonValue key || !key.TryGetValue<string>(out var name))
                     throw new InvalidDataException("属性条件必须含 key 字符串");
-                group.Properties.Add(new PropertyRequirement { Key = name, Min = ReadDecimal(property["min"]),
+                group.Properties.Add(new PropertyRequirement { Key = name,
+                    Min = property["min"] is { } minNode ? ReadDecimal(minNode) : decimal.MinValue,
                     Max = property["max"] is { } max ? ReadDecimal(max) : null });
             }
         }

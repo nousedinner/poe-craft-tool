@@ -44,6 +44,27 @@ internal static class MapGoalChecks
             CraftPreset.FromJson(json).ApplyTo(target);
             Require(target.MapStrategy == MapStrategy.AlchScourExalt, "缺字段的旧预设必须重置点金策略，不能残留混沌");
         }
+        foreach (var min in new[] { decimal.MinValue, 40.25m })
+        {
+            var rules = new CraftRules { Mode = CraftMode.Map };
+            var group = new GoalGroup();
+            group.Properties.Add(new PropertyRequirement { Key = "quantity", Min = min, Max = 50.5m });
+            rules.GoalGroups.Add(group);
+            var json = CraftPreset.FromRules(rules).ToJson();
+            var property = json["goal_groups"]![0]!["properties"]![0]!.AsObject();
+            Require(property.ContainsKey("min") && (min == decimal.MinValue ? property["min"] is null :
+                    property["min"]!.GetValueKind() == System.Text.Json.JsonValueKind.Number && property["min"]!.GetValue<decimal>() == min),
+                "无下限写JSON null，有下限保留数字");
+            var restored = CraftPreset.FromJson(JsonNode.Parse(json.ToJsonString())!.AsObject());
+            Require(restored.GoalGroups[0].Properties[0].Min == min && restored.GoalGroups[0].Properties[0].Max == 50.5m,
+                "JSON往返不改变属性的有效上下限");
+            property["min"] = decimal.MinValue;
+            var legacy = CraftPreset.FromJson(JsonNode.Parse(json.ToJsonString())!.AsObject());
+            Require(legacy.GoalGroups[0].Properties[0].Min == decimal.MinValue &&
+                    legacy.ToJson()["goal_groups"]![0]!["properties"]![0]!["min"] is null, "旧最小decimal占位可读，重写为null");
+            property.Remove("min");
+            Require(CraftPreset.FromJson(json).GoalGroups[0].Properties[0].Min == decimal.MinValue, "缺失min也表示无下限");
+        }
     }
 
     public static void MapPresetRejectsInvalidStrategyFields()

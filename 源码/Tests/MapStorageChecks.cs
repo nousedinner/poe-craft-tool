@@ -67,6 +67,31 @@ internal static class MapStorageChecks
             storage.SaveRules(new JsonObject { ["mode"] = mode });
             Require(storage.LoadRules()!["mode"]!.GetValue<int>() == mode, "旧模式仍合法");
         }
+        foreach (var min in new[] { decimal.MinValue, 40.25m })
+        {
+            var rules = new CraftRules { Mode = CraftMode.Map };
+            var group = new GoalGroup();
+            group.Properties.Add(new PropertyRequirement { Key = "quantity", Min = min, Max = 50.5m });
+            rules.GoalGroups.Add(group);
+            var json = CraftPreset.FromRules(rules).ToJson();
+            json["mode"] = 5;
+            storage.SaveRules(json);
+            storage.SavePreset("地图", json);
+            foreach (var loaded in new[] { storage.LoadRules()!, storage.LoadPreset("地图")! })
+            {
+                var property = loaded["goal_groups"]![0]!["properties"]![0]!.AsObject();
+                Require(property.ContainsKey("min") && (min == decimal.MinValue ? property["min"] is null :
+                        property["min"]!.GetValueKind() == System.Text.Json.JsonValueKind.Number && property["min"]!.GetValue<decimal>() == min),
+                    "规则文件和预设的空下限为JSON null，有下限为数字");
+                Require(CraftPreset.FromJson(loaded).GoalGroups[0].Properties[0].Min == min, "空下限和数字下限读回一致");
+            }
+            json["goal_groups"]![0]!["properties"]![0]!["min"] = decimal.MinValue;
+            storage.SaveRules(json);
+            storage.SavePreset("地图", json);
+            foreach (var loaded in new[] { storage.LoadRules()!, storage.LoadPreset("地图")! })
+                Require(CraftPreset.FromJson(loaded).GoalGroups[0].Properties[0].Min == decimal.MinValue,
+                    "旧规则文件和预设中的decimal最小值仍可读");
+        }
     }
 
     public static void MapStorageRejectsInvalidFieldsWithoutOverwriting(string directory)

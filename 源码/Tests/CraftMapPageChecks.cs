@@ -21,12 +21,12 @@ internal static class CraftMapPageChecks
         var legacyName = presetName + "-legacy";
         try
         {
-            Case("第五模式、策略与独立崇高开关", () =>
+            Case("第五模式、策略与崇高开关双向同步", () =>
             {
                 Radio(page, "Mode5Radio");
                 Require(tool.Rules.Mode == CraftMode.Map && tool.Rules.GoalGroups.Count == 1,
                     "选择第五模式须即时创建地图目标组");
-                foreach (var name in new[] { "Mode5Frame", "GoalGroupTabs", "GoalGroupButtons", "MapPropertySection", "ItemCoordSection" })
+                foreach (var name in new[] { "Mode5Frame", "GoalGroupTabs", "GoalGroupHint", "GoalGroupButtons", "MapPropertySection", "ItemCoordSection" })
                     Require(Find<FrameworkElement>(page, name).Visibility == Visibility.Visible, name + " 应显示");
                 foreach (var name in new[] { "Mode2Frame", "Mode3Frame", "SingleCurrencyFrame", "HarvestAreaSection", "HarvestBenchSection" })
                     Require(Find<FrameworkElement>(page, name).Visibility == Visibility.Collapsed, name + " 应隐藏");
@@ -36,13 +36,47 @@ internal static class CraftMapPageChecks
                 Radio(page, "MapAlchRadio");
                 Require(tool.Rules.MapStrategy == MapStrategy.AlchScourExalt, "可恢复点金策略");
                 var mapExalt = Find<ToggleButton>(page, "MapExaltCheck");
-                mapExalt.IsChecked = false;
-                Require(!tool.UseExalt, "地图开关关闭崇高");
-                mapExalt.IsChecked = true;
-                Require(tool.UseExalt, "地图开关启用崇高");
-                Find<ToggleButton>(page, "ExaltCheck").IsChecked = true;
-                Find<ToggleButton>(page, "ExaltCheck").IsChecked = false;
-                Require(tool.UseExalt, "隐藏的装备崇高开关不能控制地图崇高");
+                var equipmentExalt = Find<ToggleButton>(page, "ExaltCheck");
+                foreach (var enabled in new[] { false, true })
+                {
+                    mapExalt.IsChecked = enabled;
+                    Require(tool.UseExalt == enabled && equipmentExalt.IsChecked == enabled, "地图开关即时同步装备开关");
+                    Radio(page, "Mode3Radio");
+                    Require(tool.UseExalt == enabled && equipmentExalt.IsChecked == enabled, "地图切到装备保持崇高选择");
+                    Radio(page, "Mode5Radio");
+                    Require(tool.UseExalt == enabled && mapExalt.IsChecked == enabled, "切回地图不覆盖崇高选择");
+                }
+                Radio(page, "Mode3Radio");
+                foreach (var enabled in new[] { false, true })
+                {
+                    equipmentExalt.IsChecked = enabled;
+                    Require(tool.UseExalt == enabled && mapExalt.IsChecked == enabled, "装备开关即时同步地图开关");
+                    Radio(page, "Mode5Radio");
+                    Require(tool.UseExalt == enabled && mapExalt.IsChecked == enabled, "装备切到地图保持崇高选择");
+                    Radio(page, "Mode3Radio");
+                }
+                Radio(page, "Mode5Radio");
+            });
+
+            Case("默认窗口地图选项直接可见且两列不横溢", () =>
+            {
+                var originalSize = new Size(window.Width, window.Height);
+                try
+                {
+                    window.Width = 1100; window.Height = 800;
+                    var modeScroll = Descendants(Find<Border>(page, "ModePanel")).OfType<ScrollViewer>().Single();
+                    modeScroll.ScrollToTop(); Pump();
+                    AppearanceChecks.Snapshot(window, "B2-map-default.png");
+                    CheckMapOptions(page, modeScroll);
+                    Require(Find<StackPanel>(page, "GoalGroupButtons").Children.OfType<TextBlock>().Count() == 0 &&
+                            Find<TextBlock>(page, "GoalGroupHint").Text == "任一组满足即可（组外 OR）" &&
+                            Find<TextBlock>(page, "GoalGroupHint").IsVisible, "组外OR说明单独显示，按钮行只保留组操作");
+                }
+                finally
+                {
+                    window.Width = originalSize.Width; window.Height = originalSize.Height;
+                    Pump();
+                }
             });
 
             Case("目标组切换隔离词缀、数量、属性及全局排除", () =>
@@ -112,8 +146,8 @@ internal static class CraftMapPageChecks
                 Property(page, "pack_size", "", "50");
                 Require(tool.Rules.GoalGroups[1].Properties[^1].Min == decimal.MinValue &&
                         PropertyChips(page)[^1].Content as string == "怪物群大小 ≤ 50", "空下限表达不限");
-                Property(page, "more_maps", "", "");
-                Require(PropertyChips(page)[^1].Content as string == "更多地图 不限", "双空边界可要求属性存在");
+                var minJson = CraftPreset.FromRules(tool.Rules).ToJson()["goal_groups"]![1]!["properties"]!.AsArray()[^1]!.AsObject();
+                Require(minJson.ContainsKey("min") && minJson["min"] is null, "空下限写为JSON null");
                 Property(page, "more_silk", "20", "20");
                 Require(tool.Rules.GoalGroups[1].Properties[^1].Max == 20, "相等上下限合法");
             });
@@ -121,11 +155,14 @@ internal static class CraftMapPageChecks
             Case("非法属性与键盘粘贴校验不污染规则", () =>
             {
                 var before = CraftPreset.FromRules(tool.Rules).ToJson();
-                foreach (var (min, max, error) in new[] { ("140", "90", "下限"), ("abc", "", "数字"),
+                var beforeCount = PropertyChips(page).Length;
+                foreach (var (min, max, error) in new[] { ("", "", "请至少填写下限或上限。"), ("  ", "\t", "请至少填写下限或上限。"),
+                    ("140", "90", "下限"), ("abc", "", "数字"),
                     ("", "NaN", "数字"), ("1e3", "", "数字"), ("79228162514264337593543950336", "", "数字") })
                 {
                     Property(page, "quantity", min, max);
                     Require(Find<TextBlock>(page, "CraftExceptionText").Text.Contains(error, StringComparison.Ordinal) &&
+                            PropertyChips(page).Length == beforeCount &&
                             JsonNode.DeepEquals(before, CraftPreset.FromRules(tool.Rules).ToJson()), "非法输入须提示且规则不变");
                 }
                 Find<ComboBox>(page, "MapPropertyKey").SelectedIndex = -1;
@@ -179,6 +216,7 @@ internal static class CraftMapPageChecks
                     Require(Find<RadioButton>(restored, "Mode5Radio").IsChecked == true &&
                             Find<RadioButton>(restored, "MapChaosRadio").IsChecked == true &&
                             Find<ToggleButton>(restored, "MapExaltCheck").IsChecked == true &&
+                            Find<ToggleButton>(restored, "ExaltCheck").IsChecked == true &&
                             JsonNode.DeepEquals(expected, CraftPreset.FromRules(reloaded.Rules).ToJson()) &&
                             PropertyChips(restored).Single().Content as string == "更多通货 ≥ 90", "地图加载恢复第1组、策略及崇高");
                     // 干净页面通过真实 ComboBox 选择事件加载；不绕过未保存确认。
@@ -191,7 +229,8 @@ internal static class CraftMapPageChecks
                             Find<RadioButton>(restored, "MapChaosRadio").IsChecked == true, "地图预设恢复全部组和策略");
                     SelectGroup(restored, 1);
                     Require(PropertyChips(restored).Any(chip => (string)chip.Content == "怪物群大小 ≤ 50") &&
-                            PropertyChips(restored).Any(chip => (string)chip.Content == "更多地图 不限"), "空边界经存储恢复");
+                            reloaded.Rules.GoalGroups[1].Properties.Single(property => property.Key == "pack_size").Min == decimal.MinValue,
+                        "空下限经存储恢复且chip不显示存储占位数字");
                     restoredWindow.Content = null; Pump();
                     restoredWindow.Content = restored; Pump();
                     Require(Find<WrapPanel>(restored, "GoalGroupTabs").Children.Count == 2 &&
@@ -240,8 +279,10 @@ internal static class CraftMapPageChecks
                 Radio(page, "Mode1Radio");
                 Require(tool.Rules.GoalGroups.Count == 0 && tool.Rules.CreateGoal().Groups.Single().Properties.Count == 0 &&
                         tool.Rules.RequiredPrimaryHits == 1 && tool.Rules.RequiredSecondaryHits == 0, "地图多组和属性不得进入装备目标");
-                Require(!tool.UseExalt && Find<WrapPanel>(page, "GoalGroupTabs").Visibility == Visibility.Collapsed &&
-                        Find<StackPanel>(page, "MapPropertySection").Visibility == Visibility.Collapsed, "地图UI隐藏且装备崇高独立恢复");
+                Require(tool.UseExalt && Find<ToggleButton>(page, "ExaltCheck").IsChecked == true &&
+                        Find<WrapPanel>(page, "GoalGroupTabs").Visibility == Visibility.Collapsed &&
+                        Find<TextBlock>(page, "GoalGroupHint").Visibility == Visibility.Collapsed &&
+                        Find<StackPanel>(page, "MapPropertySection").Visibility == Visibility.Collapsed, "地图UI隐藏且装备保持共享崇高选择");
                 Radio(page, "Mode3Radio");
                 Require(Find<StackPanel>(page, "Mode3Frame").Visibility == Visibility.Visible && tool.Rules.GoalGroups.Count == 0,
                     "原装备模式仍使用单组编辑");
@@ -277,7 +318,7 @@ internal static class CraftMapPageChecks
             var rules = Find<Border>(page, "RulesPanel");
             var scroll = Descendants(rules).OfType<ScrollViewer>().First();
             var viewport = Descendants(scroll).OfType<ScrollContentPresenter>().First();
-            foreach (var name in new[] { "GoalGroupTabs", "GoalGroupButtons", "MapPropertySection", "MapPropertyKey", "MapPropertyMin", "MapPropertyMax", "AddMapPropertyButton", "MapPropertyTags", "PrimaryTags", "SecondaryTags" })
+            foreach (var name in new[] { "GoalGroupTabs", "GoalGroupHint", "GoalGroupButtons", "MapPropertySection", "MapPropertyKey", "MapPropertyMin", "MapPropertyMax", "AddMapPropertyButton", "MapPropertyTags", "PrimaryTags", "SecondaryTags" })
             {
                 var element = Find<FrameworkElement>(page, name);
                 foreach (var child in new[] { element }.Concat(Descendants(element).OfType<FrameworkElement>()).Where(child => child.IsVisible))
@@ -286,7 +327,8 @@ internal static class CraftMapPageChecks
                     Require(left >= -1 && left + child.ActualWidth <= viewport.ActualWidth + 1, name + " 的内容不得横向溢出");
                 }
             }
-            Require(scroll.ExtentWidth <= scroll.ViewportWidth + 1, "地图规则区不得横向滚动");
+            Require(scroll.ExtentWidth <= scroll.ViewportWidth + 1 && scroll.VerticalScrollBarVisibility == ScrollBarVisibility.Hidden,
+                "地图规则区不得横向滚动且保持隐藏滚动条");
             scroll.ScrollToBottom(); Pump();
             var secondary = Find<WrapPanel>(page, "SecondaryTags");
             Require(secondary.TranslatePoint(new Point(0, secondary.ActualHeight), viewport).Y <= viewport.ActualHeight + 1,
@@ -298,6 +340,7 @@ internal static class CraftMapPageChecks
             var delay = Find<Slider>(page, "DelaySlider");
             var delayPosition = delay.TranslatePoint(new Point(), window);
             modeScroll.ScrollToEnd(); Pump();
+            CheckMapOptions(page, modeScroll);
             Require(delay.TranslatePoint(new Point(), window) == delayPosition && Find<ToggleButton>(page, "MapExaltCheck").IsVisible,
                 "地图选项可滚动访问且延迟滑块固定");
             AppearanceChecks.Snapshot(window, "B2-map-minimum.png");
@@ -306,6 +349,31 @@ internal static class CraftMapPageChecks
         {
             window.Width = originalSize.Width; window.Height = originalSize.Height;
             Pump();
+        }
+    }
+
+    private static void CheckMapOptions(CraftPage page, ScrollViewer scroll)
+    {
+        var viewport = Descendants(scroll).OfType<ScrollContentPresenter>().First();
+        var alch = Find<RadioButton>(page, "MapAlchRadio");
+        var chaos = Find<RadioButton>(page, "MapChaosRadio");
+        Require(alch.Parent is Grid { ColumnDefinitions.Count: 2 } && ReferenceEquals(alch.Parent, chaos.Parent) &&
+                Math.Abs(alch.TranslatePoint(new Point(), viewport).Y - chaos.TranslatePoint(new Point(), viewport).Y) <= 1 &&
+                alch.TranslatePoint(new Point(alch.ActualWidth, 0), viewport).X <= chaos.TranslatePoint(new Point(), viewport).X,
+            "地图策略须在同一行的两列内互不重叠");
+        foreach (var name in new[] { "MapAlchRadio", "MapChaosRadio", "MapExaltCheck" })
+        {
+            var button = Find<ToggleButton>(page, name);
+            var position = button.TranslatePoint(new Point(), viewport);
+            Require(button.IsVisible && button.ActualHeight > 0 && position.X >= -1 &&
+                    position.X + button.ActualWidth <= viewport.ActualWidth + 1, name + " 应可见且不横溢");
+            foreach (var child in Descendants(button).OfType<FrameworkElement>().Where(child => child.IsVisible))
+            {
+                var left = child.TranslatePoint(new Point(), button).X;
+                Require(left >= -1 && left + child.ActualWidth <= button.ActualWidth + 1, name + " 的开关和文字不得裁切或超出所在列");
+            }
+            Require(position.Y >= -1 && position.Y + button.ActualHeight <= viewport.ActualHeight + 1,
+                $"{name} 须完整位于左栏可视区域：top={position.Y:F1}, bottom={position.Y + button.ActualHeight:F1}, viewport={viewport.ActualHeight:F1}");
         }
     }
 

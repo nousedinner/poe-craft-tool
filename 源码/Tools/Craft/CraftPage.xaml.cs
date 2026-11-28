@@ -240,6 +240,7 @@ public partial class CraftPage : UserControl
         SingleCurrencyFrame.Visibility = CurrentMode == CraftMode.Single ? Visibility.Visible : Visibility.Collapsed;
         Mode5Frame.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
         GoalGroupTabs.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
+        GoalGroupHint.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
         GoalGroupButtons.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
         MapPropertySection.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
         // 庄园工艺的物品在工艺台界面内，与背包里的装备位置不是同一处，
@@ -591,6 +592,9 @@ public partial class CraftPage : UserControl
     private void ExaltCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded || _loadingState) return;
+        _loadingState = true;
+        try { MapExaltCheck.IsChecked = ExaltCheck.IsChecked; }
+        finally { _loadingState = false; }
         _dirty = true;
         SynchronizeEditedRules();
     }
@@ -605,6 +609,9 @@ public partial class CraftPage : UserControl
     private void MapExalt_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded || _loadingState || !_mapUiReady) return;
+        _loadingState = true;
+        try { ExaltCheck.IsChecked = MapExaltCheck.IsChecked; }
+        finally { _loadingState = false; }
         _dirty = true;
         SynchronizeEditedRules();
     }
@@ -733,12 +740,17 @@ public partial class CraftPage : UserControl
             CraftExceptionText.Text = "地图属性上下限只能填写数字，留空表示不限。";
             return;
         }
+        if (min is null && max is null)
+        {
+            CraftExceptionText.Text = "请至少填写下限或上限。";
+            return;
+        }
         if (min is { } lower && max is { } upper && lower > upper)
         {
             CraftExceptionText.Text = "地图属性下限不能超过上限。";
             return;
         }
-        // 模型的 Min 不可空，以 decimal 最小值表达无下限；不改变匹配和存储格式。
+        // 模型以 decimal 最小值表达无下限，预设存储时转换为 JSON null。
         _propertyTags.Add(new PropertyRequirement { Key = key, Min = min ?? decimal.MinValue, Max = max });
         RefreshMapPropertyTags();
         MapPropertyMin.Clear();

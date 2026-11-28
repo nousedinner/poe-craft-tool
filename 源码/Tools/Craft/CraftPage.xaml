@@ -101,13 +101,19 @@
                                 <ToggleButton x:Name="ExaltCheck" Content="富豪后使用崇高石" Style="{StaticResource ModeOptionSwitch}"
                                               Checked="ExaltCheck_Changed" Unchecked="ExaltCheck_Changed"/>
                             </StackPanel>
-                            <StackPanel x:Name="Mode5Frame" Visibility="Collapsed" Margin="0,8,0,14">
-                                <TextBlock Text="地图洗法" Style="{StaticResource PoolHeading}" Margin="0,0,0,8"/>
-                                <RadioButton x:Name="MapAlchRadio" Content="点金 + 重铸 + 崇高" GroupName="MapStrategy"
-                                             Style="{StaticResource ModeOptionSwitch}" IsChecked="True" Checked="MapStrategy_Changed" Margin="0,0,0,8"/>
-                                <RadioButton x:Name="MapChaosRadio" Content="混沌 + 崇高" GroupName="MapStrategy"
-                                             Style="{StaticResource ModeOptionSwitch}" Checked="MapStrategy_Changed" Margin="0,0,0,8"/>
+                            <StackPanel x:Name="Mode5Frame" Visibility="Collapsed" Margin="0,6,0,10">
+                                <TextBlock Text="地图洗法" Style="{StaticResource PoolHeading}" Margin="0,0,0,2"/>
+                                <Grid Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <RadioButton x:Name="MapAlchRadio" Content="点金+重铸" GroupName="MapStrategy"
+                                                 Style="{StaticResource ModeOptionSwitch}" IsChecked="True" Checked="MapStrategy_Changed"
+                                                 Padding="8,4" MinHeight="24" FontSize="12" Margin="0,0,4,0"/>
+                                    <RadioButton x:Name="MapChaosRadio" Grid.Column="1" Content="混沌" GroupName="MapStrategy"
+                                                 Style="{StaticResource ModeOptionSwitch}" Checked="MapStrategy_Changed"
+                                                 Padding="8,4" MinHeight="24" FontSize="12"/>
+                                </Grid>
                                 <ToggleButton x:Name="MapExaltCheck" Content="达标后崇高补满" Style="{StaticResource ModeOptionSwitch}"
+                                              Padding="8,4" MinHeight="24" FontSize="12"
                                               Checked="MapExalt_Changed" Unchecked="MapExalt_Changed"/>
                             </StackPanel>
                         </StackPanel>
@@ -177,18 +183,19 @@
                             <Button x:Name="OpenPresetsButton" Content="打开文件夹" Style="{StaticResource CardButton}" Click="OpenPresetsButton_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="SingleHitHint" Text="主词缀池任意命中 1 条即停止" Foreground="{StaticResource AccentBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                        <WrapPanel x:Name="GoalGroupTabs" Visibility="Collapsed" Margin="0,0,0,8" ToolTip="任意一组全部达标即停止（组外 OR）"/>
-                        <StackPanel x:Name="GoalGroupButtons" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,8">
+                        <WrapPanel x:Name="GoalGroupTabs" Visibility="Collapsed" Margin="0,0,0,6" ToolTip="任意一组全部达标即停止（组外 OR）"/>
+                        <TextBlock x:Name="GoalGroupHint" Text="任一组满足即可（组外 OR）" FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                   Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <StackPanel x:Name="GoalGroupButtons" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,6">
                             <Button x:Name="AddGoalGroupButton" Content="+ 组" Style="{StaticResource CardButton}" Click="AddGoalGroupButton_Click" Margin="0,0,6,0"/>
                             <Button x:Name="RemoveGoalGroupButton" Content="删除本组" Style="{StaticResource CardButton}" Click="RemoveGoalGroupButton_Click"/>
-                            <TextBlock Text="组外 OR" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                         </StackPanel>
-                        <StackPanel x:Name="MapPropertySection" Visibility="Collapsed" Margin="0,0,0,10">
+                        <StackPanel x:Name="MapPropertySection" Visibility="Collapsed" Margin="0,0,0,6">
                             <TextBlock Text="地图属性条件（组内 AND）" Style="{StaticResource PoolHeading}" Margin="0,0,0,6"/>
                             <Grid>
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <ComboBox x:Name="MapPropertyKey" Grid.ColumnSpan="3" SelectedIndex="0" FontSize="12" Margin="0,0,0,6" ToolTip="选择地图属性">
+                                <ComboBox x:Name="MapPropertyKey" Grid.ColumnSpan="3" SelectedIndex="0" FontSize="12" Margin="0,0,0,4" ToolTip="选择地图属性">
                                     <ComboBoxItem Content="异界掉落" Tag="quantity"/>
                                     <ComboBoxItem Content="物品稀有度" Tag="rarity"/>
                                     <ComboBoxItem Content="怪物群大小" Tag="pack_size"/>
@@ -198,16 +205,15 @@
                                 </ComboBox>
                                 <StackPanel Grid.Row="1" Margin="0,0,6,0">
                                     <TextBlock Text="下限" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
-                                    <TextBox x:Name="MapPropertyMin" Style="{StaticResource AffixInput}" FontSize="12" ToolTip="下限，留空表示不限" PreviewTextInput="MapProperty_PreviewTextInput"/>
+                                    <TextBox x:Name="MapPropertyMin" Style="{StaticResource AffixInput}" FontSize="12" ToolTip="下限留空表示不限；请至少填写下限或上限" PreviewTextInput="MapProperty_PreviewTextInput"/>
                                 </StackPanel>
                                 <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,6,0">
                                     <TextBlock Text="上限" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
-                                    <TextBox x:Name="MapPropertyMax" Style="{StaticResource AffixInput}" FontSize="12" ToolTip="上限，留空表示不限" PreviewTextInput="MapProperty_PreviewTextInput"/>
+                                    <TextBox x:Name="MapPropertyMax" Style="{StaticResource AffixInput}" FontSize="12" ToolTip="上限留空表示不限；请至少填写下限或上限" PreviewTextInput="MapProperty_PreviewTextInput"/>
                                 </StackPanel>
                                 <Button x:Name="AddMapPropertyButton" Grid.Row="1" Grid.Column="2" Content="添加" Style="{StaticResource AddAffixButton}"
                                         VerticalAlignment="Bottom" Click="AddMapPropertyButton_Click"/>
                             </Grid>
-                            <TextBlock Text="上下限留空表示不限" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0"/>
                             <WrapPanel x:Name="MapPropertyTags"/>
                         </StackPanel>
                         <Grid x:Name="PrimaryPoolHeader" Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

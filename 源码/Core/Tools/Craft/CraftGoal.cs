@@ -112,6 +112,8 @@ public sealed class CraftGoal
             foreach (var property in group.Properties)
             {
                 if (!PropertyRequirement.KnownKeys.Contains(property.Key)) return (false, $"未知地图属性：{property.Key}。");
+                if (property.Min == decimal.MinValue && property.Max is null)
+                    return (false, "地图属性条件至少要填写下限或上限。");
                 if (property.Max is { } max && property.Min > max) return (false, "属性下限不能超过上限。");
             }
         }
