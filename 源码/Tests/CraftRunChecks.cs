@@ -75,7 +75,7 @@ internal static class CraftRunChecks
         measurement.RecordBaseline(item);
         measurement.BeginClick("改造石");
         measurement.ClickSent();
-        measurement.RecordUnchangedResult(item);
+        measurement.RecordObservedItem(item);
         measurement.CompleteMatching(item, new AffixCheckResult());
         var summary = measurement.Stop("用户停止");
         Require(summary.SentClicks == 1 && summary.ConfirmedTransitions == 0 &&

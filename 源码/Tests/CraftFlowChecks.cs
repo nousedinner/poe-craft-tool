@@ -65,6 +65,8 @@ internal static partial class CraftFlowChecks
         var root = report.RootElement;
         Require(root.GetProperty("currency").GetString() == Currency.Chaos &&
                 root.GetProperty("clickNumber").GetInt32() == 1 &&
+                root.GetProperty("segmentStopTrigger").GetString() == "RecheckFailed" &&
+                root.GetProperty("stopClickNumber").GetInt32() == 1 &&
                 root.GetProperty("stopTrigger").GetString() == "ObservationBudget" &&
                 root.GetProperty("sameCopies").GetInt32() > 2 &&
                 root.GetProperty("emptyCopies").GetInt32() == 1 &&
@@ -82,6 +84,7 @@ internal static partial class CraftFlowChecks
             Directory.GetFiles(Path.Combine(directory, "craft-runs"), "run-*.json").Single()));
         var summary = runReport.RootElement.GetProperty("summary");
         Require(summary.GetProperty("elapsedMs").GetDouble() < elapsed.Elapsed.TotalMilliseconds - 1800 &&
+                summary.GetProperty("diagnosticMs").GetDouble() >= 1950 &&
                 summary.GetProperty("copyAttempts").GetInt32() == copies && summary.GetProperty("confirmedTransitions").GetInt32() == 0,
             "运行报告不计入诊断等待、复制或复查到的转换");
     }
@@ -103,6 +106,16 @@ internal static partial class CraftFlowChecks
             };
             Run(Rules(mode, "最大生命"), environment, expectSuccess: expectSuccess, exhaustionThreshold: 2, expectedUseCount: 1);
             Require(!Directory.Exists(Path.Combine(paths, "diag")), $"{name} 不应产生停机诊断");
+            using var report = ReadRunReport(paths);
+            var segment = report.RootElement.GetProperty("recentStall");
+            if (expectSuccess) Require(segment.ValueKind == JsonValueKind.Null, "命中不产生异常窗口");
+            else
+            {
+                var window = segment.GetProperty("windows")[0];
+                Require(window.GetProperty("stopTrigger").GetString() == (firstReply is null ? "ObservationBudget" : "RejectionLimit") &&
+                        window.GetProperty("different").GetInt32() == (firstReply is null ? 0 : 1),
+                    "空读用满预算，不相容候选才允许用原拒绝阈值收窗");
+            }
         }
     }
 
@@ -309,6 +322,11 @@ internal static partial class CraftFlowChecks
             var summary = report.RootElement.GetProperty("summary");
             Require(summary.GetProperty("sentClicks").GetInt32() == 5 &&
                     summary.GetProperty("confirmedTransitions").GetInt32() == 2 &&
+                    summary.GetProperty("unchangedWindows").GetInt32() == 3 &&
+                    summary.GetProperty("longestUnchangedWindowStreak").GetInt32() == 2 &&
+                    summary.GetProperty("supplementClicksSent").GetInt32() == 3 &&
+                    summary.GetProperty("reselectionsCompleted").GetInt32() == 2 &&
+                    report.RootElement.GetProperty("recentStall").GetProperty("firstClickNumber").GetInt32() == 4 &&
                     environment.Selections.SequenceEqual([20, 20, 20]) &&
                     !Directory.Exists(Path.Combine(dataDirectory, "diag")),
                 $"{mode} 连续两窗只重选一次，确认变化后再停滞可重选，成功恢复不另存停机诊断");
@@ -488,6 +506,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     internal Action? ResumeForeground { get; set; }
     internal Func<string, bool, CancellationToken, Task>? BeforeSend { get; set; }
     internal Action<string, bool>? AfterSend { get; set; }
+    internal Func<ushort, bool>? KeyIsDown { get; set; }
     internal bool KeepCopySequence { get; set; }
     internal ConcurrentQueue<string> LogMessages { get; } = new();
     internal List<(bool Shift, bool Alt)> CopyShortcuts { get; } = [];
@@ -498,6 +517,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     internal int AltReleases { get; private set; }
     internal int ForegroundWaits { get; private set; }
     internal List<(int X, int Y)> CopyPositions { get; } = [];
+    internal List<int> CopyMovementWaits { get; } = [];
     internal List<(int X, int Y)> BenchClicks { get; } = [];
     internal List<bool> SequenceChecks { get; } = [];
     internal List<int> Selections { get; } = [];
@@ -515,7 +535,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     private bool CheckForeground(CraftInputWindow? window, bool startingClick = false)
         => window?.Check(TargetInForeground ? new(ForegroundHandle, ForegroundPid) : null, startingClick)
            ?? TargetInForeground;
-    public bool IsKeyDown(ushort virtualKey) => false;
+    public bool IsKeyDown(ushort virtualKey) => KeyIsDown?.Invoke(virtualKey) == true;
     public void ResetEmergencyStop() { }
     public void ResetCraftClickInterval() { }
     public void Log(string message) => LogMessages.Enqueue(message);
@@ -539,6 +559,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         if (window is { Recovery: true } && !CheckForeground(window))
             throw new InputSimulationException(CraftInputWindow.LostForegroundMessage);
         CopyPositions.Add((x, y));
+        CopyMovementWaits.Add(settleMs);
         return Task.CompletedTask;
     }
 

@@ -9,8 +9,19 @@ internal sealed class CraftItemSnapshot
     public string Text { get; }
     public ItemParseResult Parsed { get; }
     public CraftItemState State => new(Parsed.Rarity, Parsed.ExplicitAffixCount);
-    internal bool IsCorrupted => Text.Contains("已污染", StringComparison.Ordinal) ||
-        Text.Contains("Corrupted", StringComparison.OrdinalIgnoreCase);
+    internal bool IsCorrupted
+    {
+        get
+        {
+            foreach (var line in NormalizedText.AsSpan().EnumerateLines())
+            {
+                var marker = line.Trim();
+                if (marker.SequenceEqual("已污染") || marker.Equals("Corrupted", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+    }
     private string NormalizedText { get; }
 
     public CraftItemSnapshot(string text, bool includeFracturedAffixes = false)

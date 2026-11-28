@@ -4,7 +4,6 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ShiKe.Tools.Craft;
@@ -29,7 +28,7 @@ internal static class StopDiagnostics
     internal static async Task CaptureAsync(ICraftEnvironment environment, CraftRunRequest request, int clickNumber,
         string? currency, string phase, CraftCurrencyOperation operation, string copySlot, CraftInputWindow window,
         CraftItemSnapshot baseline,
-        CraftObservationWindow observation,
+        CraftObservationWindow observation, CraftStallStopTrigger segmentStopTrigger, int stopClickNumber,
         string lastReason, Func<string, CraftItemSnapshot> parseItem, CancellationToken token)
     {
         if (token.IsCancellationRequested) return;
@@ -57,7 +56,8 @@ internal static class StopDiagnostics
                 phase, operation = operation.ToString(), observation.Attempts,
                 rejectedCopies = observation.Same + observation.Different,
                 sameCopies = observation.Same, emptyCopies = observation.Empty, differentRejectedCopies = observation.Different,
-                stopTrigger = observation.StopTrigger.ToString(), observation.ElapsedMs, observation.BudgetMs,
+                stopTrigger = observation.StopTrigger.ToString(), segmentStopTrigger = segmentStopTrigger.ToString(),
+                stopClickNumber, observation.ElapsedMs, observation.BudgetMs,
                 observation.RejectionLimit, lastReason,
                 baseline = new
                 {
@@ -115,7 +115,8 @@ internal static class StopDiagnostics
                 CraftStateSync.CheckTransition(operation, baseline.State, observed.State, changed, observed.Parsed);
             var details = new
             {
-                snapshot, sequenceBeforeCopy, sequenceAfterCopy, textLength = text.Length, text = TruncateText(text),
+                snapshot, sequenceBeforeCopy, sequenceAfterCopy, textLength = text.Length,
+                text = CraftRunMeasurement.TruncateEvidence(text),
                 changed, rarity = observed?.Parsed.Rarity.ToString(), explicitAffixCount = observed?.Parsed.ExplicitAffixCount,
                 transitionAccepted = transition?.Accepted == true, transitionReason = transition?.Reason.ToString(),
             };
@@ -148,13 +149,6 @@ internal static class StopDiagnostics
             await Task.Delay(CraftTimingProfile.Default.ClipboardPollMs, token);
         }
         return string.Empty;
-    }
-
-    private static string TruncateText(string text)
-    {
-        Span<byte> buffer = stackalloc byte[2048];
-        Encoding.UTF8.GetEncoder().Convert(text.AsSpan(), buffer, flush: true, out var charsUsed, out _, out _);
-        return text[..charsUsed];
     }
 
     private static DesktopSnapshot ObserveDesktop(ICraftEnvironment environment)

@@ -15,10 +15,6 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     Action<CraftRun, string, bool> statusUpdated, Action<CraftRun, CancellationToken> completed,
     Action<Mode3DiagnosticSample> recordMode3Miss)
 {
-    internal const int RequiredSameCopies = 2;
-    internal const int ReselectAtWindow = 1;
-    internal const int StallWindowLimit = 20;
-
     private static readonly CraftTimingProfile Timing = CraftTimingProfile.Default;
     private readonly ICraftEnvironment _environment = environment;
     private readonly CraftCopyPreference? _copyPreference = request.Rules.Mode is
@@ -32,7 +28,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         Func<CraftItemSnapshot, bool>? PreserveMatch = null);
 
     private readonly record struct CraftRecheck(CraftItemSnapshot? Item, bool Changed, string? Issue = null,
-        CraftTransitionCheck? AffixEvidence = null)
+        string? ReasonCode = null, CraftTransitionCheck? AffixEvidence = null)
     {
         internal bool Valid => Item is not null && Issue is null && AffixEvidence is null;
     }
@@ -50,6 +46,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         profile = "稳健组合", timings = Timing,
         configuredDelayMs = Request.DelayMs, effectiveFirstWaitMs = Timing.FirstWaitMs(Request.DelayMs),
         copyRetryBackoffMs = CraftStateSync.RetryBackoffMs,
+        requiredSameCopies = CraftStateSync.RequiredSameCopies,
+        reselectAtWindow = CraftStateSync.ReselectAtWindow,
+        stallWindowLimit = CraftStateSync.StallWindowLimit,
         changeTimeoutMs = CraftStateSync.CalculateChangeTimeoutMs(Request.DelayMs),
         exhaustionThreshold = Request.ExhaustionThreshold, mousePressMs = 20, currencySelectionWaitMs = 200,
         mode2ScourAlch = Request.Mode2ScourAlch, useExalt = Request.UseExalt,
@@ -83,8 +82,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         if (window is { Recovery: true }) throw new InputSimulationException(CraftInputWindow.LostForegroundMessage);
         ReportStatus($"⏳ 等待切换至游戏窗口（{_environment.TargetProcess}）...");
         Measurement.PauseForeground();
-        var wait = await _environment.WaitForTargetForegroundAsync(token, window);
-        Measurement.ResumeForeground();
+        ForegroundWaitResult wait;
+        try { wait = await _environment.WaitForTargetForegroundAsync(token, window); }
+        finally { Measurement.ResumeForeground(); }
         if (!wait.ShiftWasHeld) return;
 
         if (_activeCurrency is null)
@@ -226,9 +226,12 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             if (isBaseline) Measurement.RecordBaseline(captured);
             else
             {
-                // 庄园首击没有比较基线，但这份观察仍可参与匹配。
-                Measurement.RecordUnchangedResult(captured);
-                Measurement.RecordBaseline(captured);
+                if (snapshot.IsCorrupted)
+                {
+                    Measurement.SyncFailed();
+                    throw new InvalidOperationException($"{context}读到已污染物品，已停止");
+                }
+                Measurement.RecordObservedItem(captured);
             }
             return snapshot;
         }
@@ -243,7 +246,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     }
 
     private async Task<CraftObservation> WaitForExpectedTransitionAsync(CraftItemSnapshot baseline,
-        CraftStep step, CraftInputWindow window, CancellationToken token)
+        CraftStep step, CraftInputWindow window, int firstClickNumber, CancellationToken token)
     {
         var timeoutMs = CraftStateSync.CalculateChangeTimeoutMs(Request.DelayMs);
         var stopwatch = Stopwatch.StartNew();
@@ -262,92 +265,115 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         var sequenceRequired = false;
         Func<bool>? requireSequence = step.CopySlot == CraftSlot.HarvestArea ? () => sequenceRequired : null;
 
-        await foreach (var (candidate, alternatePending) in CopyAttemptsAsync(step.CopySlot, stopwatch, timeoutMs,
-                           Timing.FirstWaitMs(Request.DelayMs), isBaseline: false, token, window, requireSequence))
+        try
         {
-            token.ThrowIfCancellationRequested();
-            attempts++;
-            if (candidate is null)
+            await foreach (var (candidate, alternatePending) in CopyAttemptsAsync(step.CopySlot, stopwatch, timeoutMs,
+                               Timing.FirstWaitMs(Request.DelayMs), isBaseline: false, token, window, requireSequence))
             {
-                emptyCopies++;
-            }
-            else
-            {
-                var changed = baseline.HasChangedTo(candidate);
-                if (!changed && requireSequence is not null && !sequenceRequired)
+                token.ThrowIfCancellationRequested();
+                attempts++;
+                if (candidate is null)
                 {
-                    // 庄园常规路径沿用 Ctrl+C。首份同文只是迹象，后续必须验证写入序号。
-                    sequenceRequired = true;
-                    continue;
+                    emptyCopies++;
                 }
-                var observed = changed ? CreateItemSnapshot(candidate) : baseline;
-                var after = observed.State;
-                var check = CraftStateSync.CheckTransition(step.Operation, before, after, changed, observed.Parsed);
-                var badHeader = IsAffixHeaderIssue(check.Reason);
-                if (check.Accepted && !badHeader && !observed.IsCorrupted)
+                else
                 {
-                    if (!alternatePending) return Confirm(observed);
-                    acceptedWithoutHeaders = observed;
-                    continue;
+                    var changed = baseline.HasChangedTo(candidate);
+                    if (!changed && requireSequence is not null && !sequenceRequired)
+                    {
+                        // 庄园常规路径沿用 Ctrl+C。首份同文只是迹象，后续必须验证写入序号。
+                        sequenceRequired = true;
+                        continue;
+                    }
+                    var observed = changed ? CreateItemSnapshot(candidate) : baseline;
+                    var after = observed.State;
+                    var check = CraftStateSync.CheckTransition(step.Operation, before, after, changed, observed.Parsed);
+                    var badHeader = IsAffixHeaderIssue(check.Reason);
+                    var corrupted = changed && observed.IsCorrupted;
+                    if (check.Accepted && !badHeader && !corrupted)
+                    {
+                        if (!alternatePending) return Confirm(observed);
+                        acceptedWithoutHeaders = observed;
+                        continue;
+                    }
+
+                    if (changed) differentRejectedCopies++;
+                    else sameCopies++;
+                    Measurement.RejectCopy(unchanged: !changed);
+                    if (corrupted)
+                    {
+                        rejectedItem = observed;
+                        affixEvidence = null;
+                        lastReason = "读到已污染物品";
+                        stopTrigger = CraftWindowStopTrigger.IncompatibleItem;
+                        acceptedWithoutHeaders = null;
+                        break;
+                    }
+                    if (badHeader)
+                    {
+                        if (affixEvidence is null) rejectedItem = observed;
+                        affixEvidence ??= check;
+                        lastReason = DescribeAffixHeaderIssue(check.Reason);
+                        stopForAffixIssue |= check.Accepted;
+                    }
+                    else if (changed && rejectedItem is null)
+                    {
+                        rejectedItem = observed;
+                        lastReason = $"状态转换不符合 {step.Operation}：{before.Rarity}/{before.ExplicitAffixCount} → {after.Rarity}/{after.ExplicitAffixCount}";
+                    }
+                    else if (differentRejectedCopies == 0)
+                    {
+                        lastReason = "完整物品文本仍与点击前相同";
+                    }
+                    _environment.Log($"[同步] {step.Label} 尚未观察到预期转换: total={stopwatch.ElapsedMilliseconds}ms, " +
+                                     $"attempt={attempts}, reason={lastReason}");
                 }
 
-                if (changed) differentRejectedCopies++;
-                else sameCopies++;
-                Measurement.RejectCopy(unchanged: !changed);
-                if (changed && observed.IsCorrupted)
+                if (alternatePending) continue;
+                if (acceptedWithoutHeaders is not null) return Confirm(acceptedWithoutHeaders);
+                if (stopForAffixIssue)
                 {
-                    rejectedItem = observed;
-                    affixEvidence = null;
-                    lastReason = "读到已污染物品";
                     stopTrigger = CraftWindowStopTrigger.IncompatibleItem;
-                    acceptedWithoutHeaders = null;
                     break;
                 }
-                if (badHeader)
+                if (differentRejectedCopies > 0 && sameCopies + differentRejectedCopies >= rejectionLimit)
                 {
-                    if (affixEvidence is null) rejectedItem = observed;
-                    affixEvidence ??= check;
-                    lastReason = DescribeAffixHeaderIssue(check.Reason);
-                    stopForAffixIssue |= check.Accepted;
+                    stopTrigger = CraftWindowStopTrigger.RejectionLimit;
+                    break;
                 }
-                else if (changed && affixEvidence is null)
-                {
-                    rejectedItem ??= observed;
-                    lastReason = $"状态转换不符合 {step.Operation}：{before.Rarity}/{before.ExplicitAffixCount} → {after.Rarity}/{after.ExplicitAffixCount}";
-                }
-                else if (differentRejectedCopies == 0)
-                {
-                    lastReason = "完整物品文本仍与点击前相同";
-                }
-                _environment.Log($"[同步] {step.Label} 尚未观察到预期转换: total={stopwatch.ElapsedMilliseconds}ms, " +
-                                 $"attempt={attempts}, reason={lastReason}");
             }
 
-            if (alternatePending) continue;
             if (acceptedWithoutHeaders is not null) return Confirm(acceptedWithoutHeaders);
-            if (stopForAffixIssue)
-            {
-                stopTrigger = CraftWindowStopTrigger.IncompatibleItem;
-                break;
-            }
-            if (differentRejectedCopies > 0 && sameCopies + differentRejectedCopies >= rejectionLimit)
-            {
-                stopTrigger = CraftWindowStopTrigger.RejectionLimit;
-                break;
-            }
+            token.ThrowIfCancellationRequested();
         }
-
-        if (acceptedWithoutHeaders is not null) return Confirm(acceptedWithoutHeaders);
-        token.ThrowIfCancellationRequested();
+        catch (OperationCanceledException)
+        {
+            RecordInterruptedWindow(CraftWindowStopTrigger.Cancelled);
+            throw;
+        }
+        catch (InputSimulationException error)
+        {
+            Measurement.SyncFailed();
+            var interrupted = window.LostForeground ? CraftWindowStopTrigger.ForegroundLost : CraftWindowStopTrigger.InputFailed;
+            return new(CraftObservationOutcome.Failed, null, GetWindow(interrupted), error.Message, rejectedItem, affixEvidence);
+        }
         Measurement.SyncFailed();
         var elapsedMs = stopwatch.ElapsedMilliseconds;
         _environment.Log($"[同步] {step.Label} 状态转换确认失败: total={elapsedMs}ms, attempts={attempts}, " +
                          $"same={sameCopies}, different={differentRejectedCopies}, empty={emptyCopies}, " +
                          $"reason={affixEvidence?.Reason.ToString() ?? lastReason}, stop={stopTrigger}");
-        var outcome = sameCopies >= RequiredSameCopies && differentRejectedCopies == 0
+        var outcome = sameCopies >= CraftStateSync.RequiredSameCopies && differentRejectedCopies == 0
             ? CraftObservationOutcome.Unchanged : CraftObservationOutcome.Failed;
-        return new(outcome, null, new(attempts, sameCopies, emptyCopies, differentRejectedCopies,
-            stopTrigger, elapsedMs, timeoutMs, rejectionLimit), lastReason, rejectedItem, affixEvidence);
+        return new(outcome, null, GetWindow(stopTrigger), lastReason, rejectedItem, affixEvidence);
+
+        CraftObservationWindow GetWindow(CraftWindowStopTrigger trigger) => new(attempts, sameCopies, emptyCopies,
+            differentRejectedCopies, trigger, stopwatch.ElapsedMilliseconds, timeoutMs, rejectionLimit);
+
+        void RecordInterruptedWindow(CraftWindowStopTrigger trigger)
+        {
+            Measurement.SyncFailed();
+            RecordStallWindow(firstClickNumber, step, GetWindow(trigger), 0, lastReason, rejectedItem);
+        }
 
         CraftObservation Confirm(CraftItemSnapshot observed)
         {
@@ -365,117 +391,198 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         CancellationToken token)
     {
         var window = new CraftInputWindow();
+        var firstClickNumber = UseCount + 1;
         var unchangedWindows = 0;
+        var segmentStop = CraftStallStopTrigger.InputFailed;
         (int ClickNumber, CraftObservation Observation)? diagnostic = null;
+
         try
         {
             while (true)
             {
                 await SendStepClickAsync(step, window, token);
-                var observation = await WaitForExpectedTransitionAsync(baseline, step, window, token);
-                if (observation.Item is { } accepted) return accepted;
-                if (observation.CanCaptureDiagnostic) diagnostic = (UseCount, observation);
-                if (observation.Outcome != CraftObservationOutcome.Unchanged)
-                    throw CreateObservationFailure(baseline, step, observation);
+                var observation = await WaitForExpectedTransitionAsync(baseline, step, window, firstClickNumber, token);
+                if (observation.Item is { } accepted)
+                {
+                    segmentStop = CraftStallStopTrigger.TransitionAccepted;
+                    return accepted;
+                }
 
-                unchangedWindows++;
+                var unchanged = observation.Outcome == CraftObservationOutcome.Unchanged;
+                if (unchanged) unchangedWindows++;
+                RecordStallWindow(firstClickNumber, step, observation.Window, unchanged ? unchangedWindows : 0,
+                    observation.Reason, observation.RejectedItem);
+                if (observation.CanCaptureDiagnostic) diagnostic = (UseCount, observation);
+                if (!unchanged)
+                {
+                    if (observation.Window.StopTrigger is CraftWindowStopTrigger.ForegroundLost or CraftWindowStopTrigger.InputFailed)
+                        throw new InputSimulationException(observation.Reason!);
+                    segmentStop = CraftStallStopTrigger.ObservationFailed;
+                    throw CreateObservationFailure(baseline, step, observation);
+                }
+
                 window.StartRecovery();
                 RequireRecoveryForeground(window, token);
-                if (step.PreserveMatch?.Invoke(baseline) == true)
+                if (!baseline.IsCorrupted && step.PreserveMatch?.Invoke(baseline) == true)
                 {
                     token.ThrowIfCancellationRequested();
-                    Measurement.RecordUnchangedResult(baseline.Text);
+                    Measurement.RecordObservedItem(baseline.Text);
+                    segmentStop = CraftStallStopTrigger.ExistingMatch;
                     return baseline;
                 }
-                if (unchangedWindows == StallWindowLimit)
+                if (unchangedWindows == CraftStateSync.StallWindowLimit)
+                {
+                    segmentStop = CraftStallStopTrigger.StallLimit;
                     throw new InvalidOperationException(
-                        $"{step.Label}连续 {StallWindowLimit} 次点击均未观察到物品变化，已停止。请核对当前物品和操作位置。");
+                        $"{step.Label}连续 {CraftStateSync.StallWindowLimit} 次点击均未观察到物品变化，已停止。请核对当前物品和操作位置。");
+                }
 
                 if (RecoveryItemIssue(step, baseline, beforeClick: true) is { } issue)
-                    throw new InvalidOperationException($"{step.Label}无法复核当前物品（{issue}），已停止");
+                {
+                    segmentStop = CraftStallStopTrigger.RecheckFailed;
+                    throw new InvalidOperationException($"{step.Label}无法复核当前物品（{issue.Message}），已停止");
+                }
 
-                if (unchangedWindows == ReselectAtWindow)
+                if (unchangedWindows == CraftStateSync.ReselectAtWindow)
                 {
                     var action = step.Reselect is null ? "正在复核工艺区域" : "正在重选并复核装备";
                     ReportStatus($"{step.Label}未观察到变化，{action}…", force: true);
                     RequireRecoveryForeground(window, token);
-                    if (step.Reselect is { } reselect) await reselect(window, token);
+                    if (step.Reselect is { } reselect)
+                    {
+                        Measurement.ReselectionStarted();
+                        await reselect(window, token);
+                        Measurement.ReselectionCompleted();
+                    }
                 }
 
-                var recheck = await RecheckBeforeClickAsync(baseline, step, window, token);
+                var recheck = await RecheckBeforeClickAsync(baseline, step, window, firstClickNumber, token);
+                if (!recheck.Valid)
+                {
+                    segmentStop = CraftStallStopTrigger.RecheckFailed;
+                    throw CreateRecheckFailure(baseline, step, recheck);
+                }
                 if (!recheck.Changed) continue;
-                Measurement.ConfirmTransition(recheck.Item.Text);
+                segmentStop = CraftStallStopTrigger.TransitionAccepted;
+                Measurement.ConfirmTransition(recheck.Item!.Text);
                 _environment.Log($"[同步] {step.Label}补点前复查已确认原击的变化");
                 return recheck.Item;
             }
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+        catch (OperationCanceledException)
         {
-            var foregroundLost = window is { Recovery: true, LostForeground: true };
+            segmentStop = CraftStallStopTrigger.Cancelled;
+            throw;
+        }
+        catch (Exception error)
+        {
+            var foregroundLost = error is InputSimulationException && window.LostForeground;
+            if (foregroundLost) segmentStop = CraftStallStopTrigger.ForegroundLost;
             if (diagnostic is { } evidence && !token.IsCancellationRequested)
             {
                 var diagnosticStarted = Stopwatch.GetTimestamp();
                 await StopDiagnostics.CaptureAsync(_environment, Request, evidence.ClickNumber,
                     step.Currency, step.Label, step.Operation, step.CopySlot, window, baseline,
-                    evidence.Observation.Window, evidence.Observation.Reason!, CreateItemSnapshot, token);
+                    evidence.Observation.Window, segmentStop, UseCount, evidence.Observation.Reason!, CreateItemSnapshot, token);
                 Measurement.ExcludeDiagnosticTime(Stopwatch.GetElapsedTime(diagnosticStarted).TotalMilliseconds);
             }
             token.ThrowIfCancellationRequested();
-            if (foregroundLost)
+            if (foregroundLost && window.Recovery)
                 throw new InputSimulationException(CraftInputWindow.LostForegroundMessage);
             throw;
         }
+        finally
+        {
+            if (token.IsCancellationRequested) segmentStop = CraftStallStopTrigger.Cancelled;
+            Measurement.FinishStallSegment(firstClickNumber, segmentStop.ToString());
+        }
     }
 
-    private async Task<(CraftItemSnapshot Item, bool Changed)> RecheckBeforeClickAsync(CraftItemSnapshot baseline,
-        CraftStep step, CraftInputWindow window, CancellationToken token)
+    private void RecordStallWindow(int firstClickNumber, CraftStep step, CraftObservationWindow window,
+        int unchangedStreak, string? reason, CraftItemSnapshot? rejectedItem)
+    {
+        Measurement.RecordStallWindow(firstClickNumber, new(UseCount, step.Label, step.Currency,
+            window.Attempts, window.Same, window.Empty, window.Different, window.StopTrigger.ToString(),
+            window.ElapsedMs, window.BudgetMs, window.RejectionLimit, reason,
+            rejectedItem is null ? null : CraftRunMeasurement.TruncateEvidence(rejectedItem.Text)), unchangedStreak);
+    }
+
+    private async Task<CraftRecheck> RecheckBeforeClickAsync(CraftItemSnapshot baseline,
+        CraftStep step, CraftInputWindow window, int firstClickNumber, CancellationToken token)
     {
         _copyPreference?.BeginItemRead();
-        var first = Check(await TryCopyClipboardOnceAsync(step.CopySlot, isBaseline: false, token, window, requireSequence: true));
-        var result = first;
-        if (_copyPreference?.IsTryingAlternate(_environment.IsShiftHeld) == true)
-        {
-            await Task.Delay(CraftStateSync.RetryBackoffMs, token);
-            var alternate = Check(await TryCopyClipboardOnceAsync(step.CopySlot, isBaseline: false, token, window, requireSequence: true));
-            if ((alternate.Valid && alternate.Changed) || first.Item is null ||
-                (first.Valid && alternate.Item is not null && (!first.Changed || !alternate.Valid)))
-                result = alternate;
-        }
-        RequireRecoveryForeground(window, token);
+        var stopwatch = Stopwatch.StartNew();
+        var attempts = 1;
+        var outcome = "InputFailed";
+        CraftRecheck result = default;
 
-        var location = step.CopySlot == CraftSlot.HarvestArea ? "工艺区域" : "装备";
-        if (result.Item is null)
-            throw new InvalidOperationException($"{step.Label}复查{location}时未收到新写入的有效物品文本，已停止");
-        if (result.AffixEvidence is { } evidence)
-            throw CreateAffixTransitionFailure($"{step.Label}复查", baseline.State.Rarity, evidence.ExpectedRarity,
-                evidence.Reason, result.Item);
-        if (result.Issue is { } issue)
-            throw new InvalidOperationException($"{step.Label}复查{location}发现{issue}，已停止");
-        return (result.Item, result.Changed);
+        try
+        {
+            var first = Check(await TryCopyClipboardOnceAsync(step.CopySlot, isBaseline: false, token, window, requireSequence: true));
+            result = first;
+            if (_copyPreference?.IsTryingAlternate(_environment.IsShiftHeld) == true)
+            {
+                await Task.Delay(CraftStateSync.RetryBackoffMs, token);
+                attempts++;
+                var alternate = Check(await TryCopyClipboardOnceAsync(step.CopySlot, isBaseline: false, token, window, requireSequence: true));
+                // 备用键可以确认合格变化，但回读同文不能抵消此前观察到的异常或变化。
+                if ((alternate.Valid && alternate.Changed) || first.Item is null ||
+                    (first.Valid && alternate.Item is not null && (!first.Changed || !alternate.Valid)))
+                    result = alternate;
+            }
+            RequireRecoveryForeground(window, token);
+            outcome = result.Item is null ? "NoFreshText" : !result.Valid ? "IncompatibleItem" : result.Changed ? "Accepted" : "Unchanged";
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = "Cancelled";
+            throw;
+        }
+        catch (InputSimulationException) when (window.LostForeground)
+        {
+            outcome = "ForegroundLost";
+            throw;
+        }
+        finally
+        {
+            Measurement.RecordStallRecheck(firstClickNumber, new(UseCount, attempts, stopwatch.ElapsedMilliseconds,
+                outcome, result.AffixEvidence?.Reason.ToString() ?? result.ReasonCode, result.Issue,
+                !result.Valid && result.Item is { } item ? CraftRunMeasurement.TruncateEvidence(item.Text) : null));
+        }
 
         CraftRecheck Check(string? candidate)
         {
             if (candidate is null) return default;
             var changed = baseline.HasChangedTo(candidate);
             var item = changed ? CreateItemSnapshot(candidate) : baseline;
+            if (RecoveryItemIssue(step, item, beforeClick: !changed) is { } issue)
+                return new(item, changed, issue.Message, issue.Code);
             var check = CraftStateSync.CheckTransition(step.Operation, baseline.State, item.State, changed, item.Parsed);
             var headerIssue = check.Reason;
             if (step.Currency is not (null or Currency.Custom) && item.Parsed.Rarity is ItemRarity.Magic or ItemRarity.Rare)
                 headerIssue = CraftDecisions.GetAffixHeaderIssue(item.Parsed);
             if (IsAffixHeaderIssue(headerIssue))
-            {
-                // 备用键若取到合格变化，可以替代首份证据。失败仅在最终裁决时记录。
                 return new(item, changed, AffixEvidence: check with
                 {
                     Reason = headerIssue,
                     ExpectedRarity = check.ExpectedRarity == ItemRarity.Unknown ? item.State.Rarity : check.ExpectedRarity,
                 });
-            }
-            var issue = RecoveryItemIssue(step, item, beforeClick: !changed);
-            if (issue is null && changed && !check.Accepted)
-                issue = $"状态转换不符合 {step.Operation}（{check.Reason}）";
-            return new(item, changed, issue);
+            return changed && !check.Accepted
+                ? new(item, true, $"状态转换不符合 {step.Operation}（{check.Reason}）", check.Reason.ToString())
+                : new(item, changed);
         }
+    }
+
+    private InvalidOperationException CreateRecheckFailure(CraftItemSnapshot baseline, CraftStep step, CraftRecheck result)
+    {
+        var location = step.CopySlot == CraftSlot.HarvestArea ? "工艺区域" : "装备";
+        if (result.Item is null)
+            return new($"{step.Label}复查{location}时未收到新写入的有效物品文本，已停止");
+        if (result.AffixEvidence is { } evidence)
+            return CreateAffixTransitionFailure($"{step.Label}复查", baseline.State.Rarity, evidence.ExpectedRarity,
+                evidence.Reason, result.Item);
+        return new($"{step.Label}复查{location}发现{result.Issue}，已停止");
     }
 
     private void RequireRecoveryForeground(CraftInputWindow window, CancellationToken token)
@@ -486,17 +593,18 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         token.ThrowIfCancellationRequested();
     }
 
-    private static string? RecoveryItemIssue(CraftStep step, CraftItemSnapshot item, bool beforeClick)
+    private static (string Code, string Message)? RecoveryItemIssue(CraftStep step, CraftItemSnapshot item, bool beforeClick)
     {
-        if (item.IsCorrupted) return "当前物品已污染";
+        if (item.IsCorrupted) return ("Corrupted", "当前物品已污染");
         var validRarity = step.Currency switch
         {
             Currency.Chaos => item.State.Rarity == ItemRarity.Rare,
             Currency.Alteration => item.State.Rarity == ItemRarity.Magic,
             _ => true,
         };
-        return !validRarity || (beforeClick && !CraftStateSync.CanApplyOperation(step.Operation, item.State))
-            ? $"稀有度或显式词缀数量不适用（{item.State.Rarity}/{item.State.ExplicitAffixCount}）" : null;
+        if (!validRarity) return ("RarityMismatch", $"当前物品稀有度不适用（{item.State.Rarity}）");
+        return beforeClick && !CraftStateSync.CanApplyOperation(step.Operation, item.State)
+            ? ("NotApplicable", $"稀有度或显式词缀数量不适用（{item.State.Rarity}/{item.State.ExplicitAffixCount}）") : null;
     }
 
     private InvalidOperationException CreateObservationFailure(CraftItemSnapshot baseline, CraftStep step, CraftObservation observation)
@@ -603,7 +711,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             if (window.ClicksSent > sentBefore)
             {
                 UseCount++;
-                Measurement.ClickSent();
+                Measurement.ClickSent(supplement: window.Recovery);
             }
         }
     }

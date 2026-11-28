@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Json;
+using ShiKe.Services;
 using ShiKe.Tools.Craft;
 
 internal static partial class CraftFlowChecks
@@ -78,6 +81,8 @@ internal static partial class CraftFlowChecks
             var before = stallAt == 0 ? initial : steps[stallAt - 1].After;
             var copiesOnStall = 0;
             var notices = 0;
+            var recoveryActions = new List<string>();
+            environment.AfterSend = (action, recovery) => { if (recovery) recoveryActions.Add(action); };
             environment.CopyReply = (_, _) =>
             {
                 var clicks = environment.Clicks.Count + environment.BenchClicks.Count;
@@ -87,6 +92,7 @@ internal static partial class CraftFlowChecks
                 return index < steps.Length ? steps[index].After : throw new InvalidOperationException("多点了一次");
             };
             var result = Run(rules, environment, expectSuccess: false, useExalt: exalt, mode2ScourAlch: scourAlch,
+                expectedUseCount: steps.Length + 1,
                 configure: engine => engine.StatusUpdated += status =>
                 {
                     if (status.Text.Contains("未观察到变化，正在", StringComparison.Ordinal)) notices++;
@@ -101,18 +107,81 @@ internal static partial class CraftFlowChecks
                 !(harvest ? environment.BenchClicks.SequenceEqual(Enumerable.Repeat((300, 300), expectedClicks.Count)) &&
                              environment.CopyPositions.All(point => point == (200, 200))
                           : environment.Clicks.SequenceEqual(expectedClicks)))
+            {
                 failures.Add($"{name} → {result}，恢复提示 {notices} 次，选币 {string.Join(',', environment.Selections)}");
+                return;
+            }
+            using var report = ReadRunReport(environment.DataDirectory);
+            var summary = report.RootElement.GetProperty("summary");
+            var segment = report.RootElement.GetProperty("recentStall");
+            var observation = segment.GetProperty("windows")[0];
+            var recheck = segment.GetProperty("rechecks")[0];
+            var recoveryClick = recoveryActions.IndexOf("left");
+            Require(observation.GetProperty("clickNumber").GetInt32() == stalledClick &&
+                    observation.GetProperty("phase").GetString()!.Length > 0 &&
+                    observation.GetProperty("same").GetInt32() >= 2 && observation.GetProperty("empty").GetInt32() == 1 &&
+                    observation.GetProperty("different").GetInt32() == 0 && observation.GetProperty("budgetMs").GetInt32() == 900 &&
+                    observation.GetProperty("elapsedMs").GetInt64() >= 900 && observation.GetProperty("rejectionLimit").GetInt32() == 10 &&
+                    observation.GetProperty("stopTrigger").GetString() == "ObservationBudget" &&
+                    recheck.GetProperty("outcome").GetString() == "Unchanged" && recoveryClick > 0 && recoveryActions[recoveryClick - 1] == "copy" &&
+                    summary.GetProperty("unchangedWindows").GetInt32() == 1 && summary.GetProperty("syncFailures").GetInt32() == 1 &&
+                    summary.GetProperty("supplementClicksSent").GetInt32() == 1 &&
+                    summary.GetProperty("reselectionAttempts").GetInt32() == (harvest ? 0 : 1) &&
+                    summary.GetProperty("reselectionsCompleted").GetInt32() == (harvest ? 0 : 1) &&
+                    !Directory.Exists(Path.Combine(environment.DataDirectory, "diag")),
+                $"{name} 恢复动作和报告不一致，窗口 {observation}；复查 {recheck}");
         }
     }
 
     public static void ConstantTextStopsOnTheTwentiethWindow(string directory)
     {
         var baseline = Item("魔法", "+9 最大魔力");
-        var environment = new CraftTestEnvironment(directory) { CopyReply = (_, _) => baseline };
-        var result = Run(Rules(CraftMode.Single, "最大生命"), environment, expectSuccess: false);
-        Require(environment.Clicks.Count == 20 && environment.Selections.Count == 2 &&
-                result.Contains("连续 20 次点击均未观察到物品变化", StringComparison.Ordinal),
-            $"应停在第 20 个窗口，实际 {environment.Clicks.Count} 击，{result}");
+        foreach (var mode in new[] { CraftMode.Single, CraftMode.Harvest })
+        {
+            var harvest = mode == CraftMode.Harvest;
+            var path = Path.Combine(directory, mode.ToString());
+            var environment = new CraftTestEnvironment(path) { CopyReply = (_, _) => baseline };
+            var result = Run(Rules(mode, "最大生命"), environment, expectSuccess: false, expectedUseCount: harvest ? 21 : 20);
+            Require(environment.Clicks.Count == (harvest ? 0 : 20) && environment.BenchClicks.Count == (harvest ? 21 : 0) &&
+                    environment.Selections.Count == (harvest ? 0 : 2) &&
+                    result.Contains("连续 20 次点击均未观察到物品变化", StringComparison.Ordinal),
+                $"{mode} 应停在第 20 个窗口，实际 {environment.Clicks.Count + environment.BenchClicks.Count} 击，{result}");
+            using var report = ReadRunReport(path);
+            var summary = report.RootElement.GetProperty("summary");
+            var segment = report.RootElement.GetProperty("recentStall");
+            var windows = segment.GetProperty("windows");
+            Require(summary.GetProperty("sentClicks").GetInt32() == (harvest ? 21 : 20) &&
+                    summary.GetProperty("confirmedTransitions").GetInt32() == 0 && summary.GetProperty("syncFailures").GetInt32() == 20 &&
+                    summary.GetProperty("unchangedWindows").GetInt32() == 20 && summary.GetProperty("longestUnchangedWindowStreak").GetInt32() == 20 &&
+                    summary.GetProperty("supplementClicksSent").GetInt32() == 19 && segment.GetProperty("stopTrigger").GetString() == "StallLimit" &&
+                    windows.GetArrayLength() == 20 && segment.GetProperty("rechecks").GetArrayLength() == 19 &&
+                    windows[0].GetProperty("clickNumber").GetInt32() == (harvest ? 2 : 1) &&
+                    windows[19].GetProperty("clickNumber").GetInt32() == (harvest ? 21 : 20),
+                $"{mode} 报告须按实际发送计数，庄园首份观察单独保留。实际 {summary}");
+            using var diagnostic = JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(Path.Combine(path, "diag"), "*.json").Single()));
+            var details = diagnostic.RootElement;
+            Require(details.GetProperty("segmentStopTrigger").GetString() == "StallLimit" &&
+                    details.GetProperty("copySlot").GetString() == (harvest ? CraftSlot.HarvestArea : CraftSlot.Item) &&
+                    details.GetProperty("recheck").GetString() == "ok" &&
+                    environment.CopyPositions[^1] == (harvest ? (200, 200) : (100, 100)),
+                "整段仅保存一次终停诊断，2 秒复查使用本步原复制槽");
+        }
+    }
+
+    public static void LastPermittedWindowCanStillMatch(string directory)
+    {
+        var baseline = CraftLoopChecks.FracturedAmulet;
+        var hit = baseline.Replace("+62(60-64) 最大魔力",
+            "+62(60-64) 最大魔力\n{ 后缀属性 \"样本\" }\n+20% 冰霜抗性", StringComparison.Ordinal);
+        var environment = new CraftTestEnvironment(directory);
+        environment.CopyReply = (_, _) => environment.Clicks.Count < 20 ? baseline : hit;
+        Run(Rules(CraftMode.AltAug, "冰霜抗性"), environment, expectedUseCount: 20);
+        using var report = ReadRunReport(directory);
+        var summary = report.RootElement.GetProperty("summary");
+        Require(environment.Clicks.Count == 20 && environment.Selections.SequenceEqual([20, 20]) &&
+                summary.GetProperty("confirmedTransitions").GetInt32() == 1 && summary.GetProperty("unchangedWindows").GetInt32() == 19 &&
+                report.RootElement.GetProperty("recentStall").GetProperty("stopTrigger").GetString() == "TransitionAccepted",
+            "第 20 击有合格变化时应继续原终检，破碎位照常参与二词缀命中");
     }
 
     public static void RecoveryRecheckPreventsAnExtraClick(string directory)
@@ -120,15 +189,20 @@ internal static partial class CraftFlowChecks
         var baseline = Item("魔法", "+9 最大魔力");
         var hit = Item("魔法", "+51 最大生命");
         var failures = new List<string>();
-        Check("late", baseline, hit, "匹配成功!");
-        Check("already-hit", hit, hit, "匹配成功!");
-        Check("old-sequence", baseline, hit, "复查", keepSequence: true);
-        Check("empty", baseline, null, "复查");
-        Check("headerless", baseline, Item("魔法") + "+51 最大生命", "未获取到高级词缀头");
-        Check("unrecognized", baseline, Item("魔法") + "{ 基底属性 }\n+51 最大生命", "有属性头但未识别");
+        Check("late", baseline, hit, "匹配成功!", "TransitionAccepted", "Accepted");
+        Check("already-hit", hit, hit, "匹配成功!", "ExistingMatch", null);
+        Check("old-sequence", baseline, hit, "复查", "RecheckFailed", "NoFreshText", keepSequence: true);
+        Check("empty", baseline, null, "复查", "RecheckFailed", "NoFreshText");
+        Check("headerless", baseline, Item("魔法") + "+51 最大生命", "未获取到高级词缀头", "RecheckFailed", "IncompatibleItem",
+            reasonCode: "MissingAdvancedAffixHeaders");
+        Check("unrecognized", baseline, Item("魔法") + "{ 基底属性 }\n+51 最大生命\n" + new string('词', 900),
+            "有属性头但未识别", "RecheckFailed", "IncompatibleItem", reasonCode: "NoRecognizedExplicitAffixHeaders");
+        Check("corrupted", baseline, hit + "\n--------\n已污染", "已污染", "RecheckFailed", "IncompatibleItem", reasonCode: "Corrupted");
+        Check("wrong-rarity", baseline, Item("稀有", "+51 最大生命"), "稀有度", "RecheckFailed", "IncompatibleItem", reasonCode: "RarityMismatch");
         Require(failures.Count == 0, string.Join(" | ", failures));
 
-        void Check(string name, string start, string? atRecheck, string expected, bool keepSequence = false)
+        void Check(string name, string start, string? atRecheck, string expected, string stopTrigger,
+            string? recheckOutcome, bool keepSequence = false, string? reasonCode = null)
         {
             var environment = new CraftTestEnvironment(Path.Combine(directory, name));
             environment.CopyReply = (_, _) =>
@@ -142,6 +216,26 @@ internal static partial class CraftFlowChecks
             if (environment.Clicks.Count != 1 || environment.Selections.Count != (name == "already-hit" ? 1 : 2) ||
                 !result.Contains(expected, StringComparison.Ordinal))
                 failures.Add($"{name} → {result}，实际 {environment.Clicks.Count} 击、{environment.Selections.Count} 次选币");
+
+            using var report = ReadRunReport(environment.DataDirectory);
+            var segment = report.RootElement.GetProperty("recentStall");
+            var summary = report.RootElement.GetProperty("summary");
+            var rechecks = segment.GetProperty("rechecks");
+            Require(segment.GetProperty("stopTrigger").GetString() == stopTrigger &&
+                    summary.GetProperty("confirmedTransitions").GetInt32() == (name == "late" ? 1 : 0) &&
+                    summary.GetProperty("supplementClicksSent").GetInt32() == 0 &&
+                    rechecks.GetArrayLength() == (recheckOutcome is null ? 0 : 1), $"{name} 复查报告有误。实际 {segment}");
+            if (recheckOutcome is null) return;
+            var recheck = rechecks[0];
+            Require(recheck.GetProperty("outcome").GetString() == recheckOutcome &&
+                    recheck.GetProperty("reasonCode").GetString() == reasonCode, $"{name} 复查原因有误。实际 {recheck}");
+            if (name == "unrecognized")
+            {
+                var evidence = recheck.GetProperty("itemText").GetString()!;
+                Require(Encoding.UTF8.GetByteCount(evidence) is > 2044 and <= 2048 && atRecheck!.StartsWith(evidence, StringComparison.Ordinal) &&
+                        report.RootElement.GetProperty("recentItemStates")[0].GetProperty("afterText").ValueKind == JsonValueKind.Null,
+                    "A/B 失败原文限 UTF-8 2 KiB，只能留在证据字段");
+            }
         }
     }
 
@@ -164,7 +258,157 @@ internal static partial class CraftFlowChecks
             Require(environment.Clicks.Count == 1 && environment.Selections.Count == 1 && !environment.IsShiftHeld &&
                     (lostForeground ? result.Contains("前台", StringComparison.Ordinal) : result == "已停止"),
                 $"{(lostForeground ? "切出窗口" : "手动停止")} 后不得准备补点，实际 {result}");
+            using var report = ReadRunReport(environment.DataDirectory);
+            Require(report.RootElement.GetProperty("recentStall").GetProperty("stopTrigger").GetString() ==
+                    (lostForeground ? "ForegroundLost" : "Cancelled"), "终停应区分失焦和手动停止");
         }
+    }
+
+    public static void RecoverySendBoundaryStopsOnF6OrWindowChange(string directory)
+    {
+        var initial = Item("魔法", "+9 最大魔力");
+        var altered = Item("魔法", "+51 最大生命");
+        foreach (var boundary in new[] { "right", "shift", "copy", "left" })
+        {
+            foreach (var interruption in new[] { "F6", "window" })
+            {
+                var environment = new CraftTestEnvironment(Path.Combine(directory, boundary + "-" + interruption));
+                environment.CopyReply = (_, _) => environment.Clicks.Count == 0 ? initial : altered;
+                var stoppedKey = 0;
+                var attempted = false;
+                var sentAtInterruption = 0;
+                var errorCount = 0;
+                environment.KeyIsDown = vk => vk == KeyCode.Parse("F6") && Volatile.Read(ref stoppedKey) != 0;
+                environment.BeforeSend = (action, recovery, token) =>
+                {
+                    if (!recovery || action != boundary || attempted) return Task.CompletedTask;
+                    attempted = true;
+                    sentAtInterruption = environment.SentActions.Count;
+                    if (interruption == "F6")
+                    {
+                        Volatile.Write(ref stoppedKey, 1);
+                        return Task.Delay(Timeout.Infinite, token);
+                    }
+                    // Same process name and a different handle, with a separate PID change at the copy boundary.
+                    if (boundary == "copy") environment.ForegroundPid++;
+                    else environment.ForegroundHandle++;
+                    return Task.CompletedTask;
+                };
+                var result = Run(Rules(CraftMode.AltAug, "最大生命", "冰霜抗性"), environment, expectSuccess: false,
+                    expectedUseCount: 2, onError: () => errorCount++, configure: engine => engine.SetStopKey("F6"));
+                using var report = ReadRunReport(environment.DataDirectory);
+                var segment = report.RootElement.GetProperty("recentStall");
+                var summary = report.RootElement.GetProperty("summary");
+                Require(attempted && environment.SentActions.Count == sentAtInterruption && !environment.IsShiftHeld &&
+                        environment.AltHolds == environment.AltReleases && environment.MouseReleases == environment.Clicks.Count + environment.Selections.Count &&
+                        summary.GetProperty("supplementClicksSent").GetInt32() == 0 &&
+                        summary.GetProperty("reselectionAttempts").GetInt32() == 1 &&
+                        summary.GetProperty("reselectionsCompleted").GetInt32() == (boundary is "copy" or "left" ? 1 : 0),
+                    $"{interruption} 发生在 {boundary} 准备完成前后时，已经按下的输入须释放，准备中的输入须取消");
+                var wasF6 = interruption == "F6";
+                Require(wasF6 ? result == "已停止" && errorCount == 0 && segment.GetProperty("stopTrigger").GetString() == "Cancelled"
+                              : result.Contains("已切换窗口", StringComparison.Ordinal) && errorCount == 1 &&
+                                segment.GetProperty("stopTrigger").GetString() == "ForegroundLost",
+                    $"{boundary}/{interruption} 应报告真实终点，实际 {result}");
+            }
+        }
+
+        var afterPress = new CraftTestEnvironment(Path.Combine(directory, "left-down"));
+        afterPress.CopyReply = (_, _) => afterPress.Clicks.Count == 0 ? initial : altered;
+        var stopped = Run(Rules(CraftMode.AltAug, "最大生命", "冰霜抗性"), afterPress, expectSuccess: false, expectedUseCount: 3,
+            configure: engine => afterPress.AfterSend = (action, recovery) =>
+            {
+                if (action == "left" && recovery) engine.Stop();
+            });
+        using var afterPressReport = ReadRunReport(afterPress.DataDirectory);
+        var afterPressSegment = afterPressReport.RootElement.GetProperty("recentStall");
+        Require(stopped == "已停止" && !afterPress.IsShiftHeld && afterPress.AltHolds == afterPress.AltReleases &&
+                afterPress.MouseReleases == afterPress.Clicks.Count + afterPress.Selections.Count &&
+                afterPressReport.RootElement.GetProperty("summary").GetProperty("supplementClicksSent").GetInt32() == 1 &&
+                afterPressSegment.GetProperty("windows")[1].GetProperty("stopTrigger").GetString() == "Cancelled",
+            "左键按下后才停止时，应计入已经送出的补点，Alt、Shift、鼠标均完成释放");
+    }
+
+    public static void OriginalWindowPauseDoesNotAllowSupplement(string directory)
+    {
+        var baseline = Item("魔法", "+9 最大魔力");
+        var hit = Item("魔法", "+51 最大生命");
+        foreach (var lateTransition in new[] { false, true })
+        {
+            var path = Path.Combine(directory, lateTransition ? "late" : "same");
+            var environment = new CraftTestEnvironment(path);
+            var observations = 0;
+            environment.ResumeForeground = () => environment.TargetInForeground = true;
+            environment.CopyReply = (_, _) =>
+            {
+                if (environment.Clicks.Count == 0) return baseline;
+                if (++observations == 1) environment.TargetInForeground = false;
+                return lateTransition && observations >= 2 ? hit : baseline;
+            };
+            var result = Run(Rules(CraftMode.Single, "最大生命"), environment, expectSuccess: lateTransition, expectedUseCount: 1);
+            Require(environment.ForegroundWaits == 1 && environment.Selections.SequenceEqual([20, 20]) &&
+                    (lateTransition ? result.StartsWith("匹配成功!", StringComparison.Ordinal) : result.Contains("前台", StringComparison.Ordinal)),
+                "原观察窗记录过失焦后仍可接纳合格变化，同文则停止且不补点");
+            if (!lateTransition)
+            {
+                using var report = ReadRunReport(path);
+                Require(report.RootElement.GetProperty("recentStall").GetProperty("stopTrigger").GetString() == "ForegroundLost",
+                    "原观察窗失焦并返回的记录不可清除");
+            }
+        }
+
+        var duringCopy = new CraftTestEnvironment(Path.Combine(directory, "during-copy")) { CopyReply = (_, _) => baseline };
+        duringCopy.BeforeSend = (action, _, _) =>
+        {
+            if (action == "copy" && duringCopy.CopyShortcuts.Count == 2) duringCopy.TargetInForeground = false;
+            return Task.CompletedTask;
+        };
+        Run(Rules(CraftMode.Single, "最大生命"), duringCopy, expectSuccess: false, expectedUseCount: 1);
+        using var interrupted = ReadRunReport(duringCopy.DataDirectory);
+        var failedWindow = interrupted.RootElement.GetProperty("recentStall").GetProperty("windows")[0];
+        Require(failedWindow.GetProperty("stopTrigger").GetString() == "ForegroundLost" && failedWindow.GetProperty("same").GetInt32() == 1 &&
+                Directory.GetFiles(Path.Combine(duringCopy.DataDirectory, "diag"), "*.json").Length == 1 &&
+                duringCopy.CopyShortcuts.Count == 2 && !duringCopy.IsShiftHeld,
+            "第一份新同文后在真实复制发送边界失焦应保存诊断并跳过复查输入");
+    }
+
+    public static void ExaltRecheckRejectsTwoAddedAffixes(string directory)
+    {
+        var magic = Item("魔法", "+51 最大生命", "+20% 冰霜抗性");
+        var rare = Item("稀有", "+51 最大生命", "+20% 冰霜抗性", "+7 力量");
+        var extra = Item("稀有", "+51 最大生命", "+20% 冰霜抗性", "+7 力量", "+12 智慧", "+10% 移动速度");
+        var environment = new CraftTestEnvironment(directory);
+        environment.CopyReply = (_, _) => environment.Clicks.Count switch
+        {
+            0 => Item("普通"), 1 => magic, 2 => rare, _ => environment.Selections.Count == 4 ? extra : rare,
+        };
+        var result = Run(Rules(CraftMode.AltAugRegal, "最大生命", "冰霜抗性", "移动速度"), environment,
+            expectSuccess: false, useExalt: true, expectedUseCount: 3);
+        using var report = ReadRunReport(directory);
+        var recheck = report.RootElement.GetProperty("recentStall").GetProperty("rechecks")[0];
+        Require(result.Contains("AffixCountMismatch", StringComparison.Ordinal) &&
+                recheck.GetProperty("reasonCode").GetString() == "AffixCountMismatch" &&
+                environment.Clicks.SequenceEqual([(60, false), (40, false), (70, false)]) &&
+                report.RootElement.GetProperty("summary").GetProperty("confirmedTransitions").GetInt32() == 2,
+            "崇高复查加两条，即使满足目标也须按原 +1 门禁停机");
+    }
+
+    public static void OneFreshSameCopyDoesNotQualify(string directory)
+    {
+        var baseline = Item("魔法", "+9 最大魔力");
+        var environment = new CraftTestEnvironment(directory);
+        var calls = 0;
+        environment.CopyReply = (_, _) => ++calls <= 2 ? baseline : null;
+        var stopped = Run(Rules(CraftMode.Single, "最大生命"), environment, expectSuccess: false, expectedUseCount: 1);
+        using var report = ReadRunReport(directory);
+        var segment = report.RootElement.GetProperty("recentStall");
+        var window = segment.GetProperty("windows")[0];
+        Require(stopped.Contains("只读到一份有效同文", StringComparison.Ordinal) && environment.Selections.SequenceEqual([20]) &&
+                report.RootElement.GetProperty("summary").GetProperty("unchangedWindows").GetInt32() == 0 &&
+                window.GetProperty("same").GetInt32() == 1 && window.GetProperty("empty").GetInt32() > 0 &&
+                window.GetProperty("stopTrigger").GetString() == "ObservationBudget" &&
+                Directory.GetFiles(Path.Combine(directory, "diag"), "*.json").Length == 1,
+            "一份新写入同文只满足诊断条件，还不足以恢复或补点");
     }
 
     public static void FirstReadAndReportWriteFailureKeepActionCounts(string directory)
@@ -174,18 +418,39 @@ internal static partial class CraftFlowChecks
         foreach (var path in new[] { directory, occupied })
         {
             var baseline = Item("魔法", "+9 最大魔力");
-            var hit = Item("魔法", "+51 最大生命");
+            var hit = Item("魔法", "+51 最大生命", "Corrupted Blood cannot be inflicted on you");
             var environment = new CraftTestEnvironment(path);
             environment.CopyReply = (_, _) => environment.Clicks.Count == 0 ? baseline : hit;
             Run(Rules(CraftMode.Single, "最大生命"), environment);
             Require(environment.Selections.SequenceEqual([20]) && environment.Clicks.SequenceEqual([(20, false)]) &&
                     environment.CopyPositions.SequenceEqual([(100, 100), (100, 100)]) &&
                     environment.CopyShortcuts.SequenceEqual([(true, false), (true, false)]) &&
+                    environment.CopyTimings.SequenceEqual([(20, 10), (20, 10)]) && environment.CopyMovementWaits.SequenceEqual([10, 10]) &&
+                    environment.SentActions.SequenceEqual(["right", "shift", "copy", "left", "copy"]) &&
                     environment.ShiftHolds == 1 && environment.ShiftReleases == 1,
                 "首读确认只选币一次、点击一次、读取基线与结果各一次，写入失败仍正确收尾");
             if (path == occupied)
                 Require(environment.LogMessages.Any(log => log.Contains("报告未保存", StringComparison.Ordinal)) &&
                         File.ReadAllText(occupied) == "原内容", "报告保存失败须保留原文件和成功结果");
+            else
+            {
+                using var report = ReadRunReport(path);
+                Require(report.RootElement.GetProperty("recentStall").ValueKind == JsonValueKind.Null &&
+                        !Directory.Exists(Path.Combine(path, "diag")), "正常首读确认不写异常记录或独立诊断");
+            }
         }
+
+        var harvestPath = Path.Combine(directory, "harvest-first");
+        var harvest = new CraftTestEnvironment(harvestPath) { CopyReply = (_, _) => Item("稀有", "+51 最大生命") };
+        Run(Rules(CraftMode.Harvest, "最大生命"), harvest, expectedUseCount: 1);
+        using var harvestReport = ReadRunReport(harvestPath);
+        Require(harvest.SentActions.SequenceEqual(["left", "copy"]) && harvest.CopyPositions.SequenceEqual([(200, 200)]) &&
+                harvest.SequenceChecks.All(checkedSequence => !checkedSequence) &&
+                harvestReport.RootElement.GetProperty("summary").GetProperty("confirmedTransitions").GetInt32() == 0 &&
+                harvestReport.RootElement.GetProperty("recentItemStates")[0].GetProperty("beforeText").ValueKind == JsonValueKind.Null,
+            "庄园首击零预读、首读建立基线并立即匹配，读取保持原快捷键路径");
     }
+
+    private static JsonDocument ReadRunReport(string directory)
+        => JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(Path.Combine(directory, "craft-runs"), "run-*.json").Single()));
 }

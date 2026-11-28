@@ -276,13 +276,16 @@ public sealed class CraftEngine
             _environment.Log($"[引擎] Loop: 异常 runId={request.Id}: {ex}");
             lock (_gate)
             {
-                if (_runId == request.Id)
+                if (!request.Cancellation.IsCancellationRequested)
                 {
-                    _running = false;
-                    ErrorOccurred?.Invoke($"异常: {ex.Message}");
+                    run.CompletionReason = $"运行出错: {ex.Message}";
+                    if (_runId == request.Id)
+                    {
+                        _running = false;
+                        ErrorOccurred?.Invoke($"异常: {ex.Message}");
+                    }
                 }
             }
-            run.CompletionReason = $"运行出错: {ex.Message}";
         }
         finally
         {

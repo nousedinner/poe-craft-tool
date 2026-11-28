@@ -35,6 +35,10 @@ public readonly record struct CraftTransitionCheck(bool Accepted, CraftTransitio
 /// </summary>
 public static class CraftStateSync
 {
+    internal const int RequiredSameCopies = 2;
+    internal const int ReselectAtWindow = 1;
+    internal const int StallWindowLimit = 20;
+
     /// <summary>单次 Ctrl+Alt+C 后等待剪贴板写入的最长时间。</summary>
     public const int CopyAttemptTimeoutMs = 120;
 
