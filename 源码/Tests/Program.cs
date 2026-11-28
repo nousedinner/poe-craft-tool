@@ -21,6 +21,8 @@ var tests = new (string Name, Action Run)[]
     ("B1 地图预设策略往返与旧预设默认值", MapGoalChecks.MapPresetRoundTripsStrategiesAndDefaultsLegacy),
     ("B1 地图预设拒绝非法策略字段", MapGoalChecks.MapPresetRejectsInvalidStrategyFields),
     ("B1 地图坐标逐项缺失提示", MapStorageChecks.MapCoordinatesNameEachMissingSlot),
+    ("B2 地图坐标仅要求当前策略通货", MapStorageChecks.MapCoordinatesRequireOnlyStrategyCurrencies),
+    ("B2 未完成地图多组保存错误可恢复", UiArchitectureChecks.MapDraftSaveFailuresUseRecoverableConfigurationErrors),
     ("B1 地图模式和策略存储往返", () => WithTempDirectory(MapStorageChecks.MapModeAndStrategyRoundTripThroughStorage)),
     ("B1 地图存储拒绝坏字段并保护原件", () => WithTempDirectory(MapStorageChecks.MapStorageRejectsInvalidFieldsWithoutOverwriting)),
     ("B1 地图工具无页面读写策略和预设", UiArchitectureChecks.MapToolLoadsAndSavesStrategiesWithoutPage),

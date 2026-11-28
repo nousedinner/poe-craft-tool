@@ -355,6 +355,7 @@ internal static class AppearanceChecks
                 (KeyLoopPage)keyLoop.CreatePage(), settings);
             ReleaseNotesWindowChecks.Check(window);
             ConfigurationReviewChecks.CheckCraftDelayPage(window);
+            CraftMapPageChecks.CheckPages(page, craft, host, window);
             window.WindowState = WindowState.Minimized;
             Pump();
             Require(panels.All(panel => !FlowingGradient.IsAnimating(panel)), "最小化后应暂停动画");
@@ -615,6 +616,7 @@ internal static class AppearanceChecks
             ("Mode2Radio", ["Mode2AltAug", "Mode2ScourAlch"]),
             ("Mode3Radio", ["ExaltCheck"]),
             ("Mode4Radio", []),
+            ("Mode5Radio", ["MapAlchRadio", "MapChaosRadio", "MapExaltCheck"]),
         };
         var selected = options.Select(entry => Find<RadioButton>(page, entry.Mode)).Single(mode => mode.IsChecked == true);
         var originalSize = new Size(window.Width, window.Height);
@@ -632,7 +634,7 @@ internal static class AppearanceChecks
                     window.UpdateLayout();
                     Require(Bounds(delay, window) == delayBounds && delay.IsVisible &&
                             delayBounds.Top >= Bounds(scroll, window).Bottom && delayBounds.Bottom <= Bounds(panel, window).Bottom,
-                            "四种模式均应把延迟固定在工作模式栏的滚动区下方");
+                            "五种模式均应把延迟固定在工作模式栏的滚动区下方");
                     foreach (var name in switches)
                     {
                         var button = Find<ToggleButton>(page, name);
@@ -924,7 +926,7 @@ internal static class AppearanceChecks
         Dispatcher.PushFrame(frame);
     }
 
-    private static void Snapshot(Window window, string name)
+    internal static void Snapshot(Window window, string name)
     {
         var directory = Environment.GetEnvironmentVariable("SHIKE_UI_PREVIEW_DIR");
         if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return;

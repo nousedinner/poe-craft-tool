@@ -17,10 +17,29 @@ internal static class MapStorageChecks
             rules.MapStrategy = strategy;
             var missing = new Dictionary<string, Point>(coordinates);
             if (absent) missing.Remove(slot); else missing[slot] = new(0, 0);
-            var expected = slot == CraftSlot.Item ? "装备位置" : Currency.Label(slot);
+            var unused = strategy == MapStrategy.ChaosExalt ? Currency.Scouring : Currency.Chaos;
+            var expected = slot == unused ? null : slot == CraftSlot.Item ? "装备位置" : Currency.Label(slot);
             Require(CraftEngine.CheckCoordinates(rules, missing, false, true) == expected, "地图缺哪个坐标就报哪个");
             Require(CraftEngine.CheckCoordinates(rules, missing, false, false) ==
                     (slot == Currency.Exalted ? null : expected), "不启用崇高时只免除崇高坐标");
+        }
+    }
+
+    public static void MapCoordinatesRequireOnlyStrategyCurrencies()
+    {
+        foreach (var strategy in Enum.GetValues<MapStrategy>())
+        foreach (var useExalt in new[] { false, true })
+        {
+            var rules = new CraftRules { Mode = CraftMode.Map, MapStrategy = strategy };
+            var rollback = strategy == MapStrategy.ChaosExalt ? Currency.Chaos : Currency.Scouring;
+            var coordinates = new[] { CraftSlot.Item, Currency.Alchemy, rollback }
+                .ToDictionary(key => key, _ => new Point(-10, 20));
+            if (useExalt) coordinates[Currency.Exalted] = new(30, -40);
+            Require(CraftEngine.CheckCoordinates(rules, coordinates, false, useExalt) is null,
+                "仅录制当前策略坐标即可启动，允许负坐标");
+            coordinates.Remove(Currency.Alchemy);
+            Require(CraftEngine.CheckCoordinates(rules, coordinates, false, useExalt) == "点金石",
+                "混沌策略也必须准备点金坐标供普通地图升稀有");
         }
     }
 

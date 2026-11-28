@@ -196,7 +196,10 @@ public sealed class CraftEngine
 
         if (rules.Mode == CraftMode.Map)
         {
-            foreach (var key in new[] { Currency.Alchemy, Currency.Scouring, Currency.Chaos })
+            var currencies = rules.MapStrategy == MapStrategy.ChaosExalt
+                ? new[] { Currency.Alchemy, Currency.Chaos }
+                : new[] { Currency.Alchemy, Currency.Scouring };
+            foreach (var key in currencies)
                 if (!coords.TryGetValue(key, out var coordinate) || !IsValid(coordinate))
                     return Currency.Label(key);
             if (useExalt && (!coords.TryGetValue(Currency.Exalted, out var exalt) || !IsValid(exalt)))

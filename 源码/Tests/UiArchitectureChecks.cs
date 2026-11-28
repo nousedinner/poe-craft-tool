@@ -293,6 +293,56 @@ internal static class UiArchitectureChecks
         if (failure is not null) throw new InvalidOperationException("地图工具存储检查失败", failure);
     }
 
+    public static void MapDraftSaveFailuresUseRecoverableConfigurationErrors()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                WithIsolatedHost(host =>
+                {
+                    var original = JsonNode.Parse("""
+                        {"mode":5,"goal_groups":[{"properties":[{"key":"quantity","min":40}]}]}
+                        """)!.AsObject();
+                    host.Storage.SaveRules(original);
+                    host.Storage.SavePreset("地图草稿", original);
+                    var tool = new CraftTool();
+                    tool.Initialize(host);
+                    try
+                    {
+                        tool.MarkEditorReady();
+                        tool.Rules.GoalGroups.Add(new GoalGroup()); // 对应页面的「+ 组」，尚未填写。
+                        var before = ReadFiles(host.Storage.DataDir);
+                        foreach (var save in new Action[] { tool.SaveRulesToStorage, tool.OnDeactivate,
+                                     tool.SaveAuxiliaryState, () => tool.SavePreset("地图草稿") })
+                        {
+                            var rejected = false;
+                            try { save(); }
+                            catch (StorageException error) when (error.Kind == StorageFailureKind.InvalidData)
+                            {
+                                rejected = error.Message.Contains("空组", StringComparison.Ordinal);
+                            }
+                            Require(rejected && SameFiles(before, ReadFiles(host.Storage.DataDir)),
+                                "未完成目标必须作为可恢复配置错误提示，不覆盖规则、预设或设置");
+                        }
+                        tool.Rules.GoalGroups.RemoveAt(1);
+                        tool.SaveRulesToStorage();
+                        tool.SavePreset("地图草稿");
+                        Require(host.Storage.LoadRules()!["goal_groups"]!.AsArray().Count == 1,
+                            "修正未完成组后可再次正常保存");
+                    }
+                    finally { tool.OnShutdown(); }
+                });
+            }
+            catch (Exception error) { failure = error; }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Require(thread.Join(TimeSpan.FromSeconds(20)), "地图草稿保存检查超时");
+        if (failure is not null) throw new InvalidOperationException("地图草稿保存检查失败: " + failure, failure);
+    }
+
     private static void WithIsolatedHost(Action<ToolHost> check)
     {
         var root = Path.GetFullPath(AppContext.BaseDirectory);

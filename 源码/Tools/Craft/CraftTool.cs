@@ -171,7 +171,18 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         return preset;
     }
 
-    public void SavePreset(string name) => _host?.Storage.SavePreset(name, CraftPreset.FromRules(Rules).ToJson());
+    public void SavePreset(string name)
+    {
+        if (_host is null) return;
+        _host.Storage.SavePreset(name, SerializeEditedRules("保存预设", Path.Combine(PresetDirectory, name + ".json")));
+    }
+
+    private JsonObject SerializeEditedRules(string operation, string path)
+    {
+        try { return CraftPreset.FromRules(Rules).ToJson(); }
+        // 多组编辑允许暂时留空；序列化校验也须走现有的可恢复配置错误通道。
+        catch (InvalidDataException error) { throw new StorageException(operation, path, error); }
+    }
 
     public void DeletePreset(string name) => _host?.Storage.DeletePreset(name);
 
@@ -223,7 +234,7 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
     public void SaveRulesToStorage()
     {
         if (_host is null) return;
-        var obj = CraftPreset.FromRules(Rules).ToJson();
+        var obj = SerializeEditedRules("保存规则", Path.Combine(_host.Storage.DataDir, "rules.json"));
         obj["mode"] = (int)Rules.Mode;
         obj["single_currency"] = Rules.SingleCurrency;
         _host.Storage.SaveRules(obj);
