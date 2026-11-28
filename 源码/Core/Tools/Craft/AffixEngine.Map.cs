@@ -7,7 +7,8 @@ namespace ShiKe.Tools.Craft;
 
 public static partial class AffixEngine
 {
-    private static readonly Regex MapClassLine = new(@"^物品类别\s*[:：]\s*地图$");
+    private static readonly Regex MapClassLine = new(@"^(?:物品类别\s*[:：]\s*地图|Item Class\s*[:：]\s*Maps)$",
+        RegexOptions.IgnoreCase);
     private static readonly Regex MapPropertyLine = new(
         @"^(异界掉落|Item Quantity|物品稀有度|Item Rarity|怪物群大小|Monster Pack Size|更多通货|More Currency|更多地图|More Maps|更多丝线|More Silk)\s*[:：]\s*(.*)$",
         RegexOptions.IgnoreCase);
@@ -15,6 +16,9 @@ public static partial class AffixEngine
     private static readonly Regex MapTier = new(@"(?:地图[（(]\s*(\d+)\s*阶[）)]|(?:Map Tier|地图阶级)\s*[:：]\s*(\d+))",
         RegexOptions.IgnoreCase);
     private static readonly Regex MapBaseHeader = new(@"^\{\s*(?:(?:腐化)?基底[属屬]性|(?:Corrupted\s+)?Implicit Modifier)\b",
+        RegexOptions.IgnoreCase);
+    private static readonly Regex MapMetadataLine = new(
+        @"^(?:(?:怪物等级|Monster Level|地图阶级|Map Tier)\s*[:：]|地图[（(]\s*\d+\s*阶[）)]$|梦魇地图$|在私人地图装置中使用)",
         RegexOptions.IgnoreCase);
 
     private static ItemParseResult ParseMap(string text, bool includeFracturedAffixes)
@@ -29,8 +33,10 @@ public static partial class AffixEngine
         foreach (var rawLine in text.Split('\n'))
         {
             var line = rawLine.Trim();
-            corrupted |= line is "已腐化" or "已污染" || line.Equals("Corrupted", StringComparison.OrdinalIgnoreCase);
-            unidentified |= line == "未鉴定" || line.Equals("Unidentified", StringComparison.OrdinalIgnoreCase);
+            var isCorruptedLine = line is "已腐化" or "已污染" || line.Equals("Corrupted", StringComparison.OrdinalIgnoreCase);
+            var isUnidentifiedLine = line == "未鉴定" || line.Equals("Unidentified", StringComparison.OrdinalIgnoreCase);
+            corrupted |= isCorruptedLine;
+            unidentified |= isUnidentifiedLine;
             var tierMatch = MapTier.Match(line);
             if (tierMatch.Success && int.TryParse(tierMatch.Groups[1].Success
                     ? tierMatch.Groups[1].Value : tierMatch.Groups[2].Value, out var parsedTier)) tier = parsedTier;
@@ -59,7 +65,11 @@ public static partial class AffixEngine
                 foreach (var (name, key) in new[] { ("混沌石", Currency.Chaos), ("瓦尔宝珠", "vaal"),
                              ("雾魇宝珠", "deli"), ("钉子", "chisel") })
                     if (line.Contains(name, StringComparison.Ordinal)) allowed.Add(key);
+                continue;
             }
+            // 先提取地图事实，再移除地图专用元数据；装备档的过滤与匹配保持原样。
+            if (isCorruptedLine || isUnidentifiedLine || MapClassLine.IsMatch(line) || MapMetadataLine.IsMatch(line))
+                continue;
             if (line.Length == 0 || line.StartsWith("--------", StringComparison.Ordinal) || line.StartsWith('{'))
                 inBaseBlock = MapBaseHeader.IsMatch(line);
             if (!inBaseBlock) filtered.Add(rawLine);

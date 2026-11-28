@@ -19,6 +19,9 @@ var tests = new (string Name, Action Run)[]
 {
     ("Phase A 地图解析事实与属性隔离", ItemParsingChecks.MapProfileParsesFactsAndKeepsPropertiesOutOfAffixes),
     ("Phase A 地图英文数值与装备选档边界", ItemParsingChecks.MapEnglishDecimalsAndProfileBoundary),
+    ("A2 六份真实地图样本事实验收", ItemParsingChecks.MapRealSamplesParseExpectedFacts),
+    ("A2 真实地图元数据隔离两种匹配视图", ItemParsingChecks.MapRealSamplesExcludeMetadataFromBothMatchViews),
+    ("A2 真实地图元数据规则误命中回归", ItemParsingChecks.MapRealSamplesDoNotMatchMetadataRules),
     ("Phase A 装备解析和判定黄金差分", ItemParsingChecks.EquipmentParsingAndGoalsMatchBaseline),
     ("Phase A 五流程黄金轨迹差分", () => WithTempDirectory(CraftFlowChecks.GoalMapGoldenTrajectories)),
     ("Phase A 目标组内AND组外OR及属性缺失", CraftLoopChecks.GoalPropertiesAndGroupsRespectAndOrAndMissingValues),
