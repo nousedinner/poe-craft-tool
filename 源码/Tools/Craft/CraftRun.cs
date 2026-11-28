@@ -893,7 +893,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 if (result.HasExclude) status += " [排除]";
                 ReportStatus(status);
 
-                if (result.MeetsFinalRules(Request.Rules))
+                if (FlowPolicies.GoalStep(result.MeetsFinalRules(Request.Rules),
+                        FlowRoute.Complete, FlowRoute.Repeat) == FlowRoute.Complete)
                 {
                     OnSuccess(token);
                     return;

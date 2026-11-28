@@ -33,7 +33,8 @@ internal static class HarvestLoop
             onStep(step);
 
             token.ThrowIfCancellationRequested();
-            if (step.Result.MeetsFinalRules(rules)) return step;
+            if (FlowPolicies.GoalStep(step.Result.MeetsFinalRules(rules),
+                    FlowRoute.Complete, FlowRoute.Repeat) == FlowRoute.Complete) return step;
 
             // 通货只有名称一个候选，主池和次池规则共用它（同一候选至多被一条规则消费），主+次合计最多 1 次命中。
             // 需要的命中数超过候选数时，第一次判定就可以停止。

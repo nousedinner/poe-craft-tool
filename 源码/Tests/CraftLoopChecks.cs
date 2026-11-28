@@ -372,6 +372,63 @@ internal static class CraftLoopChecks
         }
     }
 
+    public static void FlowGoalStepAllowsEveryDestinationIncludingFurtherProcessing()
+    {
+        foreach (var failure in new[] { FlowRoute.Repeat, FlowRoute.Rollback, FlowRoute.Stop,
+                     FlowRoute.Next(Currency.Alteration), FlowRoute.Next(Currency.Exalted), FlowRoute.Next(Currency.Scouring) })
+        {
+            Equal(FlowRoute.Complete, FlowPolicies.GoalStep(true, FlowRoute.Complete, failure), "达标路径");
+            Equal(failure, FlowPolicies.GoalStep(false, FlowRoute.Complete, failure), "未达标去向必须原样保留");
+        }
+        Equal(FlowRoute.Next(Currency.Regal), FlowPolicies.GoalStep(true, FlowRoute.Next(Currency.Regal),
+            FlowRoute.Next(Currency.Alteration)), "魔法阶段达标也可以继续富豪");
+    }
+
+    public static void FlowAffixProgressionMatchesMode2AndMode3ParameterMatrices()
+    {
+        foreach (var count in Enumerable.Range(0, 5))
+        foreach (var hits in Enumerable.Range(0, 4))
+        foreach (var excluded in new[] { false, true })
+        foreach (var finalGoal in new[] { false, true })
+        {
+            var mode2 = FlowPolicies.AffixProgression(count, hits, excluded, finalGoal,
+                value => value is >= 0 and <= 2, 2, null,
+                FlowRoute.Next(Currency.Augmentation), FlowRoute.Stop, FlowRoute.Complete);
+            var expected2 = count > 2 ? FlowRoute.Stop : count == 0 || excluded || hits == 0 ? FlowRoute.Repeat :
+                count == 1 ? FlowRoute.Next(Currency.Augmentation) : finalGoal ? FlowRoute.Complete : FlowRoute.Repeat;
+            Equal(expected2, mode2, "Mode2 0/1/2/>2 与排除/命中/终检矩阵");
+            foreach (var threshold in Enumerable.Range(0, 4))
+            {
+                var mode3 = FlowPolicies.AffixProgression(count, hits, excluded, finalGoal,
+                    value => value >= 0, 2, value => value >= threshold,
+                    FlowRoute.Next(Currency.Augmentation), FlowRoute.Repeat, FlowRoute.Next(Currency.Regal));
+                var expected3 = excluded || count == 0 ? FlowRoute.Repeat :
+                    count >= 2 && hits >= threshold ? FlowRoute.Next(Currency.Regal) :
+                    count == 1 && hits >= 1 ? FlowRoute.Next(Currency.Augmentation) : FlowRoute.Repeat;
+                Equal(expected3, mode3, "Mode3 0/1/≥2 与阈值矩阵，阈值0不能引入新门槛");
+            }
+        }
+    }
+
+    public static void FlowRarityPrepAndFillSlotsRespectPermissionsAndBrokenGoals()
+    {
+        foreach (var actual in Enum.GetValues<ItemRarity>())
+        foreach (var allowed in new[] { false, true })
+        {
+            var expected = actual == ItemRarity.Normal ? FlowRoute.Next(Currency.Transmutation) :
+                actual is ItemRarity.Magic or ItemRarity.Rare && allowed ? FlowRoute.Next(Currency.Scouring) : FlowRoute.Stop;
+            Equal(expected, FlowPolicies.RarityPrep(actual, ItemRarity.Normal, allowed, FlowRoute.Next(Currency.Transmutation)),
+                "稀有度准备须检查事实与通货许可");
+        }
+        foreach (var goal in new[] { false, true })
+        foreach (var open in new[] { false, true })
+        foreach (var allowed in new[] { false, true })
+        {
+            var expected = !goal ? FlowRoute.Rollback : open && allowed ? FlowRoute.Next(Currency.Exalted) : FlowRoute.Complete;
+            Equal(expected, FlowPolicies.FillSlots(goal, open, allowed, FlowRoute.Rollback), "补满策略纯矩阵");
+        }
+    }
+
     private static CraftRules Rules()
     {
         var rules = new CraftRules { Mode = CraftMode.AltAug, PrimaryHitCount = 1, SecondaryHitCount = 1 };
