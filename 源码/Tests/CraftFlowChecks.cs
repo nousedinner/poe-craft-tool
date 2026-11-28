@@ -649,11 +649,13 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     internal Action<string, bool>? AfterSend { get; set; }
     internal Func<ushort, bool>? KeyIsDown { get; set; }
     internal bool KeepCopySequence { get; set; }
+    internal Action? BeforeClipboardRead { get; set; }
     internal ConcurrentQueue<string> LogMessages { get; } = new();
     internal List<string> CompletionMessages { get; } = [];
     internal List<(bool Shift, bool Alt)> CopyShortcuts { get; } = [];
     internal List<(int Before, int After)> CopyTimings { get; } = [];
     internal List<string> SentActions { get; } = [];
+    internal List<string> TraceActions { get; } = [];
     internal int MouseReleases { get; private set; }
     internal int AltHolds { get; private set; }
     internal int AltReleases { get; private set; }
@@ -710,6 +712,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
 
     public Task ReleaseAllKeysAsync(CancellationToken token)
     {
+        TraceActions.Add("release-all");
         IsShiftHeld = false;
         return Task.CompletedTask;
     }
@@ -718,12 +721,14 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         => SendAsync("shift", window, token, () =>
         {
             ShiftHolds++;
+            TraceActions.Add("shift-down");
             IsShiftHeld = true;
         });
 
     public Task ReleaseShiftAsync(CancellationToken token)
     {
         ShiftReleases++;
+        TraceActions.Add("shift-up");
         IsShiftHeld = false;
         return Task.CompletedTask;
     }
@@ -734,6 +739,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         {
             _selected = x;
             Selections.Add(x);
+            TraceActions.Add($"select:{x}");
         });
         MouseReleases++;
     }
@@ -744,8 +750,8 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     public Task ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null)
         => CraftAltClick.RunAsync(
             () => InputSendBoundary.SendWhenForeground(() => CheckForeground(window), () => { },
-                () => AltHolds++, token),
-            () => AltReleases++,
+                () => { AltHolds++; TraceActions.Add("alt-down"); }, token),
+            () => { AltReleases++; TraceActions.Add("alt-up"); },
             clickToken => ClickAsync(window, clickToken, () => RecordClick(paired: true)),
             (_, _) => Task.CompletedTask, token);
 
@@ -754,6 +760,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         await SendAsync("left", window, token, () =>
         {
             click();
+            TraceActions.Add("click");
             window?.ClickSent();
         }, startingClick: true);
         MouseReleases++;
@@ -793,6 +800,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         {
             sequence = _sequence;
             CopyShortcuts.Add((IsShiftHeld, withAlt));
+            TraceActions.Add($"copy:{IsShiftHeld}:{withAlt}");
             CopyTimings.Add((beforeMs, afterMs));
             _clipboard = CopyReply(IsShiftHeld, withAlt);
             if (_clipboard is not null && !KeepCopySequence) _sequence++;
@@ -803,6 +811,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
 
     public string ReadClipboardText(uint? sequenceBeforeCopy, CancellationToken token)
     {
+        BeforeClipboardRead?.Invoke();
         SequenceChecks.Add(sequenceBeforeCopy.HasValue);
         return sequenceBeforeCopy is { } before
             ? ClipboardHelper.ReadOpenedTextWrittenAfter(before, () => _clipboard ?? string.Empty, () => _sequence)

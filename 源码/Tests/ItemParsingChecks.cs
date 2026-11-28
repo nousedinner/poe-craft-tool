@@ -2,7 +2,7 @@ using ShiKe.Services;
 using ShiKe.Tools.Craft;
 
 // 合成完整物品文本包住用户提供的原始词缀；验证读取门禁、解析、匹配和通货判定，不发送输入。
-internal static class ItemParsingChecks
+internal static partial class ItemParsingChecks
 {
     private const string SocketDescription = "插槽中寶石增加 30% 保留效用 — 無法使用的值";
     private const string SocketAffix = """

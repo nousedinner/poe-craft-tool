@@ -17,6 +17,10 @@ Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false
 
 var tests = new (string Name, Action Run)[]
 {
+    ("Phase A 地图解析事实与属性隔离", ItemParsingChecks.MapProfileParsesFactsAndKeepsPropertiesOutOfAffixes),
+    ("Phase A 地图英文数值与装备选档边界", ItemParsingChecks.MapEnglishDecimalsAndProfileBoundary),
+    ("Phase A 装备解析和判定黄金差分", ItemParsingChecks.EquipmentParsingAndGoalsMatchBaseline),
+    ("Phase A 五流程黄金轨迹差分", () => WithTempDirectory(CraftFlowChecks.GoalMapGoldenTrajectories)),
     ("工具必须明确声明唯一的运行或纯页面能力", LifecycleDeclarationChecks.RegistrationRequiresExactlyOneLifecycleDeclaration),
     ("未知生命周期不能默认放行运行设置或更新", LifecycleDeclarationChecks.UndeclaredLifecyclesFailClosedEvenWithoutRegistry),
     ("新工具ID不能覆盖旧配置字段", LifecycleDeclarationChecks.LegacySettingsNamesCannotBeUsedAsToolIds),

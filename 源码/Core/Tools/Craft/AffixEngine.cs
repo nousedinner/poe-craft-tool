@@ -11,7 +11,7 @@ namespace ShiKe.Tools.Craft;
 /// - 匹配语料与真实词缀数量分离：装备名可匹配，但不计入前/后缀数量
 /// - 匹配：排除优先 → 主 → 次；同一实际候选在主/次词缀池之间也只能贡献一次；子串匹配，无数值范围（未实现功能）
 /// </summary>
-public static class AffixEngine
+public static partial class AffixEngine
 {
     /// <summary>
     /// 元数据字段（DEV_GUIDE §66-88 完整列表 + 品质）。只匹配字段名后的冒号，
@@ -75,6 +75,12 @@ public static class AffixEngine
     }
 
     internal static ItemParseResult ParseItem(string clipboardText, bool includeFracturedAffixes)
+        => clipboardText.Split('\n').Any(line => MapClassLine.IsMatch(line.Trim()))
+            ? ParseMap(clipboardText, includeFracturedAffixes)
+            : ParseEquipment(clipboardText, includeFracturedAffixes);
+
+    // 装备解析主体保持 2f363e2 原样；地图先选档，不能改变装备过滤或候选分配。
+    private static ItemParseResult ParseEquipment(string clipboardText, bool includeFracturedAffixes)
     {
         var result = new ItemParseResult();
         var rawLines = clipboardText.Split('\n');

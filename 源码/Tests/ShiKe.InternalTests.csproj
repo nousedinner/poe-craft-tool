@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <Compile Remove="UpdateProcessProbe\**\*.cs" />
+    <EmbeddedResource Include="Fixtures\craft-*.json" />
     <ProjectReference Include="..\拾刻.csproj" />
   </ItemGroup>
 

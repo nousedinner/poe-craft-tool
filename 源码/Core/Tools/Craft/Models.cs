@@ -142,6 +142,16 @@ public sealed class ItemParseResult
     public ItemRarity Rarity { get; set; }
     /// <summary>名称行（稀有度之后第一段的第一行）；通货即道具名，装备即装备名。</summary>
     public string ItemName { get; set; } = "";
+    public string ItemClass { get; set; } = "";
+    public IReadOnlyDictionary<string, decimal> Properties { get; set; } =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<string, decimal>(new Dictionary<string, decimal>());
+    public int? Tier { get; set; }
+    public bool IsCorrupted { get; set; }
+    public bool IsUnidentified { get; set; }
+    /// <summary>null 表示不限制；空集合表示没有识别出可用通货。</summary>
+    public IReadOnlySet<string>? AllowedCurrencies { get; set; }
+    public int PrefixCount { get; set; }
+    public int SuffixCount { get; set; }
     public List<string> MatchLines { get; } = [];
     public List<ItemMatchCandidate> MatchCandidates { get; } = [];
     public List<ParsedItemAffix> ExplicitAffixes { get; } = [];

@@ -1,0 +1,1234 @@
+{
+  "sourceCommit": "2f363e23d93d18c1d88d8d7c4398388d1929f9cd",
+  "cases": {
+    "single": {
+      "result": "匹配成功！共使用 1 次通货。",
+      "Selections": [
+        20
+      ],
+      "clicks": [
+        {
+          "Selected": 20,
+          "Paired": false
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 1,
+      "ShiftReleases": 1,
+      "AltHolds": 0,
+      "AltReleases": 0,
+      "SentActions": [
+        "right",
+        "shift",
+        "copy",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "harvest": {
+      "result": "匹配成功！共使用 2 次通货。",
+      "Selections": [],
+      "clicks": [],
+      "benchClicks": [
+        {
+          "X": 300,
+          "Y": 300
+        },
+        {
+          "X": 300,
+          "Y": 300
+        }
+      ],
+      "copies": [
+        {
+          "Shift": false,
+          "Alt": false
+        },
+        {
+          "Shift": false,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 0,
+      "ShiftReleases": 0,
+      "AltHolds": 0,
+      "AltReleases": 0,
+      "SentActions": [
+        "left",
+        "copy",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "click",
+        "copy:False:False",
+        "click",
+        "copy:False:False",
+        "release-all"
+      ]
+    },
+    "mode2": {
+      "result": "匹配成功！共使用 2 次通货。",
+      "Selections": [
+        20
+      ],
+      "clicks": [
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": true
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": false,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 1,
+      "ShiftReleases": 1,
+      "AltHolds": 1,
+      "AltReleases": 1,
+      "SentActions": [
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "copy:False:False",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "alt-down",
+        "click",
+        "alt-up",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "scour-alch": {
+      "result": "匹配成功！共使用 2 次通货。",
+      "Selections": [
+        25
+      ],
+      "clicks": [
+        {
+          "Selected": 25,
+          "Paired": true
+        },
+        {
+          "Selected": 25,
+          "Paired": false
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": false,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": true
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 1,
+      "ShiftReleases": 1,
+      "AltHolds": 1,
+      "AltReleases": 1,
+      "SentActions": [
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "copy",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "copy:False:False",
+        "release-all",
+        "select:25",
+        "shift-down",
+        "alt-down",
+        "click",
+        "alt-up",
+        "copy:True:False",
+        "copy:True:True",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "mode3-exalt-complete": {
+      "result": "匹配成功！共使用 3 次通货。",
+      "Selections": [
+        60,
+        40,
+        70
+      ],
+      "clicks": [
+        {
+          "Selected": 60,
+          "Paired": false
+        },
+        {
+          "Selected": 40,
+          "Paired": false
+        },
+        {
+          "Selected": 70,
+          "Paired": false
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": false,
+          "Alt": false
+        },
+        {
+          "Shift": false,
+          "Alt": true
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 3,
+      "ShiftReleases": 3,
+      "AltHolds": 0,
+      "AltReleases": 0,
+      "SentActions": [
+        "copy",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "copy:False:False",
+        "copy:False:True",
+        "release-all",
+        "select:60",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all",
+        "select:40",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all",
+        "select:70",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "mode3-exalt-scour": {
+      "result": "匹配成功！共使用 6 次通货。",
+      "Selections": [
+        60,
+        40,
+        70,
+        50,
+        60,
+        40
+      ],
+      "clicks": [
+        {
+          "Selected": 60,
+          "Paired": false
+        },
+        {
+          "Selected": 40,
+          "Paired": false
+        },
+        {
+          "Selected": 70,
+          "Paired": false
+        },
+        {
+          "Selected": 50,
+          "Paired": false
+        },
+        {
+          "Selected": 60,
+          "Paired": false
+        },
+        {
+          "Selected": 40,
+          "Paired": false
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": false,
+          "Alt": false
+        },
+        {
+          "Shift": false,
+          "Alt": true
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": true
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 6,
+      "ShiftReleases": 6,
+      "AltHolds": 0,
+      "AltReleases": 0,
+      "SentActions": [
+        "copy",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "copy:False:False",
+        "copy:False:True",
+        "release-all",
+        "select:60",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all",
+        "select:40",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all",
+        "select:70",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all",
+        "select:50",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "copy:True:True",
+        "shift-up",
+        "release-all",
+        "select:60",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all",
+        "select:40",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "mode3-augment": {
+      "result": "匹配成功！共使用 5 次通货。",
+      "Selections": [
+        50,
+        60,
+        20,
+        30,
+        40
+      ],
+      "clicks": [
+        {
+          "Selected": 50,
+          "Paired": false
+        },
+        {
+          "Selected": 60,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 30,
+          "Paired": false
+        },
+        {
+          "Selected": 40,
+          "Paired": false
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": false,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": true
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 5,
+      "ShiftReleases": 5,
+      "AltHolds": 0,
+      "AltReleases": 0,
+      "SentActions": [
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "copy:False:False",
+        "release-all",
+        "select:50",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "copy:True:True",
+        "shift-up",
+        "release-all",
+        "select:60",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all",
+        "select:30",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all",
+        "select:40",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "fractured": {
+      "result": "匹配成功！共使用 1 次通货。",
+      "Selections": [
+        20
+      ],
+      "clicks": [
+        {
+          "Selected": 20,
+          "Paired": false
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": false,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 1,
+      "ShiftReleases": 1,
+      "AltHolds": 0,
+      "AltReleases": 0,
+      "SentActions": [
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "copy:False:False",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "zero": {
+      "result": "匹配成功！共使用 2 次通货。",
+      "Selections": [
+        20
+      ],
+      "clicks": [
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": false,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": true
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 1,
+      "ShiftReleases": 1,
+      "AltHolds": 0,
+      "AltReleases": 0,
+      "SentActions": [
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "copy",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "copy:False:False",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "copy:True:True",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "header-a": {
+      "result": "增幅石后，复制文本中未读到词缀标题。请悬停物品按 Ctrl+C 复制并反馈完整文本。",
+      "Selections": [
+        20
+      ],
+      "clicks": [
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": true
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": false,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": true
+        }
+      ],
+      "ShiftHolds": 1,
+      "ShiftReleases": 1,
+      "AltHolds": 1,
+      "AltReleases": 1,
+      "SentActions": [
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "left",
+        "copy",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "copy:False:False",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "alt-down",
+        "click",
+        "alt-up",
+        "copy:True:False",
+        "copy:True:True",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "header-b": {
+      "result": "增幅石后，未从复制文本的属性标题中识别到前缀或后缀。请悬停物品按 Ctrl+C 复制并反馈完整文本。",
+      "Selections": [
+        20
+      ],
+      "clicks": [
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": true
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": false,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 1,
+      "ShiftReleases": 1,
+      "AltHolds": 1,
+      "AltReleases": 1,
+      "SentActions": [
+        "copy",
+        "right",
+        "shift",
+        "left",
+        "copy",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "copy:False:False",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "click",
+        "copy:True:False",
+        "alt-down",
+        "click",
+        "alt-up",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "supplement": {
+      "result": "匹配成功！共使用 2 次通货。",
+      "Selections": [
+        20,
+        20
+      ],
+      "clicks": [
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 2,
+      "ShiftReleases": 1,
+      "AltHolds": 0,
+      "AltReleases": 0,
+      "SentActions": [
+        "right",
+        "shift",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "right",
+        "shift",
+        "copy",
+        "left",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "late-recheck": {
+      "result": "匹配成功！共使用 1 次通货。",
+      "Selections": [
+        20,
+        20
+      ],
+      "clicks": [
+        {
+          "Selected": 20,
+          "Paired": false
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 2,
+      "ShiftReleases": 1,
+      "AltHolds": 0,
+      "AltReleases": 0,
+      "SentActions": [
+        "right",
+        "shift",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "right",
+        "shift",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    },
+    "tenth-window": {
+      "result": "改造石连续 10 次点击均未观察到物品变化。请核对通货余量、录制位置及通货是否适用于该物品。",
+      "Selections": [
+        20,
+        20
+      ],
+      "clicks": [
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        },
+        {
+          "Selected": 20,
+          "Paired": false
+        }
+      ],
+      "benchClicks": [],
+      "copies": [
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        },
+        {
+          "Shift": true,
+          "Alt": false
+        }
+      ],
+      "ShiftHolds": 2,
+      "ShiftReleases": 1,
+      "AltHolds": 0,
+      "AltReleases": 0,
+      "SentActions": [
+        "right",
+        "shift",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "right",
+        "shift",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "copy",
+        "left",
+        "copy",
+        "copy",
+        "copy"
+      ],
+      "TraceActions": [
+        "release-all",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "release-all",
+        "select:20",
+        "shift-down",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "copy:True:False",
+        "click",
+        "copy:True:False",
+        "copy:True:False",
+        "copy:True:False",
+        "shift-up",
+        "release-all"
+      ]
+    }
+  }
+}
