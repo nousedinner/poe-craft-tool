@@ -76,6 +76,9 @@ internal static class PresetChecks
         restored.ApplyTo(rules);
         restored.GoalGroups[1].Properties[0].Min = 1m;
         Require(rules.GoalGroups[1].Properties[0].Min == 90m, "应用预设时也须深拷贝");
+        var draft = CraftPreset.FromRules(new CraftRules { Mode = CraftMode.Harvest, PrimaryHitCount = 0 });
+        draft.GoalGroups[0].Properties.Add(new PropertyRequirement { Key = "quantity", Min = 40m });
+        Require(draft.ToJson()["goal_groups"]!.AsArray().Count == 1, "旧草稿补齐属性条件后能保存为合法新格式");
     }
 
 }

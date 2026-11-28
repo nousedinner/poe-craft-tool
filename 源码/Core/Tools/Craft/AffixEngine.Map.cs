@@ -74,8 +74,8 @@ public static partial class AffixEngine
         result.AllowedCurrencies = allowed?.ToFrozenSet(StringComparer.Ordinal);
         foreach (var affix in result.ExplicitAffixes)
         {
-            if (Regex.IsMatch(affix.Header, @"前[缀綴]|\bPrefix\b", RegexOptions.IgnoreCase)) result.PrefixCount++;
-            else if (Regex.IsMatch(affix.Header, @"[后後][缀綴]|\bSuffix\b", RegexOptions.IgnoreCase)) result.SuffixCount++;
+            if (Regex.IsMatch(affix.Header, @"^\{\s*(?:破碎的\s+|Fractured\s+)?(?:前[缀綴]|Prefix\b)", RegexOptions.IgnoreCase)) result.PrefixCount++;
+            else if (Regex.IsMatch(affix.Header, @"^\{\s*(?:破碎的\s+|Fractured\s+)?(?:[后後][缀綴]|Suffix\b)", RegexOptions.IgnoreCase)) result.SuffixCount++;
         }
         return result;
     }

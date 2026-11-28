@@ -28,6 +28,7 @@ var tests = new (string Name, Action Run)[]
     ("Phase A 旧编辑字段与目标快照拷贝", CraftLoopChecks.GoalSnapshotAndLegacyEditorKeepAnIndependentFirstGroup),
     ("Phase A 终检与旧计数参考差分", CraftLoopChecks.GoalFinalRulesAgreeWithLegacyCountOracle),
     ("Phase A 分组存储拒绝坏字段并兼容旧草稿", () => WithTempDirectory(ItemParsingChecks.GoalStorageRejectsMalformedGroupsAndKeepsLegacyDrafts)),
+    ("Phase A 分组读取遵守当前模式要求", () => WithTempDirectory(ItemParsingChecks.GoalStorageChecksTheSelectedMode)),
     ("Phase A 工具和预设完整拷贝目标组", UiArchitectureChecks.GoalGroupsSurviveToolStoragePresetAndLegacyEditing),
     ("Phase A GoalStep支持继续加工等任意去向", CraftLoopChecks.FlowGoalStepAllowsEveryDestinationIncludingFurtherProcessing),
     ("Phase A AffixProgression双模式参数矩阵", CraftLoopChecks.FlowAffixProgressionMatchesMode2AndMode3ParameterMatrices),

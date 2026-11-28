@@ -304,13 +304,18 @@ public sealed class StorageService
         if (root.ContainsKey("goal_groups"))
         {
             var preset = CraftPreset.FromJson(root); // 缺失走旧格式；存在则严格验证组、属性和全局排除。
-            var modeValue = root["mode"];
-            var limit = modeValue is JsonValue value && (value.TryGetValue<int>(out var number) && number == 2 ||
-                value.TryGetValue<string>(out var name) && name == "alt_aug") ? 2 :
-                modeValue is JsonValue regal && (regal.TryGetValue<int>(out var regalNumber) && regalNumber == 3 ||
-                regal.TryGetValue<string>(out var regalName) && regalName == "alt_aug_regal") ? 3 : int.MaxValue;
-            if (preset.GoalGroups.Any(group => (long)group.RequiredPrimaryHits + group.RequiredSecondaryHits > limit))
-                throw new InvalidDataException($"主、次词缀合计命中数不能超过 {limit}");
+            if (root["mode"] is JsonValue modeValue)
+            {
+                var rules = new CraftRules { Mode = modeValue.TryGetValue<int>(out var number) ? (CraftMode)number :
+                    modeValue.GetValue<string>() switch
+                    {
+                        "single" => CraftMode.Single, "alt_aug" => CraftMode.AltAug,
+                        "alt_aug_regal" => CraftMode.AltAugRegal, _ => CraftMode.Harvest,
+                    } };
+                preset.ApplyTo(rules);
+                var validation = rules.Validate();
+                if (!validation.Ok) throw new InvalidDataException(validation.Message);
+            }
         }
     }
 

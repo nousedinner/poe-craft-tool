@@ -54,7 +54,7 @@ public sealed record CraftPreset(
         var goal = new CraftGoal();
         goal.Groups.AddRange(groups);
         goal.ExcludeAffixes.AddRange(ExcludeAffixes.Select(text => new AffixRule { Text = text }));
-        if (!LegacyDraft && goal.Validate().Ok)
+        if ((!LegacyDraft || groups.Count > 1 || first.Properties.Count > 0) && goal.Validate().Ok)
             data["goal_groups"] = new JsonArray(groups.Select(group => (JsonNode)WriteGroup(group)).ToArray());
         else if (groups.Count > 1 || first.Properties.Count > 0)
             throw new InvalidDataException(goal.Validate().Message);

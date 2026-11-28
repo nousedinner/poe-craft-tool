@@ -4,6 +4,27 @@ using ShiKe.Tools.Craft;
 
 internal static partial class ItemParsingChecks
 {
+    public static void GoalStorageChecksTheSelectedMode(string directory)
+    {
+        var storage = new StorageService(directory);
+        var path = Path.Combine(directory, "rules.json");
+        var properties = "[{\"properties\":[{\"key\":\"quantity\",\"min\":40}]}]";
+        var tooMany = "[{\"primary_affixes\":[\"甲\",\"乙\",\"丙\",\"丁\"],\"primary_hit_count\":4}]";
+        foreach (var (mode, groups) in new[]
+                 { ("1", properties), ("\"single\"", properties), ("2", tooMany), ("\"alt_aug\"", tooMany),
+                   ("3", tooMany), ("\"alt_aug_regal\"", tooMany) })
+        {
+            File.WriteAllText(path, "{\"mode\":" + mode + ",\"goal_groups\":" + groups + "}");
+            try { storage.LoadRules(); throw new InvalidOperationException("不符合模式要求的组被接受"); }
+            catch (StorageException error) { Equal(StorageFailureKind.InvalidData, error.Kind, "存档读取也要检查实际模式的需求"); }
+        }
+        File.WriteAllText(path, "{\"mode\":4,\"goal_groups\":" + properties + "}");
+        Require(storage.LoadRules() is not null, "庄园保留合法的主0次0纯属性目标");
+        var preset = JsonNode.Parse("{\"goal_groups\":" + properties + "}")!.AsObject();
+        storage.SavePreset("无模式属性预设", preset);
+        Require(storage.LoadPreset("无模式属性预设") is not null, "未指定模式的预设只检查通用目标约束");
+    }
+
     public static void GoalStorageRejectsMalformedGroupsAndKeepsLegacyDrafts(string directory)
     {
         var storage = new StorageService(directory);

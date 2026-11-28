@@ -83,9 +83,9 @@ internal static partial class ItemParsingChecks
             More Maps: +70%
             More Silk: +35%
             --------
-            { Prefix Modifier "Monster" }
+            { Prefix Modifier "Suffix" }
             Monsters deal more damage
-            { Suffix Modifier "Curse" }
+            { Suffix Modifier "Prefix" }
             Players are cursed
             --------
             Corrupted
