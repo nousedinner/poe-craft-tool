@@ -10,5 +10,6 @@
     <ProjectReference Include="..\Core\ShiKe.Core.csproj" />
     <Compile Include="..\Tests\AffixAllocationChecks.cs" Link="Existing\AffixAllocationChecks.cs" />
     <Compile Include="..\Tests\CraftLoopChecks.cs" Link="Existing\CraftLoopChecks.cs" />
+    <Compile Include="..\Tests\MapGoalChecks.cs" Link="Existing\MapGoalChecks.cs" />
   </ItemGroup>
 </Project>

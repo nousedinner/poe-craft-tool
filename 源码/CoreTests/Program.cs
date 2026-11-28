@@ -2,7 +2,7 @@ using System.Reflection;
 
 // 独立运行真实 Core 程序集；本项目没有 Windows/WPF 或桌面项目依赖。
 var checks = new List<(string Name, Action Run)>();
-foreach (var suite in new[] { typeof(AffixAllocationChecks), typeof(CraftLoopChecks), typeof(RuntimeChecks), typeof(PresetChecks) })
+foreach (var suite in new[] { typeof(AffixAllocationChecks), typeof(CraftLoopChecks), typeof(RuntimeChecks), typeof(PresetChecks), typeof(MapGoalChecks) })
 {
     foreach (var method in suite.GetMethods(BindingFlags.Public | BindingFlags.Static)
                  .Where(method => method.ReturnType == typeof(void) && method.GetParameters().Length == 0)

@@ -194,6 +194,15 @@ public sealed class CraftEngine
                 return "崇高石";
         }
 
+        if (rules.Mode == CraftMode.Map)
+        {
+            foreach (var key in new[] { Currency.Alchemy, Currency.Scouring, Currency.Chaos })
+                if (!coords.TryGetValue(key, out var coordinate) || !IsValid(coordinate))
+                    return Currency.Label(key);
+            if (useExalt && (!coords.TryGetValue(Currency.Exalted, out var exalt) || !IsValid(exalt)))
+                return "崇高石";
+        }
+
         if (!coords.TryGetValue(CraftSlot.Item, out var item) || !IsValid(item))
             return "装备位置";
         return null;

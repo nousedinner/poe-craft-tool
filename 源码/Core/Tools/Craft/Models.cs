@@ -7,6 +7,13 @@ public enum CraftMode
     AltAug = 2,        // 改造+增幅
     AltAugRegal = 3,   // 改造+增幅+富豪
     Harvest = 4,       // 庄园工艺台：点工艺按钮随机转换，再复制物品判定
+    Map = 5,           // 洗地图
+}
+
+public enum MapStrategy
+{
+    AlchScourExalt, // 点金 → 未达标重铸+点金 → 达标崇高加满
+    ChaosExalt,     // 普通先点金 → 混沌循环 → 达标崇高加满
 }
 
 /// <summary>
@@ -65,6 +72,7 @@ public static class Currency
         [CraftMode.AltAug] = [Alteration, Augmentation, Alchemy, Scouring],
         [CraftMode.AltAugRegal] = [Alteration, Augmentation, Regal, Scouring, Transmutation, Exalted],
         [CraftMode.Harvest] = [],
+        [CraftMode.Map] = [Alchemy, Scouring, Chaos, Exalted],
     };
 
     public static string Label(string key) => Labels.TryGetValue(key, out var l) ? l : key;
@@ -230,6 +238,7 @@ public sealed class CraftRules
     private int _primaryHitCount = 1;
     private int _secondaryHitCount;
     public CraftMode Mode { get; set; } = CraftMode.Single;
+    public MapStrategy MapStrategy { get; set; } = MapStrategy.AlchScourExalt;
     public string SingleCurrency { get; set; } = Currency.Alteration;
 
     // 旧编辑字段直接代理第一组；UI 清空/添加列表或改命中数不会留下失效的目标副本。
@@ -278,6 +287,7 @@ public sealed class CraftRules
         var snapshot = new CraftRules
         {
             Mode = Mode,
+            MapStrategy = MapStrategy,
             SingleCurrency = SingleCurrency,
             PrimaryHitCount = RequiredPrimaryHits,
             SecondaryHitCount = RequiredSecondaryHits,
@@ -294,6 +304,8 @@ public sealed class CraftRules
     {
         if (!Enum.IsDefined(Mode))
             return (false, "洗词缀模式无法识别。请重新选择工作模式。");
+        if (Mode == CraftMode.Map && !Enum.IsDefined(MapStrategy))
+            return (false, "地图策略无法识别。请重新选择地图策略。");
         if (GoalGroups.Count > 1 || GoalGroups.Any(group => group.Properties.Count > 0))
         {
             if (GoalGroups.Any(group => group.RequiredPrimaryHits < 0 || group.RequiredSecondaryHits < 0))

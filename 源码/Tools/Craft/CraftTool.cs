@@ -86,6 +86,7 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         if (data is null) return;
 
         Rules.Mode = ReadMode(data["mode"]);
+        Rules.MapStrategy = CraftPreset.ReadMapStrategy(data);
 
         if (data["single_currency"] is JsonValue sc)
             Rules.SingleCurrency = sc.GetValue<string>() ?? Currency.Alteration;
@@ -117,6 +118,7 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
             "alt_aug" => CraftMode.AltAug,
             "alt_aug_regal" => CraftMode.AltAugRegal,
             "harvest" => CraftMode.Harvest,
+            "map" => CraftMode.Map,
             _ => CraftMode.Single,
         },
         _ => CraftMode.Single,

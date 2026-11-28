@@ -17,8 +17,8 @@ internal static class PresetChecks
             "旧字符串/字典混合词缀必须按原顺序读取，忽略非词缀条目");
         var serialized = preset.ToJson();
         Require(serialized.Select(pair => pair.Key).Order(StringComparer.Ordinal).SequenceEqual(new[]
-            { "exclude_affixes", "goal_groups", "primary_affixes", "primary_hit_count", "secondary_affixes", "secondary_hit_count" }),
-            "输出须保留旧五字段并增加 goal_groups");
+            { "exclude_affixes", "goal_groups", "map_strategy", "primary_affixes", "primary_hit_count", "secondary_affixes", "secondary_hit_count" }),
+            "输出须保留旧五字段并增加 goal_groups 与 map_strategy");
         var restored = CraftPreset.FromJson(JsonNode.Parse(serialized.ToJsonString())!.AsObject());
         Require(restored.PrimaryHitCount == 2 && restored.SecondaryHitCount == 1 &&
                 restored.PrimaryAffixes.SequenceEqual(preset.PrimaryAffixes) &&

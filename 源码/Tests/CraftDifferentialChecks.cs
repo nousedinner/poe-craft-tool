@@ -8,7 +8,8 @@ internal static partial class ItemParsingChecks
     {
         var parsed = AffixEngine.ParseItem(text, includeFractured);
         var matches = new List<object>();
-        foreach (var mode in Enum.GetValues<CraftMode>())
+        // 固定旧四模式，与重构前的八套配置逐项比较；地图另有流程/目标用例。
+        foreach (var mode in new[] { CraftMode.Single, CraftMode.AltAug, CraftMode.AltAugRegal, CraftMode.Harvest })
         foreach (var secondaryOnly in new[] { false, true })
         {
             var rules = new CraftRules { Mode = mode, PrimaryHitCount = secondaryOnly ? 0 : 2,

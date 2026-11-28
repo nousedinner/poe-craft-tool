@@ -12,6 +12,7 @@ public sealed record CraftPreset(
     IReadOnlyList<string> ExcludeAffixes)
 {
     public IReadOnlyList<GoalGroup> GoalGroups { get; init; } = [];
+    public MapStrategy MapStrategy { get; init; } = MapStrategy.AlchScourExalt;
     private bool LegacyDraft { get; init; }
 
     public static CraftPreset FromRules(CraftRules rules) => new(
@@ -20,6 +21,7 @@ public sealed record CraftPreset(
         rules.ExcludeAffixes.Select(rule => rule.Text).ToArray())
         {
             GoalGroups = rules.CreateGoal().Groups.Select(group => group.CreateSnapshot()).ToArray(),
+            MapStrategy = rules.MapStrategy,
             LegacyDraft = !rules.Validate().Ok && rules.GoalGroups.Count <= 1 &&
                           rules.GoalGroups.All(group => group.Properties.Count == 0),
         };
@@ -27,7 +29,8 @@ public sealed record CraftPreset(
     public static CraftPreset FromJson(JsonObject data)
     {
         var legacy = new CraftPreset(ReadAffixes(data, "primary_affixes"), ReadInt(data, "primary_hit_count"),
-            ReadAffixes(data, "secondary_affixes"), ReadInt(data, "secondary_hit_count"), ReadAffixes(data, "exclude_affixes"));
+            ReadAffixes(data, "secondary_affixes"), ReadInt(data, "secondary_hit_count"), ReadAffixes(data, "exclude_affixes"))
+            { MapStrategy = ReadMapStrategy(data) };
         if (!data.ContainsKey("goal_groups")) return legacy with { GoalGroups = legacy.CopyGroups() };
         if (data["goal_groups"] is not JsonArray entries || entries.Count == 0)
             throw new InvalidDataException("goal_groups 必须是非空条件组数组");
@@ -41,7 +44,7 @@ public sealed record CraftPreset(
         var first = groups[0];
         return new CraftPreset(first.PrimaryAffixes.Select(rule => rule.Text).ToArray(), first.RequiredPrimaryHits,
             first.SecondaryAffixes.Select(rule => rule.Text).ToArray(), first.RequiredSecondaryHits, legacy.ExcludeAffixes)
-            { GoalGroups = groups };
+            { GoalGroups = groups, MapStrategy = legacy.MapStrategy };
     }
 
     public JsonObject ToJson()
@@ -51,6 +54,12 @@ public sealed record CraftPreset(
         var data = WriteGroup(first);
         data.Remove("properties");
         data["exclude_affixes"] = new JsonArray(ExcludeAffixes.Select(text => (JsonNode)text).ToArray());
+        data["map_strategy"] = MapStrategy switch
+        {
+            MapStrategy.AlchScourExalt => "alch_scour_exalt",
+            MapStrategy.ChaosExalt => "chaos_exalt",
+            _ => throw new InvalidDataException("地图策略无法识别"),
+        };
         var goal = new CraftGoal();
         goal.Groups.AddRange(groups);
         goal.ExcludeAffixes.AddRange(ExcludeAffixes.Select(text => new AffixRule { Text = text }));
@@ -64,10 +73,24 @@ public sealed record CraftPreset(
 
     public void ApplyTo(CraftRules rules)
     {
+        rules.MapStrategy = MapStrategy;
         rules.GoalGroups.Clear();
         rules.GoalGroups.AddRange(CopyGroups());
         rules.ExcludeAffixes.Clear();
         rules.ExcludeAffixes.AddRange(ExcludeAffixes.Select(text => new AffixRule { Text = text }));
+    }
+
+    internal static MapStrategy ReadMapStrategy(JsonObject data)
+    {
+        if (!data.ContainsKey("map_strategy")) return MapStrategy.AlchScourExalt;
+        return data["map_strategy"] is JsonValue value && value.TryGetValue<string>(out var strategy)
+            ? strategy switch
+            {
+                "alch_scour_exalt" => MapStrategy.AlchScourExalt,
+                "chaos_exalt" => MapStrategy.ChaosExalt,
+                _ => throw new InvalidDataException("map_strategy 必须是 alch_scour_exalt / chaos_exalt"),
+            }
+            : throw new InvalidDataException("map_strategy 必须是地图策略字符串");
     }
 
     private List<GoalGroup> CopyGroups()

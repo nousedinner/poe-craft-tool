@@ -276,6 +276,7 @@ public sealed class StorageService
 
     private static void ValidateRules(JsonObject root)
     {
+        _ = CraftPreset.ReadMapStrategy(root);
         ValidateIntFields(root, "primary_hit_count", "secondary_hit_count");
         foreach (var key in new[] { "primary_hit_count", "secondary_hit_count" })
             if (root[key] is JsonValue hits && hits.TryGetValue<int>(out var count) && count < 0)
@@ -285,10 +286,10 @@ public sealed class StorageService
             throw new InvalidDataException("single_currency 必须是通货名称字符串");
         if (root.TryGetPropertyValue("mode", out var mode) &&
             (mode is not JsonValue mv ||
-             !(mv.TryGetValue<int>(out var modeNumber) && modeNumber is >= 1 and <= 4 ||
+             !(mv.TryGetValue<int>(out var modeNumber) && modeNumber is >= 1 and <= 5 ||
                mv.TryGetValue<string>(out var modeName) &&
-               modeName is "single" or "alt_aug" or "alt_aug_regal" or "harvest")))
-            throw new InvalidDataException("mode 必须是 1～4，或 single / alt_aug / alt_aug_regal / harvest");
+               modeName is "single" or "alt_aug" or "alt_aug_regal" or "harvest" or "map")))
+            throw new InvalidDataException("mode 必须是 1～5，或 single / alt_aug / alt_aug_regal / harvest / map");
         foreach (var key in new[] { "primary_affixes", "secondary_affixes", "exclude_affixes" })
         {
             if (!root.ContainsKey(key)) continue;
@@ -310,7 +311,7 @@ public sealed class StorageService
                     modeValue.GetValue<string>() switch
                     {
                         "single" => CraftMode.Single, "alt_aug" => CraftMode.AltAug,
-                        "alt_aug_regal" => CraftMode.AltAugRegal, _ => CraftMode.Harvest,
+                        "alt_aug_regal" => CraftMode.AltAugRegal, "map" => CraftMode.Map, _ => CraftMode.Harvest,
                     } };
                 preset.ApplyTo(rules);
                 var validation = rules.Validate();

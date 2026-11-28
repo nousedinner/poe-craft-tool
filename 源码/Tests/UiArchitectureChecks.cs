@@ -245,6 +245,54 @@ internal static class UiArchitectureChecks
     private static bool SameFiles(Dictionary<string, byte[]> left, Dictionary<string, byte[]> right)
         => left.Count == right.Count && left.All(item => right.TryGetValue(item.Key, out var bytes) && item.Value.SequenceEqual(bytes));
 
+    public static void MapToolLoadsAndSavesStrategiesWithoutPage()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                WithIsolatedHost(host =>
+                {
+                    foreach (var grouped in new[] { false, true })
+                    foreach (var mode in new JsonNode[] { JsonValue.Create("map")!, JsonValue.Create(5)! })
+                    {
+                        var json = JsonNode.Parse("""
+                            {"primary_affixes":["无常"],"primary_hit_count":1,"map_strategy":"chaos_exalt"}
+                            """)!.AsObject();
+                        json["mode"] = mode.DeepClone();
+                        if (grouped) json["goal_groups"] = CraftPreset.FromJson(json).ToJson()["goal_groups"]!.DeepClone();
+                        host.Storage.SaveRules(json);
+                        var tool = new CraftTool();
+                        tool.Initialize(host);
+                        try
+                        {
+                            Require(tool.Rules.Mode == CraftMode.Map && tool.Rules.MapStrategy == MapStrategy.ChaosExalt,
+                                "不创建页面也能读取 map/5 与混沌策略，新旧目标格式均适用");
+                            tool.SavePreset("混沌地图");
+                            tool.Rules.MapStrategy = MapStrategy.AlchScourExalt;
+                            tool.SaveRulesToStorage();
+                            Require(host.Storage.LoadRules()!["map_strategy"]!.GetValue<string>() == "alch_scour_exalt",
+                                "保存规则必须写入当前地图策略");
+                            tool.LoadPreset("混沌地图");
+                            Require(tool.Rules.MapStrategy == MapStrategy.ChaosExalt, "加载预设同步地图策略");
+                            host.Storage.SavePreset("旧地图", new JsonObject
+                                { ["primary_affixes"] = new JsonArray("无常"), ["primary_hit_count"] = 1 });
+                            tool.LoadPreset("旧地图");
+                            Require(tool.Rules.MapStrategy == MapStrategy.AlchScourExalt, "旧预设恢复默认点金策略");
+                        }
+                        finally { tool.OnShutdown(); }
+                    }
+                });
+            }
+            catch (Exception error) { failure = error; }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Require(thread.Join(TimeSpan.FromSeconds(20)), "地图工具存储检查超时");
+        if (failure is not null) throw new InvalidOperationException("地图工具存储检查失败", failure);
+    }
+
     private static void WithIsolatedHost(Action<ToolHost> check)
     {
         var root = Path.GetFullPath(AppContext.BaseDirectory);
