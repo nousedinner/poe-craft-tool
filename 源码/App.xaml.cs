@@ -95,6 +95,7 @@ public partial class App : Application
         Diag.ClearOldLog();
         Diag.Log("=== 拾刻启动 ===");
         Diag.Log($"[诊断] 停机诊断版已启用 build={StopDiagnostics.Build}");
+        Diag.Log($"[软停] 统一无变化策略 N={CraftRun.RequiredSameCopies} K={CraftRun.ReselectAtWindow} M={CraftRun.StallWindowLimit}");
         void MarkStartup(string stage) => _startup.Mark(stage);
         MarkStartup("取得单实例锁");
 

@@ -252,64 +252,6 @@ internal static class CraftAuditFixChecks
         }
     }
 
-    public static void FracturedAlterationRepeatsOnlyOneSuccessfulCopy() => OnSta(() =>
-    {
-        var environment = new CraftTestEnvironment(AppContext.BaseDirectory);
-        using var cancellation = new CancellationTokenSource();
-        var fractured = new CraftItemSnapshot(CraftLoopChecks.FracturedAmulet, includeFracturedAffixes: true);
-        var withSuffix = fractured.Text.Replace("+62(60-64) 最大魔力",
-            "+62(60-64) 最大魔力\n{ 后缀属性 \"恢复之\" (等阶：2) }\n你的攻击击中每个敌人会回复 3 生命",
-            StringComparison.Ordinal);
-        var ordinary = new CraftItemSnapshot(fractured.Text.Replace("破碎的 ", "", StringComparison.Ordinal)
-            .Replace("分裂之物", "分裂", StringComparison.Ordinal));
-        var wrongRarity = fractured.Text.Replace("魔法", "稀有", StringComparison.Ordinal);
-
-        foreach (var mode in new[] { CraftMode.Single, CraftMode.AltAug })
-        {
-            var rules = Rules("样本词缀");
-            rules.Mode = mode;
-            var request = new CraftRunRequest(1, rules, Coordinates(100), 10, false, false, "", 10,
-                false, false, null, CancellationToken.None, cancellation);
-            var run = new CraftRun(environment, request, (_, _, _) => { }, (_, _) => { }, _ => { });
-            Equal(withSuffix, ReadAlteration(withSuffix).Text, "有变化的首份物品文本应立即判定");
-            Equal(withSuffix, ReadAlteration(fractured.Text, withSuffix).Text, "复查读到变化时使用最新词缀");
-            Equal(fractured.Text, ReadAlteration(fractured.Text, fractured.Text).Text, "两份相同的有效复制即可放行");
-            Equal(fractured.Text, ReadAlteration(null, fractured.Text, null, fractured.Text).Text,
-                "空复制不能计入两份相同文本，仍须等待下一份有效文本");
-
-            RequireRegularFailure(ordinary, CraftCurrencyOperation.Alteration, startedOnFracturedItem: true);
-            RequireRegularFailure(fractured, CraftCurrencyOperation.Alteration, startedOnFracturedItem: false);
-            RequireRegularFailure(fractured, CraftCurrencyOperation.Augmentation, startedOnFracturedItem: true);
-            RequireRegularFailure(fractured, CraftCurrencyOperation.Alteration, startedOnFracturedItem: true,
-                secondCopy: wrongRarity);
-
-            CraftItemSnapshot ReadAlteration(params string?[] copies)
-            {
-                var queue = new Queue<string?>(copies);
-                environment.CopyReply = (_, _) => queue.Dequeue();
-                var item = run.WaitForExpectedTransitionAsync(fractured, CraftCurrencyOperation.Alteration, "改造石",
-                    cancellation.Token, startedOnFracturedItem: true)
-                    .GetAwaiter().GetResult();
-                Equal(0, queue.Count, "符合条件的改造应在指定的有效复制次数内完成");
-                return item.Item!;
-            }
-
-            void RequireRegularFailure(CraftItemSnapshot baseline, CraftCurrencyOperation operation,
-                bool startedOnFracturedItem, string? secondCopy = null)
-            {
-                var copies = 0;
-                environment.CopyReply = (_, _) => ++copies == 2 && secondCopy is not null ? secondCopy : baseline.Text;
-                var result = run.WaitForExpectedTransitionAsync(baseline, operation, "测试通货", cancellation.Token,
-                    startedOnFracturedItem).GetAwaiter().GetResult();
-                Equal(secondCopy is null ? CraftObservationOutcome.Unchanged : CraftObservationOutcome.Failed,
-                    result.Outcome, "常规校验不会直接接受相同文本");
-                Equal(secondCopy is null ? CraftWindowStopTrigger.ObservationBudget : CraftWindowStopTrigger.RejectionLimit,
-                    result.Window.StopTrigger, "只有读到不同但不相容的文本才使用有效拒绝阈值");
-                Require(secondCopy is null ? copies > 10 : copies == 10, $"实际复制次数 {copies}");
-            }
-        }
-    });
-
     private static CraftRules Rules(string target)
     {
         var rules = new CraftRules { Mode = CraftMode.Single };

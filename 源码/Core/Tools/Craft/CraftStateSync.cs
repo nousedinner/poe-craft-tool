@@ -58,12 +58,19 @@ public static class CraftStateSync
         return !string.Equals(NormalizeItemText(baseline), NormalizeItemText(candidate), StringComparison.Ordinal);
     }
 
-    /// <summary>符合条件的破碎蓝装使用改造石后，两次有效复制相同即可判定词缀。</summary>
-    internal static bool CanAcceptUnchangedAlteration(CraftMode mode, CraftCurrencyOperation operation,
-        CraftItemSnapshot item)
-        => mode is CraftMode.Single or CraftMode.AltAug && operation == CraftCurrencyOperation.Alteration &&
-           item.State is { Rarity: ItemRarity.Magic, ExplicitAffixCount: 1 or 2 } &&
-           item.Parsed.IsFractured && !item.IsCorrupted;
+    internal static bool CanApplyOperation(CraftCurrencyOperation operation, CraftItemState before)
+        => MatchesBeforeRarity(operation, before.Rarity) &&
+           (operation != CraftCurrencyOperation.Augmentation || before.ExplicitAffixCount == 1);
+
+    private static bool MatchesBeforeRarity(CraftCurrencyOperation operation, ItemRarity before) => operation switch
+    {
+        CraftCurrencyOperation.AnyChange => true,
+        CraftCurrencyOperation.Alteration or CraftCurrencyOperation.Augmentation or CraftCurrencyOperation.Regal => before == ItemRarity.Magic,
+        CraftCurrencyOperation.Scouring => before is ItemRarity.Magic or ItemRarity.Rare,
+        CraftCurrencyOperation.Transmutation or CraftCurrencyOperation.Alchemy => before == ItemRarity.Normal,
+        CraftCurrencyOperation.Exalted => before == ItemRarity.Rare,
+        _ => false,
+    };
 
     /// <summary>
     /// 根据通货种类校验服务器返回的状态转换。
@@ -83,24 +90,13 @@ public static class CraftStateSync
         if (!textChanged)
             return Result(false, CraftTransitionReason.UnchangedText);
 
-        var beforeRarityMatches = operation switch
-        {
-            CraftCurrencyOperation.AnyChange => true,
-            CraftCurrencyOperation.Alteration or CraftCurrencyOperation.Augmentation or CraftCurrencyOperation.Regal =>
-                before.Rarity == ItemRarity.Magic,
-            CraftCurrencyOperation.Scouring => before.Rarity is ItemRarity.Magic or ItemRarity.Rare,
-            CraftCurrencyOperation.Transmutation or CraftCurrencyOperation.Alchemy => before.Rarity == ItemRarity.Normal,
-            CraftCurrencyOperation.Exalted => before.Rarity == ItemRarity.Rare,
-            _ => false,
-        };
-
         var afterRarityMatches = operation == CraftCurrencyOperation.AnyChange || after.Rarity == expectedRarity;
         var headerIssue = CraftTransitionReason.None;
         if (observed is not null && afterRarityMatches &&
             operation is CraftCurrencyOperation.Alteration or CraftCurrencyOperation.Augmentation or CraftCurrencyOperation.Transmutation)
             headerIssue = CraftDecisions.GetAffixHeaderIssue(observed);
 
-        if (!beforeRarityMatches || !afterRarityMatches)
+        if (!MatchesBeforeRarity(operation, before.Rarity) || !afterRarityMatches)
             return Result(false, headerIssue != CraftTransitionReason.None ? headerIssue : CraftTransitionReason.RarityMismatch);
 
         var countMatches = operation switch

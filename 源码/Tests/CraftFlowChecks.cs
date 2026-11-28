@@ -52,14 +52,14 @@ internal static partial class CraftFlowChecks
         rules.SingleCurrency = Currency.Chaos;
         var environment = new CraftTestEnvironment(directory);
         var copies = 0;
-        environment.CopyReply = (_, _) => environment.CopyShortcuts.Count > environment.CopyPositions.Count
-            ? changed : ++copies == 2 ? null : baseline;
+        environment.CopyReply = (_, _) => environment.CopyTimings[^1].Before == 0
+            ? changed : ++copies == 2 || environment.Selections.Count == 2 ? null : baseline;
         var diag = Path.Combine(directory, "diag");
         var filesAtError = 0;
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var result = Run(rules, environment, expectSuccess: false, exhaustionThreshold: 2, expectedUseCount: 1,
             onError: () => filesAtError = Directory.Exists(diag) ? Directory.GetFiles(diag, "*.json").Length : 0);
-        Require(filesAtError == 1 && result.Contains("未观察到预期物品变化", StringComparison.Ordinal),
+        Require(filesAtError == 1 && result.Contains("复查装备时未收到新写入", StringComparison.Ordinal),
             $"错误事件前须写一份停机诊断，实际 {filesAtError} 份，{result}");
         using var report = JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(diag, "*.json").Single()));
         var root = report.RootElement;
@@ -289,34 +289,44 @@ internal static partial class CraftFlowChecks
 
     public static void FracturedReportCountsConsecutiveUnchangedClicks(string directory)
     {
-        const int firstStreak = 12;
-        const int secondStreak = 2;
         var baseline = CraftLoopChecks.FracturedAmulet;
         const string lockedMod = "+62(60-64) 最大魔力";
         var changed = baseline.Replace(lockedMod,
             lockedMod + "\n{ 后缀属性 \"样本\" }\n+12 力量", StringComparison.Ordinal);
-        var matched = changed.Replace("+12 力量", "+20% 冰霜抗性", StringComparison.Ordinal);
-        var replies = new[] { baseline }
-            .Concat(Enumerable.Repeat(baseline, firstStreak * 2))
-            .Append(changed)
-            .Concat(Enumerable.Repeat(changed, secondStreak * 2))
-            .Append(matched)
-            .ToArray();
-
+        var hit = changed.Replace("+12 力量", "+20% 冰霜抗性", StringComparison.Ordinal);
         foreach (var mode in new[] { CraftMode.Single, CraftMode.AltAug })
         {
             var dataDirectory = Path.Combine(directory, mode.ToString());
-            var copies = new Queue<string>(replies);
-            var environment = new CraftTestEnvironment(dataDirectory) { CopyReply = (_, _) => copies.Dequeue() };
+            var environment = new CraftTestEnvironment(dataDirectory);
+            environment.CopyReply = (_, _) => environment.Clicks.Count switch
+            {
+                <= 2 => baseline, <= 4 => changed, _ => hit,
+            };
             Run(Rules(mode, "冰霜抗性"), environment);
 
             var reportPath = Directory.GetFiles(Path.Combine(dataDirectory, "craft-runs"), "run-*.json").Single();
             using var report = JsonDocument.Parse(File.ReadAllText(reportPath));
             var summary = report.RootElement.GetProperty("summary");
-            Require(copies.Count == 0 && summary.GetProperty("sentClicks").GetInt32() == firstStreak + secondStreak + 2 &&
+            Require(summary.GetProperty("sentClicks").GetInt32() == 5 &&
                     summary.GetProperty("confirmedTransitions").GetInt32() == 2 &&
-                    summary.GetProperty("longestUnchangedResultStreak").GetInt32() == firstStreak,
-                $"{mode} 必须按点击累计相同结果，确认变化后重新计数，且仍执行原有流程");
+                    environment.Selections.SequenceEqual([20, 20, 20]) &&
+                    !Directory.Exists(Path.Combine(dataDirectory, "diag")),
+                $"{mode} 连续两窗只重选一次，确认变化后再停滞可重选，成功恢复不另存停机诊断");
+        }
+    }
+
+    public static void FracturedAlterationAcceptsFirstChangedCopy(string directory)
+    {
+        var baseline = CraftLoopChecks.FracturedAmulet;
+        var hit = baseline.Replace("+62(60-64) 最大魔力",
+            "+62(60-64) 最大魔力\n{ 后缀属性 \"样本\" }\n+20% 冰霜抗性", StringComparison.Ordinal);
+        foreach (var mode in new[] { CraftMode.Single, CraftMode.AltAug })
+        {
+            var copies = new Queue<string>([baseline, hit]);
+            var environment = new CraftTestEnvironment(Path.Combine(directory, mode.ToString())) { CopyReply = (_, _) => copies.Dequeue() };
+            Run(Rules(mode, "冰霜抗性"), environment);
+            Require(copies.Count == 0 && environment.Clicks.SequenceEqual([(20, false)]) && environment.Selections.SequenceEqual([20]),
+                $"{mode} 首份有效变化直接采用，破碎词缀占位不变");
         }
     }
 
@@ -473,9 +483,20 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
 
     internal Func<bool, bool, string?> CopyReply { get; set; } = (_, _) => null;
     internal bool TargetInForeground { get; set; } = true;
+    internal nint ForegroundHandle { get; set; } = (nint)1;
+    internal uint ForegroundPid { get; set; } = 1;
+    internal Action? ResumeForeground { get; set; }
+    internal Func<string, bool, CancellationToken, Task>? BeforeSend { get; set; }
+    internal Action<string, bool>? AfterSend { get; set; }
     internal bool KeepCopySequence { get; set; }
     internal ConcurrentQueue<string> LogMessages { get; } = new();
     internal List<(bool Shift, bool Alt)> CopyShortcuts { get; } = [];
+    internal List<(int Before, int After)> CopyTimings { get; } = [];
+    internal List<string> SentActions { get; } = [];
+    internal int MouseReleases { get; private set; }
+    internal int AltHolds { get; private set; }
+    internal int AltReleases { get; private set; }
+    internal int ForegroundWaits { get; private set; }
     internal List<(int X, int Y)> CopyPositions { get; } = [];
     internal List<(int X, int Y)> BenchClicks { get; } = [];
     internal List<bool> SequenceChecks { get; } = [];
@@ -489,25 +510,40 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     public CancellationToken EmergencyToken => CancellationToken.None;
     public bool IsShiftHeld { get; private set; }
 
-    public bool IsTargetForeground() => TargetInForeground;
+    public bool IsTargetForeground(CraftInputWindow? window = null) => CheckForeground(window);
+
+    private bool CheckForeground(CraftInputWindow? window, bool startingClick = false)
+        => window?.Check(TargetInForeground ? new(ForegroundHandle, ForegroundPid) : null, startingClick)
+           ?? TargetInForeground;
     public bool IsKeyDown(ushort virtualKey) => false;
     public void ResetEmergencyStop() { }
     public void ResetCraftClickInterval() { }
     public void Log(string message) => LogMessages.Enqueue(message);
     public void PlayCompletionSound(string name) { }
     public void ShowCompletionNotification(string message) { }
-    public Task<ForegroundWaitResult> WaitForTargetForegroundAsync(CancellationToken token) => Task.FromResult(default(ForegroundWaitResult));
-    public Task MoveToAsync(int x, int y, int settleMs, CancellationToken token)
+    public async Task<ForegroundWaitResult> WaitForTargetForegroundAsync(CancellationToken token,
+        CraftInputWindow? window = null)
     {
+        if (CheckForeground(window)) return default;
+        ForegroundWaits++;
+        var shiftWasHeld = IsShiftHeld;
+        if (shiftWasHeld) await ReleaseShiftAsync(CancellationToken.None);
+        ResumeForeground?.Invoke();
+        while (!CheckForeground(window)) await Task.Delay(10, token);
+        return new(true, shiftWasHeld);
+    }
+
+    public Task MoveToAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null)
+    {
+        token.ThrowIfCancellationRequested();
+        if (window is { Recovery: true } && !CheckForeground(window))
+            throw new InputSimulationException(CraftInputWindow.LostForegroundMessage);
         CopyPositions.Add((x, y));
         return Task.CompletedTask;
     }
 
-    public Task ClickAtExactAsync(int x, int y, int settleMs, CancellationToken token)
-    {
-        BenchClicks.Add((x, y));
-        return Task.CompletedTask;
-    }
+    public Task ClickAtExactAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null)
+        => ClickAsync(window, token, () => BenchClicks.Add((x, y)));
 
     public Task ReleaseAllKeysAsync(CancellationToken token)
     {
@@ -515,12 +551,12 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         return Task.CompletedTask;
     }
 
-    public Task HoldShiftAsync(CancellationToken token)
-    {
-        ShiftHolds++;
-        IsShiftHeld = true;
-        return Task.CompletedTask;
-    }
+    public Task HoldShiftAsync(CancellationToken token, CraftInputWindow? window = null)
+        => SendAsync("shift", window, token, () =>
+        {
+            ShiftHolds++;
+            IsShiftHeld = true;
+        });
 
     public Task ReleaseShiftAsync(CancellationToken token)
     {
@@ -529,21 +565,54 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         return Task.CompletedTask;
     }
 
-    public Task RightClickAsync(int x, int y, CancellationToken token)
+    public async Task RightClickAsync(int x, int y, CancellationToken token, CraftInputWindow? window = null)
     {
-        _selected = x;
-        Selections.Add(x);
-        return Task.CompletedTask;
+        await SendAsync("right", window, token, () =>
+        {
+            _selected = x;
+            Selections.Add(x);
+        });
+        MouseReleases++;
     }
 
-    public Task ShiftClickAsync(int x, int y, int settleMs, CancellationToken token) => Click(paired: false);
-    public Task ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token) => Click(paired: true);
+    public Task ShiftClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null)
+        => ClickAsync(window, token, () => RecordClick(paired: false));
 
-    private Task Click(bool paired)
+    public Task ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null)
+        => CraftAltClick.RunAsync(
+            () => InputSendBoundary.SendWhenForeground(() => CheckForeground(window), () => { },
+                () => AltHolds++, token),
+            () => AltReleases++,
+            clickToken => ClickAsync(window, clickToken, () => RecordClick(paired: true)),
+            (_, _) => Task.CompletedTask, token);
+
+    private async Task ClickAsync(CraftInputWindow? window, CancellationToken token, Action click)
+    {
+        await SendAsync("left", window, token, () =>
+        {
+            click();
+            window?.ClickSent();
+        }, startingClick: true);
+        MouseReleases++;
+    }
+
+    private void RecordClick(bool paired)
     {
         if (!IsShiftHeld) throw new InvalidOperationException("通货点击前必须保持 Shift");
         Clicks.Add((_selected, paired));
-        return Task.CompletedTask;
+    }
+
+    private Task SendAsync(string action, CraftInputWindow? window, CancellationToken token, Action send,
+        bool startingClick = false)
+    {
+        var recovery = window?.Recovery == true;
+        return InputSendBoundary.WaitThenSendAsync(BeforeSend?.Invoke(action, recovery, token) ?? Task.CompletedTask,
+            () => CheckForeground(window, startingClick), () => { }, () =>
+            {
+                send();
+                SentActions.Add(action);
+                AfterSend?.Invoke(action, recovery);
+            }, token);
     }
 
     public bool TryClearClipboard(CancellationToken token)
@@ -553,14 +622,20 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         return true;
     }
 
-    public Task<uint> CopyItemTextAsync(int beforeMs, int afterMs, bool withAlt, bool captureClipboardSequence, CancellationToken token)
+    public async Task<uint> CopyItemTextAsync(int beforeMs, int afterMs, bool withAlt, bool captureClipboardSequence,
+        CancellationToken token, CraftInputWindow? window = null)
     {
-        var sequence = _sequence;
-        CopyShortcuts.Add((IsShiftHeld, withAlt));
-        _clipboard = CopyReply(IsShiftHeld, withAlt);
-        if (_clipboard is not null && !KeepCopySequence) _sequence++;
-        KeepCopySequence = false;
-        return Task.FromResult(captureClipboardSequence ? sequence : 0);
+        var sequence = 0u;
+        await SendAsync("copy", window, token, () =>
+        {
+            sequence = _sequence;
+            CopyShortcuts.Add((IsShiftHeld, withAlt));
+            CopyTimings.Add((beforeMs, afterMs));
+            _clipboard = CopyReply(IsShiftHeld, withAlt);
+            if (_clipboard is not null && !KeepCopySequence) _sequence++;
+            KeepCopySequence = false;
+        });
+        return captureClipboardSequence ? sequence : 0;
     }
 
     public string ReadClipboardText(uint? sequenceBeforeCopy, CancellationToken token)

@@ -2,7 +2,7 @@ namespace ShiKe.Tools.Craft;
 
 /// <summary>
 /// Mode2 的持续 Shift 会话：只在开始时选定常驻通货，配对操作由 Alt 临时切换。
-/// 每个使用回调必须先确认本次物品转换；复制失败直接停止，不额外补用通货。
+/// 各通货回调负责确认物品结果，失败时结束会话并释放 Shift。
 /// </summary>
 internal static class Mode2PairedCurrencyLoop
 {

@@ -96,10 +96,10 @@ var tests = new (string Name, Action Run)[]
     ("庄园工艺沿用可配置命中数且不显示通货", HarvestChecks.HarvestRulesUseConfiguredHits),
     ("庄园工艺模式可以通过rules.json存储校验", HarvestChecks.HarvestModeRoundTripsThroughStorage),
     ("庄园工艺命中即停止转换", HarvestLoopChecks.MatchedItemStopsLoop),
-    ("庄园工艺连续同结果达到阈值即停", HarvestLoopChecks.IdenticalResultsStopAtThreshold),
+    ("庄园工艺首份结果建立比较基线", HarvestLoopChecks.FirstResultEstablishesBaseline),
     ("庄园工艺复制失败立即停止", HarvestLoopChecks.CopyFailureStopsImmediately),
     ("庄园工艺取消后不再转换", HarvestLoopChecks.CancellationStopsBeforeNextConversion),
-    ("庄园工艺交替结果重置连续计数", HarvestLoopChecks.DifferentResultsResetIdenticalCounter),
+    ("庄园工艺交替结果依次成为比较基线", HarvestLoopChecks.DifferentResultsBecomeTheNextBaseline),
     ("庄园工艺通货不可能命中时第一次就停", HarvestLoopChecks.CurrencyWithImpossibleHitCountStopsAfterFirstConversion),
     ("庄园工艺通货名称命中次池时正常成功", HarvestLoopChecks.CurrencyNameMatchingSecondaryRuleSucceeds),
     ("庄园工艺循环复用Core判定并复制工艺区域", HarvestAsyncUsesAreaSlotAndLoop),
@@ -201,8 +201,8 @@ var tests = new (string Name, Action Run)[]
     ("Mode2停止后不执行下一次改造", CraftLoopChecks.Mode2CancelledBeforeReadDoesNotRoll),
     ("Mode2复制中取消不误报成功", CraftLoopChecks.Mode2CancelledAfterReadDoesNotReportSuccess),
     ("Mode2复制异常不追加通货操作", CraftLoopChecks.Mode2CopyFailureDoesNotRetryCurrency),
-    ("仅 Mode1/2 破碎蓝装改造允许相同结果", CraftLoopChecks.UnchangedAlterationRequiresFracturedMagicInMode1Or2),
-    ("破碎蓝装改造相同只补抄一次，常规转换校验照常", CraftAuditFixChecks.FracturedAlterationRepeatsOnlyOneSuccessfulCopy),
+    ("独立分裂标记与破碎词缀头均识别破碎", CraftLoopChecks.FracturedMarkersIdentifyTheItem),
+    ("破碎蓝装改造首份变化仍立即确认", () => WithTempDirectory(CraftFlowChecks.FracturedAlterationAcceptsFirstChangedCopy)),
     ("Mode2 破碎词缀占用真实词缀位", CraftLoopChecks.Mode2FracturedAffixesControlAugmentation),
     ("快捷改造增幅保持同一Shift会话", Mode2ShortcutChecks.AlterationAugmentationKeepsOneShiftSession),
     ("快捷改造两词缀完成不误用增幅", Mode2ShortcutChecks.TwoAffixesFinishWithoutAugmentation),
@@ -241,6 +241,10 @@ var tests = new (string Name, Action Run)[]
     ("停机诊断连续同文在错误事件前落盘", () => WithTempDirectory(CraftFlowChecks.StopDiagnosticsCapturesSameTextBeforeError)),
     ("停机诊断跳过命中、稀有度不符和空复制", () => WithTempDirectory(CraftFlowChecks.StopDiagnosticsSkipsOtherOutcomes)),
     ("首次合格变化在第十一读仍归原击", () => WithTempDirectory(CraftFlowChecks.EleventhReadConfirmsWithoutReclick)),
+    ("各模式步骤空读夹同文后用原动作恢复", () => WithTempDirectory(CraftFlowChecks.EveryStepRecoversWithItsOwnInput)),
+    ("全同文在第二十窗软停", () => WithTempDirectory(CraftFlowChecks.ConstantTextStopsOnTheTwentiethWindow)),
+    ("补点前复查保护命中并拒绝异常", () => WithTempDirectory(CraftFlowChecks.RecoveryRecheckPreventsAnExtraClick)),
+    ("恢复提示后停键或失焦不排入输入", () => WithTempDirectory(CraftFlowChecks.StopAtRecoveryNoticeQueuesNoInput)),
     ("首读与报告写入失败保持原动作次数", () => WithTempDirectory(CraftFlowChecks.FirstReadAndReportWriteFailureKeepActionCounts)),
     ("Mode2 完整洗装流程保持 Shift 和备用复制", () => WithTempDirectory(CraftFlowChecks.Mode2ReusesAltCopyDuringShift)),
     ("词缀证据统计全部属性头并独立于破碎开关", CraftLoopChecks.AffixEvidenceCountsAllHeadersBeforeFracturedFiltering),
@@ -1428,7 +1432,7 @@ static void HarvestAsyncUsesAreaSlotAndLoop()
     var root = FindProjectRoot();
     var engine = File.ReadAllText(Path.Combine(root, "Tools", "Craft", "CraftRun.cs"));
     var start = engine.IndexOf("private async Task HarvestAsync", StringComparison.Ordinal);
-    var end = engine.IndexOf("private async Task ClickHarvestBenchAsync", StringComparison.Ordinal);
+    var end = engine.IndexOf("private Task ClickHarvestBenchAsync", StringComparison.Ordinal);
     True(start >= 0 && end > start, "必须能定位 HarvestAsync 方法体");
     var body = engine[start..end];
     True(body.Contains("HarvestLoop.RunAsync(", StringComparison.Ordinal),

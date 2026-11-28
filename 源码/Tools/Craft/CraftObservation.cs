@@ -2,7 +2,7 @@ namespace ShiKe.Tools.Craft;
 
 internal enum CraftObservationOutcome { Accepted, Unchanged, Failed }
 
-internal enum CraftWindowStopTrigger { ObservationBudget, RejectionLimit }
+internal enum CraftWindowStopTrigger { ObservationBudget, RejectionLimit, IncompatibleItem }
 
 internal readonly record struct CraftObservationWindow(int Attempts, int Same, int Empty, int Different,
     CraftWindowStopTrigger StopTrigger, long ElapsedMs, int BudgetMs, int RejectionLimit);

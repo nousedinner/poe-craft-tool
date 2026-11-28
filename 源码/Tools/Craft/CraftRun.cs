@@ -15,12 +15,27 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     Action<CraftRun, string, bool> statusUpdated, Action<CraftRun, CancellationToken> completed,
     Action<Mode3DiagnosticSample> recordMode3Miss)
 {
+    internal const int RequiredSameCopies = 2;
+    internal const int ReselectAtWindow = 1;
+    internal const int StallWindowLimit = 20;
+
     private static readonly CraftTimingProfile Timing = CraftTimingProfile.Default;
     private readonly ICraftEnvironment _environment = environment;
     private readonly CraftCopyPreference? _copyPreference = request.Rules.Mode is
         CraftMode.Single or CraftMode.AltAug or CraftMode.AltAugRegal ? new CraftCopyPreference() : null;
     private string? _activeCurrency;
     private Point _activeCurrencyCoordinate;
+
+    private sealed record CraftStep(string Label, string? Currency, CraftCurrencyOperation Operation, string CopySlot,
+        Func<CraftInputWindow, CancellationToken, Task> Click,
+        Func<CraftInputWindow, CancellationToken, Task>? Reselect,
+        Func<CraftItemSnapshot, bool>? PreserveMatch = null);
+
+    private readonly record struct CraftRecheck(CraftItemSnapshot? Item, bool Changed, string? Issue = null,
+        CraftTransitionCheck? AffixEvidence = null)
+    {
+        internal bool Valid => Item is not null && Issue is null && AffixEvidence is null;
+    }
 
     internal CraftRunRequest Request { get; } = request;
     internal CraftRunMeasurement Measurement { get; } = new();
@@ -61,12 +76,14 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
     // ── 低层操作（对齐 auto_operator.py）──
 
-    private async Task AwaitForegroundAsync(CancellationToken token)
+    private async Task AwaitForegroundAsync(CancellationToken token, CraftInputWindow? window = null)
     {
-        if (_environment.IsTargetForeground()) return;
+        token.ThrowIfCancellationRequested();
+        if (_environment.IsTargetForeground(window)) return;
+        if (window is { Recovery: true }) throw new InputSimulationException(CraftInputWindow.LostForegroundMessage);
         ReportStatus($"⏳ 等待切换至游戏窗口（{_environment.TargetProcess}）...");
         Measurement.PauseForeground();
-        var wait = await _environment.WaitForTargetForegroundAsync(token);
+        var wait = await _environment.WaitForTargetForegroundAsync(token, window);
         Measurement.ResumeForeground();
         if (!wait.ShiftWasHeld) return;
 
@@ -78,21 +95,21 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                  $"({_activeCurrencyCoordinate.X},{_activeCurrencyCoordinate.Y}) 并恢复 Shift");
         await _environment.ReleaseAllKeysAsync(token);
         await _environment.RightClickAsync((int)_activeCurrencyCoordinate.X,
-            (int)_activeCurrencyCoordinate.Y, token);
+            (int)_activeCurrencyCoordinate.Y, token, window);
         await Task.Delay(200, token);
-        await _environment.HoldShiftAsync(token);
+        await _environment.HoldShiftAsync(token, window);
     }
 
     /// <summary>
     /// 选择一类通货。所有模式共用同一条安全路径，避免 Ctrl/Alt/Shift 残留令右键失效。
     /// 固定附加 0.2s 等待来自旧版实机经验，确保通货已附着到光标。
     /// </summary>
-    private async Task SelectCurrencyAsync(string currency, Point coordinate, CancellationToken token)
+    private async Task SelectCurrencyAsync(string currency, Point coordinate, CancellationToken token, CraftInputWindow? window = null)
     {
-        await AwaitForegroundAsync(token);
+        await AwaitForegroundAsync(token, window);
         await _environment.ReleaseAllKeysAsync(token);
         _environment.Log($"[引擎] 选择通货开始: {currency} ({coordinate.X},{coordinate.Y})");
-        await _environment.RightClickAsync((int)coordinate.X, (int)coordinate.Y, token);
+        await _environment.RightClickAsync((int)coordinate.X, (int)coordinate.Y, token, window);
         await Task.Delay(200, token);
         _activeCurrency = currency;
         _activeCurrencyCoordinate = coordinate;
@@ -101,26 +118,28 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
     // 所有模式的复制尝试共用同一退避与预算。调用方负责判断何时接受物品或提前停止。
     private async IAsyncEnumerable<(string? Text, bool AlternatePending)> CopyAttemptsAsync(string slot,
-        Stopwatch stopwatch, int timeoutMs, int firstWaitMs, bool isBaseline, [EnumeratorCancellation] CancellationToken token)
+        Stopwatch stopwatch, int timeoutMs, int firstWaitMs, bool isBaseline, [EnumeratorCancellation] CancellationToken token,
+        CraftInputWindow? window = null, Func<bool>? requireSequence = null)
     {
         _copyPreference?.BeginItemRead();
         if (firstWaitMs > 0) await Task.Delay(firstWaitMs, token);
         while (stopwatch.ElapsedMilliseconds < timeoutMs)
         {
             token.ThrowIfCancellationRequested();
-            var text = await TryCopyClipboardOnceAsync(CraftStateSync.CopyAttemptTimeoutMs, slot, isBaseline, token);
+            var text = await TryCopyClipboardOnceAsync(slot, isBaseline, token, window, requireSequence?.Invoke() == true);
             yield return (text, _copyPreference?.IsTryingAlternate(_environment.IsShiftHeld, isBaseline) == true);
             if (stopwatch.ElapsedMilliseconds >= timeoutMs) yield break;
             await Task.Delay(CraftStateSync.RetryBackoffMs, token);
         }
     }
 
-    private async Task<string?> TryCopyClipboardOnceAsync(int timeoutMs, string slot, bool isBaseline, CancellationToken token)
+    private async Task<string?> TryCopyClipboardOnceAsync(string slot, bool isBaseline, CancellationToken token,
+        CraftInputWindow? window, bool requireSequence)
     {
-        await AwaitForegroundAsync(token);
+        await AwaitForegroundAsync(token, window);
         Measurement.CopyAttempt();
         var item = Request.Coordinates[slot];
-        await _environment.MoveToAsync((int)item.X, (int)item.Y, Timing.ItemMovementMs, token);
+        await _environment.MoveToAsync((int)item.X, (int)item.Y, Timing.ItemMovementMs, token, window);
         if (!_environment.TryClearClipboard(token))
         {
             Measurement.EmptyCopy();
@@ -128,6 +147,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         }
 
         var copyPreference = _copyPreference;
+        var checkSequence = requireSequence || copyPreference is not null;
         var shiftHeld = copyPreference is not null && _environment.IsShiftHeld;
         var withAlt = copyPreference?.UseAlt(shiftHeld, isBaseline) == true;
         var shortcut = withAlt ? "Ctrl+Alt+C" : "Ctrl+C";
@@ -136,18 +156,18 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
         var stopwatch = Stopwatch.StartNew();
         var sequenceBeforeCopy = await _environment.CopyItemTextAsync(Timing.CopyBeforeMs, Timing.CopyAfterMs,
-            withAlt, captureClipboardSequence: copyPreference is not null, token);
-        if (copyPreference is not null && sequenceBeforeCopy == 0)
+            withAlt, captureClipboardSequence: checkSequence, token, window);
+        if (checkSequence && sequenceBeforeCopy == 0)
         {
             _environment.Log("[剪贴板] 发键前无法读取剪贴板写入序号，本次未发送复制快捷键");
             Measurement.EmptyCopy();
             return null;
         }
-        while (stopwatch.ElapsedMilliseconds < timeoutMs)
+        while (stopwatch.ElapsedMilliseconds < CraftStateSync.CopyAttemptTimeoutMs)
         {
             token.ThrowIfCancellationRequested();
             Measurement.ClipboardRead();
-            var text = _environment.ReadClipboardText(copyPreference is null ? null : sequenceBeforeCopy, token);
+            var text = _environment.ReadClipboardText(checkSequence ? sequenceBeforeCopy : null, token);
             if (ClipboardHelper.IsItemText(text))
             {
                 var withoutHeaders = copyPreference is not null && (shiftHeld || isBaseline) &&
@@ -164,7 +184,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         }
 
         copyPreference?.RecordAttempt(receivedFreshItem: false, shiftHeld, isBaseline);
-        var sequenceInfo = copyPreference is null
+        var sequenceInfo = !checkSequence
             ? "" : $", seqBefore={sequenceBeforeCopy}, seqNow={_environment.ReadClipboardSequenceNumber()}";
         _environment.Log($"[剪贴板] 本次复制未收到物品文本: {stopwatch.ElapsedMilliseconds}ms, shortcut={shortcut}{sequenceInfo}");
         Measurement.EmptyCopy();
@@ -204,7 +224,12 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                              $"total={stopwatch.ElapsedMilliseconds}ms, attempts={attempts}, {captured.Length} chars");
             var snapshot = CreateItemSnapshot(captured);
             if (isBaseline) Measurement.RecordBaseline(captured);
-            else Measurement.ConfirmTransition(captured);
+            else
+            {
+                // 庄园首击没有比较基线，但这份观察仍可参与匹配。
+                Measurement.RecordUnchangedResult(captured);
+                Measurement.RecordBaseline(captured);
+            }
             return snapshot;
         }
 
@@ -217,90 +242,95 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             : $"{context}连续复制物品信息失败（{timeoutMs}ms）；已安全停止，请确认鼠标位于{location}");
     }
 
-    internal async Task<CraftObservation> WaitForExpectedTransitionAsync(CraftItemSnapshot baseline,
-        CraftCurrencyOperation operation, string operationLabel, CancellationToken token, bool startedOnFracturedItem = false)
+    private async Task<CraftObservation> WaitForExpectedTransitionAsync(CraftItemSnapshot baseline,
+        CraftStep step, CraftInputWindow window, CancellationToken token)
     {
         var timeoutMs = CraftStateSync.CalculateChangeTimeoutMs(Request.DelayMs);
         var stopwatch = Stopwatch.StartNew();
         var attempts = 0;
-        var rejectedCopies = 0;
+        var sameCopies = 0;
+        var differentRejectedCopies = 0;
         var emptyCopies = 0;
-        var anyChange = operation == CraftCurrencyOperation.AnyChange;
+        var rejectionLimit = Math.Max(1, Request.ExhaustionThreshold);
         var before = baseline.State;
         var lastReason = "未收到有效物品文本";
         CraftTransitionCheck? affixEvidence = null;
         CraftItemSnapshot? rejectedItem = null;
         CraftItemSnapshot? acceptedWithoutHeaders = null;
-        var allowUnchanged = startedOnFracturedItem &&
-            CraftStateSync.CanAcceptUnchangedAlteration(Request.Rules.Mode, operation, baseline);
-        var sameCopies = 0;
-        var differentRejectedCopies = 0;
+        var stopForAffixIssue = false;
         var stopTrigger = CraftWindowStopTrigger.ObservationBudget;
+        var sequenceRequired = false;
+        Func<bool>? requireSequence = step.CopySlot == CraftSlot.HarvestArea ? () => sequenceRequired : null;
 
-        var rejectionLimit = Math.Max(1, Request.ExhaustionThreshold);
-        await foreach (var (candidate, alternatePending) in CopyAttemptsAsync(CraftSlot.Item, stopwatch, timeoutMs,
-                           Timing.FirstWaitMs(Request.DelayMs), isBaseline: false, token))
+        await foreach (var (candidate, alternatePending) in CopyAttemptsAsync(step.CopySlot, stopwatch, timeoutMs,
+                           Timing.FirstWaitMs(Request.DelayMs), isBaseline: false, token, window, requireSequence))
         {
+            token.ThrowIfCancellationRequested();
             attempts++;
             if (candidate is null)
             {
                 emptyCopies++;
-                if (!alternatePending && acceptedWithoutHeaders is not null) return Confirm(acceptedWithoutHeaders);
-                if (!alternatePending && differentRejectedCopies > 0 && rejectedCopies >= rejectionLimit)
-                {
-                    stopTrigger = CraftWindowStopTrigger.RejectionLimit;
-                    break;
-                }
-                continue;
-            }
-
-            var changed = baseline.HasChangedTo(candidate);
-            var observed = changed ? CreateItemSnapshot(candidate) : baseline;
-            var after = observed.State;
-            var check = CraftStateSync.CheckTransition(operation, before, after, changed, observed.Parsed);
-            // 读到变化后恢复常规校验。只有相同状态的有效复制才计入破碎装备的短复查。
-            if (changed) allowUnchanged = false;
-            if (check.Accepted)
-            {
-                if (!alternatePending) return Confirm(observed);
-                acceptedWithoutHeaders = observed;
-                continue;
-            }
-
-            if (!changed) sameCopies++;
-            if (allowUnchanged && sameCopies == 2)
-            {
-                token.ThrowIfCancellationRequested();
-                _environment.Log($"[同步] {operationLabel} 后两次有效复制均为相同的破碎装备，按当前词缀判定: " +
-                                 $"total={stopwatch.ElapsedMilliseconds}ms, attempts={attempts}, empty={emptyCopies}");
-                Measurement.RecordUnchangedResult(baseline.Text);
-                return CraftObservation.Accepted(baseline);
-            }
-
-            rejectedCopies++;
-            if (changed) differentRejectedCopies++;
-            Measurement.RejectCopy(unchanged: !changed);
-            if (IsAffixHeaderIssue(check.Reason))
-            {
-                if (affixEvidence is null) rejectedItem = observed;
-                affixEvidence ??= check;
-                lastReason = DescribeAffixHeaderIssue(check.Reason);
             }
             else
             {
-                if (changed) rejectedItem ??= observed;
-                if (changed)
-                    lastReason = $"状态转换不符合 {operation}：{before.Rarity}/{before.ExplicitAffixCount} → {after.Rarity}/{after.ExplicitAffixCount}";
+                var changed = baseline.HasChangedTo(candidate);
+                if (!changed && requireSequence is not null && !sequenceRequired)
+                {
+                    // 庄园常规路径沿用 Ctrl+C。首份同文只是迹象，后续必须验证写入序号。
+                    sequenceRequired = true;
+                    continue;
+                }
+                var observed = changed ? CreateItemSnapshot(candidate) : baseline;
+                var after = observed.State;
+                var check = CraftStateSync.CheckTransition(step.Operation, before, after, changed, observed.Parsed);
+                var badHeader = IsAffixHeaderIssue(check.Reason);
+                if (check.Accepted && !badHeader && !observed.IsCorrupted)
+                {
+                    if (!alternatePending) return Confirm(observed);
+                    acceptedWithoutHeaders = observed;
+                    continue;
+                }
+
+                if (changed) differentRejectedCopies++;
+                else sameCopies++;
+                Measurement.RejectCopy(unchanged: !changed);
+                if (changed && observed.IsCorrupted)
+                {
+                    rejectedItem = observed;
+                    affixEvidence = null;
+                    lastReason = "读到已污染物品";
+                    stopTrigger = CraftWindowStopTrigger.IncompatibleItem;
+                    acceptedWithoutHeaders = null;
+                    break;
+                }
+                if (badHeader)
+                {
+                    if (affixEvidence is null) rejectedItem = observed;
+                    affixEvidence ??= check;
+                    lastReason = DescribeAffixHeaderIssue(check.Reason);
+                    stopForAffixIssue |= check.Accepted;
+                }
+                else if (changed && affixEvidence is null)
+                {
+                    rejectedItem ??= observed;
+                    lastReason = $"状态转换不符合 {step.Operation}：{before.Rarity}/{before.ExplicitAffixCount} → {after.Rarity}/{after.ExplicitAffixCount}";
+                }
                 else if (differentRejectedCopies == 0)
+                {
                     lastReason = "完整物品文本仍与点击前相同";
+                }
+                _environment.Log($"[同步] {step.Label} 尚未观察到预期转换: total={stopwatch.ElapsedMilliseconds}ms, " +
+                                 $"attempt={attempts}, reason={lastReason}");
             }
-            _environment.Log(anyChange
-                ? $"[同步] Mode1 仍为点击前状态: total={stopwatch.ElapsedMilliseconds}ms, attempt={attempts}"
-                : $"[同步] {operationLabel} 尚未观察到预期转换: total={stopwatch.ElapsedMilliseconds}ms, " +
-                  $"attempt={attempts}, reason={lastReason}");
+
             if (alternatePending) continue;
             if (acceptedWithoutHeaders is not null) return Confirm(acceptedWithoutHeaders);
-            if (differentRejectedCopies > 0 && rejectedCopies >= rejectionLimit)
+            if (stopForAffixIssue)
+            {
+                stopTrigger = CraftWindowStopTrigger.IncompatibleItem;
+                break;
+            }
+            if (differentRejectedCopies > 0 && sameCopies + differentRejectedCopies >= rejectionLimit)
             {
                 stopTrigger = CraftWindowStopTrigger.RejectionLimit;
                 break;
@@ -311,19 +341,10 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         token.ThrowIfCancellationRequested();
         Measurement.SyncFailed();
         var elapsedMs = stopwatch.ElapsedMilliseconds;
-        if (anyChange)
-        {
-            _environment.Log($"[同步] Mode1 等待状态变化超时: total={elapsedMs}ms, " +
-                             $"attempts={attempts}, unchanged={sameCopies}, empty={emptyCopies}, stop={stopTrigger}");
-        }
-        else
-        {
-            _environment.Log($"[同步] {operationLabel} 状态转换确认失败: total={elapsedMs}ms, " +
-                             $"attempts={attempts}, rejected={rejectedCopies}, empty={emptyCopies}, " +
-                             $"reason={affixEvidence?.Reason.ToString() ?? lastReason}, stop={stopTrigger}");
-        }
-
-        var outcome = sameCopies >= 2 && differentRejectedCopies == 0
+        _environment.Log($"[同步] {step.Label} 状态转换确认失败: total={elapsedMs}ms, attempts={attempts}, " +
+                         $"same={sameCopies}, different={differentRejectedCopies}, empty={emptyCopies}, " +
+                         $"reason={affixEvidence?.Reason.ToString() ?? lastReason}, stop={stopTrigger}");
+        var outcome = sameCopies >= RequiredSameCopies && differentRejectedCopies == 0
             ? CraftObservationOutcome.Unchanged : CraftObservationOutcome.Failed;
         return new(outcome, null, new(attempts, sameCopies, emptyCopies, differentRejectedCopies,
             stopTrigger, elapsedMs, timeoutMs, rejectionLimit), lastReason, rejectedItem, affixEvidence);
@@ -332,46 +353,166 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         {
             token.ThrowIfCancellationRequested();
             var after = observed.State;
-            _environment.Log(anyChange
-                ? $"[同步] Mode1 物品状态已变化: total={stopwatch.ElapsedMilliseconds}ms, " +
-                  $"attempts={attempts}, unchanged={rejectedCopies}, empty={emptyCopies}"
-                : $"[同步] {operationLabel} 状态转换已确认: {before.Rarity}/{before.ExplicitAffixCount}→" +
-                  $"{after.Rarity}/{after.ExplicitAffixCount}, total={stopwatch.ElapsedMilliseconds}ms, " +
-                  $"attempts={attempts}, rejected={rejectedCopies}, empty={emptyCopies}");
+            _environment.Log($"[同步] {step.Label} 状态转换已确认: {before.Rarity}/{before.ExplicitAffixCount}→" +
+                             $"{after.Rarity}/{after.ExplicitAffixCount}, total={stopwatch.ElapsedMilliseconds}ms, " +
+                             $"attempts={attempts}, rejected={sameCopies + differentRejectedCopies}, empty={emptyCopies}");
             Measurement.ConfirmTransition(observed.Text);
             return CraftObservation.Accepted(observed);
         }
     }
 
-    private async Task<CraftItemSnapshot> ReadTransitionOrStopAsync(CraftItemSnapshot baseline,
-        CraftCurrencyOperation operation, string operationLabel, CancellationToken token, bool startedOnFracturedItem = false)
+    private async Task<CraftItemSnapshot> ExecuteStepWithRecoveryAsync(CraftItemSnapshot baseline, CraftStep step,
+        CancellationToken token)
     {
-        var observation = await WaitForExpectedTransitionAsync(baseline, operation, operationLabel, token, startedOnFracturedItem);
-        if (observation.Item is { } item) return item;
-        if (UseCount > 0 && observation.CanCaptureDiagnostic)
+        var window = new CraftInputWindow();
+        var unchangedWindows = 0;
+        (int ClickNumber, CraftObservation Observation)? diagnostic = null;
+        try
         {
-            var diagnosticStarted = Stopwatch.GetTimestamp();
-            await StopDiagnostics.CaptureAsync(_environment, Request, UseCount, _activeCurrency ?? Request.Rules.SingleCurrency,
-                operation == CraftCurrencyOperation.AnyChange ? "Mode1" : operationLabel, operation, baseline,
-                observation.Window, observation.Reason!, CreateItemSnapshot, token);
-            Measurement.ExcludeDiagnosticTime(Stopwatch.GetElapsedTime(diagnosticStarted).TotalMilliseconds);
+            while (true)
+            {
+                await SendStepClickAsync(step, window, token);
+                var observation = await WaitForExpectedTransitionAsync(baseline, step, window, token);
+                if (observation.Item is { } accepted) return accepted;
+                if (observation.CanCaptureDiagnostic) diagnostic = (UseCount, observation);
+                if (observation.Outcome != CraftObservationOutcome.Unchanged)
+                    throw CreateObservationFailure(baseline, step, observation);
+
+                unchangedWindows++;
+                window.StartRecovery();
+                RequireRecoveryForeground(window, token);
+                if (step.PreserveMatch?.Invoke(baseline) == true)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Measurement.RecordUnchangedResult(baseline.Text);
+                    return baseline;
+                }
+                if (unchangedWindows == StallWindowLimit)
+                    throw new InvalidOperationException(
+                        $"{step.Label}连续 {StallWindowLimit} 次点击均未观察到物品变化，已停止。请核对当前物品和操作位置。");
+
+                if (RecoveryItemIssue(step, baseline, beforeClick: true) is { } issue)
+                    throw new InvalidOperationException($"{step.Label}无法复核当前物品（{issue}），已停止");
+
+                if (unchangedWindows == ReselectAtWindow)
+                {
+                    var action = step.Reselect is null ? "正在复核工艺区域" : "正在重选并复核装备";
+                    ReportStatus($"{step.Label}未观察到变化，{action}…", force: true);
+                    RequireRecoveryForeground(window, token);
+                    if (step.Reselect is { } reselect) await reselect(window, token);
+                }
+
+                var recheck = await RecheckBeforeClickAsync(baseline, step, window, token);
+                if (!recheck.Changed) continue;
+                Measurement.ConfirmTransition(recheck.Item.Text);
+                _environment.Log($"[同步] {step.Label}补点前复查已确认原击的变化");
+                return recheck.Item;
+            }
         }
-        token.ThrowIfCancellationRequested();
-        throw CreateObservationFailure(baseline, operationLabel, observation);
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            var foregroundLost = window is { Recovery: true, LostForeground: true };
+            if (diagnostic is { } evidence && !token.IsCancellationRequested)
+            {
+                var diagnosticStarted = Stopwatch.GetTimestamp();
+                await StopDiagnostics.CaptureAsync(_environment, Request, evidence.ClickNumber,
+                    step.Currency, step.Label, step.Operation, step.CopySlot, window, baseline,
+                    evidence.Observation.Window, evidence.Observation.Reason!, CreateItemSnapshot, token);
+                Measurement.ExcludeDiagnosticTime(Stopwatch.GetElapsedTime(diagnosticStarted).TotalMilliseconds);
+            }
+            token.ThrowIfCancellationRequested();
+            if (foregroundLost)
+                throw new InputSimulationException(CraftInputWindow.LostForegroundMessage);
+            throw;
+        }
     }
 
-    private InvalidOperationException CreateObservationFailure(CraftItemSnapshot baseline,
-        string operationLabel, CraftObservation observation)
+    private async Task<(CraftItemSnapshot Item, bool Changed)> RecheckBeforeClickAsync(CraftItemSnapshot baseline,
+        CraftStep step, CraftInputWindow window, CancellationToken token)
+    {
+        _copyPreference?.BeginItemRead();
+        var first = Check(await TryCopyClipboardOnceAsync(step.CopySlot, isBaseline: false, token, window, requireSequence: true));
+        var result = first;
+        if (_copyPreference?.IsTryingAlternate(_environment.IsShiftHeld) == true)
+        {
+            await Task.Delay(CraftStateSync.RetryBackoffMs, token);
+            var alternate = Check(await TryCopyClipboardOnceAsync(step.CopySlot, isBaseline: false, token, window, requireSequence: true));
+            if ((alternate.Valid && alternate.Changed) || first.Item is null ||
+                (first.Valid && alternate.Item is not null && (!first.Changed || !alternate.Valid)))
+                result = alternate;
+        }
+        RequireRecoveryForeground(window, token);
+
+        var location = step.CopySlot == CraftSlot.HarvestArea ? "工艺区域" : "装备";
+        if (result.Item is null)
+            throw new InvalidOperationException($"{step.Label}复查{location}时未收到新写入的有效物品文本，已停止");
+        if (result.AffixEvidence is { } evidence)
+            throw CreateAffixTransitionFailure($"{step.Label}复查", baseline.State.Rarity, evidence.ExpectedRarity,
+                evidence.Reason, result.Item);
+        if (result.Issue is { } issue)
+            throw new InvalidOperationException($"{step.Label}复查{location}发现{issue}，已停止");
+        return (result.Item, result.Changed);
+
+        CraftRecheck Check(string? candidate)
+        {
+            if (candidate is null) return default;
+            var changed = baseline.HasChangedTo(candidate);
+            var item = changed ? CreateItemSnapshot(candidate) : baseline;
+            var check = CraftStateSync.CheckTransition(step.Operation, baseline.State, item.State, changed, item.Parsed);
+            var headerIssue = check.Reason;
+            if (step.Currency is not (null or Currency.Custom) && item.Parsed.Rarity is ItemRarity.Magic or ItemRarity.Rare)
+                headerIssue = CraftDecisions.GetAffixHeaderIssue(item.Parsed);
+            if (IsAffixHeaderIssue(headerIssue))
+            {
+                // 备用键若取到合格变化，可以替代首份证据。失败仅在最终裁决时记录。
+                return new(item, changed, AffixEvidence: check with
+                {
+                    Reason = headerIssue,
+                    ExpectedRarity = check.ExpectedRarity == ItemRarity.Unknown ? item.State.Rarity : check.ExpectedRarity,
+                });
+            }
+            var issue = RecoveryItemIssue(step, item, beforeClick: !changed);
+            if (issue is null && changed && !check.Accepted)
+                issue = $"状态转换不符合 {step.Operation}（{check.Reason}）";
+            return new(item, changed, issue);
+        }
+    }
+
+    private void RequireRecoveryForeground(CraftInputWindow window, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!_environment.IsTargetForeground(window))
+            throw new InputSimulationException(CraftInputWindow.LostForegroundMessage);
+        token.ThrowIfCancellationRequested();
+    }
+
+    private static string? RecoveryItemIssue(CraftStep step, CraftItemSnapshot item, bool beforeClick)
+    {
+        if (item.IsCorrupted) return "当前物品已污染";
+        var validRarity = step.Currency switch
+        {
+            Currency.Chaos => item.State.Rarity == ItemRarity.Rare,
+            Currency.Alteration => item.State.Rarity == ItemRarity.Magic,
+            _ => true,
+        };
+        return !validRarity || (beforeClick && !CraftStateSync.CanApplyOperation(step.Operation, item.State))
+            ? $"稀有度或显式词缀数量不适用（{item.State.Rarity}/{item.State.ExplicitAffixCount}）" : null;
+    }
+
+    private InvalidOperationException CreateObservationFailure(CraftItemSnapshot baseline, CraftStep step, CraftObservation observation)
     {
         var window = observation.Window;
         if (window.Same + window.Different == 0)
-            return new($"{operationLabel}后连续复制物品信息失败（{window.BudgetMs}ms）；已安全停止，请确认鼠标位于装备上");
+        {
+            var location = step.CopySlot == CraftSlot.HarvestArea ? "工艺区域" : "装备上";
+            return new($"{step.Label}后连续复制物品信息失败（{window.BudgetMs}ms）；已安全停止，请确认鼠标位于{location}");
+        }
         if (window.Same == 1 && window.Different == 0)
-            return new($"{operationLabel}后只读到一份有效同文，无法确认当前物品状态；已停止");
+            return new($"{step.Label}后只读到一份有效同文，无法确认当前物品状态；已停止");
         if (observation.AffixEvidence is { } evidence)
-            return CreateAffixTransitionFailure(operationLabel, baseline.State.Rarity, evidence.ExpectedRarity,
+            return CreateAffixTransitionFailure(step.Label, baseline.State.Rarity, evidence.ExpectedRarity,
                 evidence.Reason, observation.RejectedItem!);
-        return new($"{operationLabel}后未观察到预期物品变化（{observation.Reason}）；已安全停止，未继续使用其他通货");
+        return new($"{step.Label}后未观察到预期物品变化（{observation.Reason}）；已安全停止，未继续使用其他通货");
     }
 
     private static bool IsAffixHeaderIssue(CraftTransitionReason reason)
@@ -434,26 +575,43 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         return lines.Length == 0 ? "(无)" : string.Join(" ‖ ", lines);
     }
 
-    private async Task ClickItemAsync(Point itemCoord, CancellationToken token)
+    private CraftStep CurrencyStep(string currency, CraftCurrencyOperation operation, string? label = null,
+        string? pairedWith = null, Func<CraftItemSnapshot, bool>? preserveMatch = null)
     {
-        token.ThrowIfCancellationRequested();
-        Measurement.BeginClick(_activeCurrency is null ? "未确认通货" : Currency.Label(_activeCurrency));
-        await _environment.ShiftClickAsync((int)itemCoord.X, (int)itemCoord.Y,
-            Timing.ItemMovementMs, token);
-        Measurement.ClickSent();
+        var item = Request.Coordinates[CraftSlot.Item];
+        var resident = pairedWith ?? currency;
+        var currencyCoordinate = Request.Coordinates[resident];
+        return new(label ?? Currency.Label(currency), currency, operation, CraftSlot.Item,
+            pairedWith is null
+                ? (window, token) => _environment.ShiftClickAsync((int)item.X, (int)item.Y, Timing.ItemMovementMs, token, window)
+                : (window, token) => _environment.ShiftAltClickAsync((int)item.X, (int)item.Y, Timing.ItemMovementMs, token, window),
+            async (window, token) =>
+            {
+                await SelectCurrencyAsync(resident, currencyCoordinate, token, window);
+                await _environment.HoldShiftAsync(token, window);
+            }, preserveMatch);
     }
 
-    private async Task ClickMode2PairedCurrencyAsync(string currency, Point itemCoord, CancellationToken token)
+    private async Task SendStepClickAsync(CraftStep step, CraftInputWindow window, CancellationToken token)
     {
-        await AwaitForegroundAsync(token);
-        token.ThrowIfCancellationRequested();
-        Measurement.BeginClick(Currency.Label(currency));
-        await _environment.ShiftAltClickAsync((int)itemCoord.X, (int)itemCoord.Y,
-            Timing.ItemMovementMs, token);
-        Measurement.ClickSent();
-        // 常驻通货保持改造/点金，前台恢复时重选它，不能重选 Alt 配对通货。
+        await AwaitForegroundAsync(token, window);
+        var sentBefore = window.ClicksSent;
+        Measurement.BeginClick(step.Label);
+        try { await step.Click(window, token); }
+        finally
+        {
+            if (window.ClicksSent > sentBefore)
+            {
+                UseCount++;
+                Measurement.ClickSent();
+            }
+        }
     }
 
+    private bool MeetsFinalRules(CraftItemSnapshot item) => AffixEngine.CheckAffixes(item.Parsed, Request.Rules)
+        .MeetsFinalRules(Request.Rules);
+
+    private bool MeetsRareFinalRules(CraftItemSnapshot item) => item.State.Rarity == ItemRarity.Rare && MeetsFinalRules(item);
 
     internal void ReportStatus(string text, bool force = false) => statusUpdated(this, text, force);
 
@@ -476,20 +634,16 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         // 启动时的装备可能已命中，但 Mode 1 的产品语义是 F5 后仍先使用一次通货。
         // 因此此处只建立点击前基线，不调用 CheckItem。
         var baseline = await CopyBaselineWithRetryAsync("Mode1", token);
-        var startedOnFracturedItem = Request.Rules.SingleCurrency == Currency.Alteration &&
-            CraftStateSync.CanAcceptUnchangedAlteration(Request.Rules.Mode, CraftCurrencyOperation.Alteration, baseline);
+        // 原版仅在启动物品是有效的破碎蓝装时为单通货改造启用专门的转换校验。
+        var operation = Request.Rules.SingleCurrency == Currency.Alteration && baseline.Parsed.IsFractured &&
+                        !baseline.IsCorrupted && baseline.State is { Rarity: ItemRarity.Magic, ExplicitAffixCount: 1 or 2 }
+            ? CraftCurrencyOperation.Alteration : CraftCurrencyOperation.AnyChange;
+        var step = CurrencyStep(Request.Rules.SingleCurrency, operation, preserveMatch: MeetsFinalRules);
         try
         {
             while (true)
             {
-                token.ThrowIfCancellationRequested();
-                await AwaitForegroundAsync(token);
-                // Mode 1 的 delay 已用于点击后的服务器同步窗口，此处不再叠加点击前等待。
-                await ClickItemAsync(itemCoord, token);
-                UseCount++;
-
-                var operation = startedOnFracturedItem ? CraftCurrencyOperation.Alteration : CraftCurrencyOperation.AnyChange;
-                var text = await ReadTransitionOrStopAsync(baseline, operation, "改造石", token, startedOnFracturedItem);
+                var text = await ExecuteStepWithRecoveryAsync(baseline, step, token);
 
                 var (result, _) = CheckItem(text);
                 MatchCount = result.TotalHits;
@@ -514,66 +668,50 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
     // ── 庄园工艺：工艺按钮随机转换 + 复制判定（继承 Mode1 的先动手后判定）──
 
-    /// <summary>
-    /// 庄园工艺台循环：点工艺按钮（一次＝一次转换）→ 等 delay → 移到物品区域复制 → 判定。
-    /// 不复用「等待文本变化」的闸门，因为随机转换本来就可能转出同一个道具；
-    /// 但连续多次完全相同仍然说明按钮没点中，此时按既有未变化阈值停止。
-    /// </summary>
     private async Task HarvestAsync(CancellationToken token)
     {
-        var benchCoord = Request.Coordinates[CraftSlot.HarvestBench];
-        var areaCoord = Request.Coordinates[CraftSlot.HarvestArea];
+        var bench = Request.Coordinates[CraftSlot.HarvestBench];
+        var area = Request.Coordinates[CraftSlot.HarvestArea];
+        var craft = new CraftStep("庄园工艺", null, CraftCurrencyOperation.AnyChange, CraftSlot.HarvestArea,
+            (window, workToken) => ClickHarvestBenchAsync(bench, window, workToken), Reselect: null,
+            PreserveMatch: MeetsFinalRules);
 
         ReportStatus("启动庄园工艺模式...", force: true);
-        _environment.Log($"[引擎] 庄园工艺: 开始, 工艺按钮 ({benchCoord.X},{benchCoord.Y}), " +
-                 $"工艺区域 ({areaCoord.X},{areaCoord.Y})");
-
-        // 判定骨架在 Core（HarvestLoop），这里只负责“点一下、等一会儿、复制工艺区域”这段 I/O。
-        await HarvestLoop.RunAsync(Request.Rules, Request.ExhaustionThreshold,
-            async workToken =>
+        _environment.Log($"[引擎] 庄园工艺: 开始, 工艺按钮 ({bench.X},{bench.Y}), 工艺区域 ({area.X},{area.Y})");
+        await HarvestLoop.RunAsync(Request.Rules,
+            async (baseline, workToken) =>
             {
-                await AwaitForegroundAsync(workToken);
-                // 与 Mode1 相同的产品语义：先动手再判定，启动时不预先读一次物品。
-                await ClickHarvestBenchAsync(benchCoord, workToken);
+                if (baseline is not null)
+                    return await ExecuteStepWithRecoveryAsync(baseline, craft, workToken);
+                await SendStepClickAsync(craft, new CraftInputWindow(), workToken);
                 var firstWaitMs = Timing.FirstWaitMs(Request.DelayMs);
                 if (firstWaitMs > 0) await Task.Delay(firstWaitMs, workToken);
-                // 物品在工艺台界面内，复制的是工艺区域而不是背包里的装备槽位。
                 return await CopyWithRetryAsync("庄园工艺", CraftSlot.HarvestArea, isBaseline: false, workToken);
             },
             item => CheckItem(item).Result,
             step =>
             {
-                UseCount = step.UseCount;
                 MatchCount = step.Result.TotalHits;
                 var name = step.Item.Parsed.ItemName.Length > 0 ? step.Item.Parsed.ItemName : "(未识别名称)";
-                var status = $"#{step.UseCount} {name} 主:{step.Result.PrimaryHits} 次:{step.Result.SecondaryHits}";
+                var status = $"#{UseCount} {name} 主:{step.Result.PrimaryHits} 次:{step.Result.SecondaryHits}";
                 if (step.Result.HasExclude) status += " [排除]";
                 ReportStatus(status);
-                _environment.Log($"[庄园工艺] #{step.UseCount} rarity={step.Item.Parsed.Rarity}, " +
-                         $"name={name}, affixes={step.Item.Parsed.ExplicitAffixCount}, " +
-                         $"连续同结果={step.IdenticalResults}");
+                _environment.Log($"[庄园工艺] #{UseCount} rarity={step.Item.Parsed.Rarity}, " +
+                         $"name={name}, affixes={step.Item.Parsed.ExplicitAffixCount}");
             },
             token);
 
         OnSuccess(token);
     }
 
-    private async Task ClickHarvestBenchAsync(Point benchCoord, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        Measurement.BeginClick("庄园工艺");
-        await _environment.ClickAtExactAsync((int)benchCoord.X, (int)benchCoord.Y,
-            Timing.ItemMovementMs, token);
-        Measurement.ClickSent();
-    }
+    private Task ClickHarvestBenchAsync(Point bench, CraftInputWindow window, CancellationToken token)
+        => _environment.ClickAtExactAsync((int)bench.X, (int)bench.Y, Timing.ItemMovementMs, token, window);
 
     // ── Mode 2：改造+增幅（Python _mode2）──
 
     private async Task Mode2Async(CancellationToken token)
     {
         var altCoord = Request.Coordinates[Currency.Alteration];
-        var itemCoord = Request.Coordinates[CraftSlot.Item];
-
         ReportStatus("启动改造+增幅模式...", force: true);
 
         // 启动状态只作为第一次改造的基线，不判定命中。
@@ -592,8 +730,10 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             throw new InvalidOperationException(
                 $"启动时无法确认显式词缀数量（{DescribeAffixHeaderIssue(headerIssue)}），通货点击 0 次，请核查复制文本");
         }
-        var startedOnFracturedItem =
-            CraftStateSync.CanAcceptUnchangedAlteration(Request.Rules.Mode, CraftCurrencyOperation.Alteration, text);
+        var alteration = CurrencyStep(Currency.Alteration, CraftCurrencyOperation.Alteration,
+            preserveMatch: item => item.State.ExplicitAffixCount == 2 && MeetsFinalRules(item));
+        var augmentation = CurrencyStep(Currency.Augmentation, CraftCurrencyOperation.Augmentation,
+            pairedWith: Currency.Alteration, preserveMatch: MeetsFinalRules);
 
         await Mode2PairedCurrencyLoop.RunAlterationAugmentationAsync(Request.Rules,
             async workToken =>
@@ -605,26 +745,15 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             ReleaseShiftQuietlyAsync,
             async workToken =>
             {
-                await AwaitForegroundAsync(workToken);
-                await ClickItemAsync(itemCoord, workToken);
-                UseCount++;
-                var beforeRarity = text.Parsed.Rarity;
-                text = await ReadTransitionOrStopAsync(text,
-                    CraftCurrencyOperation.Alteration, "改造石", workToken, startedOnFracturedItem);
+                text = await ExecuteStepWithRecoveryAsync(text, alteration, workToken);
                 var (result, _) = CheckItem(text);
                 MatchCount = result.TotalHits;
-                var issue = CraftDecisions.GetAffixHeaderIssue(text.Parsed);
-                if (IsAffixHeaderIssue(issue))
-                    throw CreateAffixTransitionFailure("改造石", beforeRarity, ItemRarity.Magic, issue, text);
                 return new Mode2AlterationStep(text, result);
             },
             async workToken =>
             {
                 // 仍只在恰好一条词缀且有命中时增幅。左键/Alt释放后才复制。
-                await ClickMode2PairedCurrencyAsync(Currency.Augmentation, itemCoord, workToken);
-                UseCount++;
-                text = await ReadTransitionOrStopAsync(text,
-                    CraftCurrencyOperation.Augmentation, "增幅石", workToken);
+                text = await ExecuteStepWithRecoveryAsync(text, augmentation, workToken);
                 var (result, _) = CheckItem(text);
                 MatchCount = result.TotalHits;
                 return new Mode2AlterationStep(text, result);
@@ -644,8 +773,6 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     private async Task Mode2ScourAlchAsync(CancellationToken token)
     {
         var alchCoord = Request.Coordinates[Currency.Alchemy];
-        var itemCoord = Request.Coordinates[CraftSlot.Item];
-
         ReportStatus("启动重铸+点金模式...", force: true);
 
         var text = await CopyBaselineWithRetryAsync("Mode2重铸点金", token);
@@ -657,6 +784,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             throw new InvalidOperationException(
                 $"重铸+点金无法处理当前物品稀有度（{currentItem.Rarity}），未执行通货操作");
 
+        var scouring = CurrencyStep(Currency.Scouring, CraftCurrencyOperation.Scouring, pairedWith: Currency.Alchemy);
+        var alchemy = CurrencyStep(Currency.Alchemy, CraftCurrencyOperation.Alchemy, preserveMatch: MeetsRareFinalRules);
         await Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(Request.Rules, currentItem.Rarity,
             async workToken =>
             {
@@ -668,18 +797,11 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             async workToken =>
             {
                 ReportStatus($"#{UseCount} 重铸后重新点金...");
-                await ClickMode2PairedCurrencyAsync(Currency.Scouring, itemCoord, workToken);
-                UseCount++;
-                text = await ReadTransitionOrStopAsync(text,
-                    CraftCurrencyOperation.Scouring, "重铸石", workToken);
+                text = await ExecuteStepWithRecoveryAsync(text, scouring, workToken);
             },
             async workToken =>
             {
-                await AwaitForegroundAsync(workToken);
-                await ClickItemAsync(itemCoord, workToken);
-                UseCount++;
-                text = await ReadTransitionOrStopAsync(text,
-                    CraftCurrencyOperation.Alchemy, "点金石", workToken);
+                text = await ExecuteStepWithRecoveryAsync(text, alchemy, workToken);
                 var (result, _) = CheckItem(text);
                 MatchCount = result.TotalHits;
                 return new Mode2AlterationStep(text, result);
@@ -702,20 +824,13 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         await _environment.HoldShiftAsync(token);
         try
         {
-            var item = await ClickMode3CurrencyAsync(baseline, operation, label ?? Currency.Label(currency), token);
+            var step = CurrencyStep(currency, operation, label, preserveMatch: operation is CraftCurrencyOperation.Regal
+                or CraftCurrencyOperation.Exalted ? MeetsRareFinalRules : null);
+            var item = await ExecuteStepWithRecoveryAsync(baseline, step, token);
             onConfirmed?.Invoke(item);
             return item;
         }
         finally { await ReleaseShiftQuietlyAsync(CancellationToken.None); }
-    }
-
-    private async Task<CraftItemSnapshot> ClickMode3CurrencyAsync(CraftItemSnapshot baseline,
-        CraftCurrencyOperation operation, string label, CancellationToken token)
-    {
-        await AwaitForegroundAsync(token);
-        await ClickItemAsync(Request.Coordinates[CraftSlot.Item], token);
-        UseCount++;
-        return await ReadTransitionOrStopAsync(baseline, operation, label, token);
     }
 
     private async Task<(CraftItemSnapshot Item, Mode3MagicDecision Decision)> RollMode3AlterationsAsync(
@@ -725,10 +840,10 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         await _environment.HoldShiftAsync(token);
         try
         {
+            var step = CurrencyStep(Currency.Alteration, CraftCurrencyOperation.Alteration);
             while (true)
             {
-                token.ThrowIfCancellationRequested();
-                item = await ClickMode3CurrencyAsync(item, CraftCurrencyOperation.Alteration, "改造石", token);
+                item = await ExecuteStepWithRecoveryAsync(item, step, token);
                 var (result, affixCount) = CheckItem(item);
                 MatchCount = result.TotalHits;
                 if (result.HasExclude)

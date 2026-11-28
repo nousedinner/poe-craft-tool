@@ -10,19 +10,20 @@ public interface ICraftEnvironment : IAutomationRuntime
     string DataDirectory { get; }
     string? TargetProcess { get; }
     bool IsShiftHeld { get; }
-    bool IsTargetForeground();
+    bool IsTargetForeground(CraftInputWindow? window = null);
     bool IsKeyDown(ushort virtualKey);
-    Task<ForegroundWaitResult> WaitForTargetForegroundAsync(CancellationToken token);
+    Task<ForegroundWaitResult> WaitForTargetForegroundAsync(CancellationToken token, CraftInputWindow? window = null);
     void ResetCraftClickInterval();
     Task ReleaseAllKeysAsync(CancellationToken token);
-    Task HoldShiftAsync(CancellationToken token);
+    Task HoldShiftAsync(CancellationToken token, CraftInputWindow? window = null);
     Task ReleaseShiftAsync(CancellationToken token);
-    Task MoveToAsync(int x, int y, int settleMs, CancellationToken token);
-    Task RightClickAsync(int x, int y, CancellationToken token);
-    Task ShiftClickAsync(int x, int y, int settleMs, CancellationToken token);
-    Task ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token);
-    Task ClickAtExactAsync(int x, int y, int settleMs, CancellationToken token);
-    Task<uint> CopyItemTextAsync(int beforeMs, int afterMs, bool withAlt, bool captureClipboardSequence, CancellationToken token);
+    Task MoveToAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null);
+    Task RightClickAsync(int x, int y, CancellationToken token, CraftInputWindow? window = null);
+    Task ShiftClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null);
+    Task ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null);
+    Task ClickAtExactAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null);
+    Task<uint> CopyItemTextAsync(int beforeMs, int afterMs, bool withAlt, bool captureClipboardSequence,
+        CancellationToken token, CraftInputWindow? window = null);
     bool TryClearClipboard(CancellationToken token);
     string ReadClipboardText(uint? sequenceBeforeCopy, CancellationToken token);
     uint ReadClipboardSequenceNumber();

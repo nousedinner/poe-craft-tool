@@ -46,26 +46,27 @@ public sealed class ToolHost : IClickerEnvironment, IKeyLoopEnvironment, ICraftE
     string ICraftEnvironment.DataDirectory => Storage.DataDir;
     string? ICraftEnvironment.TargetProcess => Foreground.TargetProcess;
     bool ICraftEnvironment.IsShiftHeld => Input.IsShiftHeld;
-    bool ICraftEnvironment.IsTargetForeground() => Foreground.IsTargetForeground();
+    bool ICraftEnvironment.IsTargetForeground(CraftInputWindow? window) => Input.IsTargetForeground(window);
     bool ICraftEnvironment.IsKeyDown(ushort virtualKey) => InputSimulator.IsKeyDown(virtualKey);
-    Task<ForegroundWaitResult> ICraftEnvironment.WaitForTargetForegroundAsync(CancellationToken token)
-        => Input.WaitForTargetForegroundAsync(token);
+    Task<ForegroundWaitResult> ICraftEnvironment.WaitForTargetForegroundAsync(CancellationToken token, CraftInputWindow? window)
+        => Input.WaitForTargetForegroundAsync(token, window);
     void ICraftEnvironment.ResetCraftClickInterval() => Input.ResetCraftClickInterval();
     Task ICraftEnvironment.ReleaseAllKeysAsync(CancellationToken token) => Input.ReleaseAllKeysAsync(token);
-    Task ICraftEnvironment.HoldShiftAsync(CancellationToken token) => Input.HoldShiftAsync(token);
+    Task ICraftEnvironment.HoldShiftAsync(CancellationToken token, CraftInputWindow? window) => Input.HoldShiftAsync(token, window);
     Task ICraftEnvironment.ReleaseShiftAsync(CancellationToken token) => Input.ReleaseShiftAsync(token);
-    Task ICraftEnvironment.MoveToAsync(int x, int y, int settleMs, CancellationToken token)
-        => Input.MoveToAsync(x, y, settleMs, token);
-    Task ICraftEnvironment.RightClickAsync(int x, int y, CancellationToken token)
-        => Input.RightClickAsync(x, y, 0, token);
-    Task ICraftEnvironment.ShiftClickAsync(int x, int y, int settleMs, CancellationToken token)
-        => Input.ShiftClickAsync(x, y, 0, settleMs, token);
-    Task ICraftEnvironment.ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token)
-        => Input.ShiftAltClickAsync(x, y, 0, settleMs, token);
-    Task ICraftEnvironment.ClickAtExactAsync(int x, int y, int settleMs, CancellationToken token)
-        => Input.ClickAtExactAsync(x, y, settleMs, token);
+    Task ICraftEnvironment.MoveToAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window)
+        => Input.MoveToAsync(x, y, settleMs, token, window);
+    Task ICraftEnvironment.RightClickAsync(int x, int y, CancellationToken token, CraftInputWindow? window)
+        => Input.RightClickAsync(x, y, token, window);
+    Task ICraftEnvironment.ShiftClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window)
+        => Input.ShiftClickAsync(x, y, 0, settleMs, token, window);
+    Task ICraftEnvironment.ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window)
+        => Input.ShiftAltClickAsync(x, y, 0, settleMs, token, window);
+    Task ICraftEnvironment.ClickAtExactAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window)
+        => Input.ClickAtExactAsync(x, y, settleMs, token, window);
     Task<uint> ICraftEnvironment.CopyItemTextAsync(int beforeMs, int afterMs, bool withAlt, bool captureClipboardSequence,
-        CancellationToken token) => Input.CopyItemTextAsync(beforeMs, afterMs, withAlt, captureClipboardSequence, token);
+        CancellationToken token, CraftInputWindow? window)
+        => Input.CopyItemTextAsync(beforeMs, afterMs, withAlt, captureClipboardSequence, token, window);
     bool ICraftEnvironment.TryClearClipboard(CancellationToken token) => ClipboardHelper.TryClear(token);
     string ICraftEnvironment.ReadClipboardText(uint? sequenceBeforeCopy, CancellationToken token)
         => sequenceBeforeCopy is { } sequence

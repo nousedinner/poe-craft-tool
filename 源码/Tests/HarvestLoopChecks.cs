@@ -1,7 +1,7 @@
 using ShiKe.Tools.Craft;
 
 /// <summary>
-/// 庄园工艺循环骨架：命中即停、连续同结果达阈值即停、复制失败立即停止、取消立即收尾、不同结果重置计数。
+/// 庄园工艺循环骨架：传递比较基线、命中即停、复制失败立即停止、取消立即收尾。
 /// 全部用脚本化委托驱动，不点鼠标、不读剪贴板、不连游戏。
 /// </summary>
 internal static class HarvestLoopChecks
@@ -18,31 +18,24 @@ internal static class HarvestLoopChecks
             .Add(HelmetA, () => Hit(rules));
         var steps = new List<HarvestLoop.Step>();
 
-        var result = Run(rules, identicalThreshold: 10, script, steps);
+        var result = Run(rules, script, steps);
 
         Equal(3, script.CopyCalls, "命中后不得再转换一次");
         Equal(3, steps.Count, "每轮判定都必须上报一次");
-        Equal(3, result.UseCount, "返回的轮次必须与实际转换次数一致");
         True(result.Result.MeetsFinalRules(rules), "返回的那一步必须是命中步");
         Equal(1, steps.Count(step => step.Result.MeetsFinalRules(rules)), "只允许最后一次命中");
     }
 
-    public static void IdenticalResultsStopAtThreshold()
+    public static void FirstResultEstablishesBaseline()
     {
         var rules = Rules();
-        var script = new Scripted()
-            .Add(HelmetA, Miss).Add(HelmetA, Miss).Add(HelmetA, Miss)
-            .Add(HelmetA, Miss).Add(HelmetA, Miss);
+        var script = new Scripted().Add(HelmetA, Miss).Add(HelmetA, () => Hit(rules));
         var steps = new List<HarvestLoop.Step>();
 
-        var failure = Catch(() => Run(rules, identicalThreshold: 2, script, steps));
+        Run(rules, script, steps);
 
-        True(failure is InvalidOperationException, "连续同结果必须按阈值抛错停止");
-        True(failure!.Message.Contains("连续 3 次", StringComparison.Ordinal),
-            $"停止提示必须说明实际连续次数，实际：{failure.Message}");
-        True(failure.Message.Contains("完全相同", StringComparison.Ordinal), "停止提示必须说明原因");
-        Equal(3, script.CopyCalls, "达到阈值后不得再多点一次工艺按钮");
-        Equal(3, steps.Count, "每一轮都要先上报再判定阈值");
+        True(script.Baselines.SequenceEqual([null, HelmetA]), "首击无基线，第二次获取结果时收到首份快照");
+        Equal(2, steps.Count, "每份由输入层返回的结果只判定一次");
     }
 
     public static void CopyFailureStopsImmediately()
@@ -53,7 +46,7 @@ internal static class HarvestLoopChecks
             .Add(() => throw new InvalidOperationException("模拟复制工艺区域失败"), Miss);
         var steps = new List<HarvestLoop.Step>();
 
-        var failure = Catch(() => Run(rules, identicalThreshold: 10, script, steps));
+        var failure = Catch(() => Run(rules, script, steps));
 
         True(failure is InvalidOperationException && failure.Message.Contains("模拟复制工艺区域失败", StringComparison.Ordinal),
             "复制失败必须原样抛出，由上层安全停止");
@@ -70,7 +63,7 @@ internal static class HarvestLoopChecks
         var steps = new List<HarvestLoop.Step>();
         using var cancel = new CancellationTokenSource();
 
-        var failure = Catch(() => Run(rules, identicalThreshold: 10, script, steps, cancel.Token,
+        var failure = Catch(() => Run(rules, script, steps, cancel.Token,
             afterStep: () => cancel.Cancel()));
 
         True(failure is OperationCanceledException, "取消必须立刻结束循环");
@@ -78,7 +71,7 @@ internal static class HarvestLoopChecks
         Equal(1, steps.Count, "取消发生在两轮之间，已完成的轮次仍要上报");
     }
 
-    public static void DifferentResultsResetIdenticalCounter()
+    public static void DifferentResultsBecomeTheNextBaseline()
     {
         var rules = Rules();
         var script = new Scripted()
@@ -89,12 +82,11 @@ internal static class HarvestLoopChecks
             .Add(HelmetA, () => Hit(rules));
         var steps = new List<HarvestLoop.Step>();
 
-        var result = Run(rules, identicalThreshold: 2, script, steps);
+        Run(rules, script, steps);
 
-        Equal(5, result.UseCount, "交替结果不得被误判为连续相同");
         Equal(5, script.CopyCalls, "交替结果一轮都不该被阈值提前打断");
         Equal(5, steps.Count, "命中步也要上报");
-        True(steps.All(step => step.IdenticalResults == 0), "交替物品的任何一轮都不该累计连续次数");
+        True(script.Baselines.SequenceEqual([null, HelmetA, HelmetB, HelmetA, HelmetB]), "每轮只传入上一份物品结果");
     }
 
     /// <summary>主 0 次 1 是合法配置；通货名称命中次池规则时本应成功，不能被「不可能命中」的拦截提前判死。</summary>
@@ -105,7 +97,7 @@ internal static class HarvestLoopChecks
         var script = new Scripted().Add(HarvestChecks.Essence, () => Evaluate(HarvestChecks.Essence, rules));
         var steps = new List<HarvestLoop.Step>();
 
-        var result = Run(rules, identicalThreshold: 10, script, steps);
+        var result = Run(rules, script, steps);
 
         Equal(1, script.CopyCalls, "命中后不得再转换一次");
         Equal(1, steps.Count, "命中步必须上报一次");
@@ -130,7 +122,7 @@ internal static class HarvestLoopChecks
             var script = new Scripted().Add(HarvestChecks.Essence, Miss);
             var steps = new List<HarvestLoop.Step>();
 
-            var failure = Catch(() => Run(rules, identicalThreshold: 10, script, steps));
+            var failure = Catch(() => Run(rules, script, steps));
 
             True(failure is InvalidOperationException, $"通货无法满足 主{primary}/次{secondary} 时必须立刻停止");
             True(failure!.Message.Contains("通货", StringComparison.Ordinal), "停止提示必须点明是通货");
@@ -164,7 +156,8 @@ internal static class HarvestLoopChecks
         private readonly Queue<Func<CraftItemSnapshot>> _copies = new();
         private readonly Queue<Func<AffixCheckResult>> _results = new();
 
-        public int CopyCalls { get; private set; }
+        public int CopyCalls => Baselines.Count;
+        public List<string?> Baselines { get; } = [];
 
         public Scripted Add(string text, Func<AffixCheckResult> result)
             => Add(() => new CraftItemSnapshot(text), result);
@@ -176,11 +169,11 @@ internal static class HarvestLoopChecks
             return this;
         }
 
-        public Task<CraftItemSnapshot> CopyAsync(CancellationToken token)
+        public Task<CraftItemSnapshot> CopyAsync(CraftItemSnapshot? baseline, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if (_copies.Count == 0) throw new InvalidOperationException("脚本已用尽：循环比预期多转了一次");
-            CopyCalls++;
+            Baselines.Add(baseline?.Text);
             return Task.FromResult(_copies.Dequeue()());
         }
 
@@ -191,9 +184,9 @@ internal static class HarvestLoopChecks
         }
     }
 
-    private static HarvestLoop.Step Run(CraftRules rules, int identicalThreshold, Scripted script,
+    private static HarvestLoop.Step Run(CraftRules rules, Scripted script,
         List<HarvestLoop.Step> steps, CancellationToken token = default, Action? afterStep = null)
-        => HarvestLoop.RunAsync(rules, identicalThreshold, script.CopyAsync, script.Evaluate,
+        => HarvestLoop.RunAsync(rules, script.CopyAsync, script.Evaluate,
             step =>
             {
                 steps.Add(step);

@@ -55,14 +55,15 @@ public sealed class ForegroundDetector : IDisposable
         using var detector = new ForegroundDetector();
         List<string>? diagnostics = null;
         string? result;
-        lock (detector._gate) result = detector.ReadForegroundName(ref diagnostics);
+        lock (detector._gate) result = detector.ReadForegroundName(ref diagnostics, out _);
         detector.ReportDiagnostics(diagnostics);
         return result;
     }
 
     // 调用方持有 _gate。只缓存由存活进程句柄绑定的身份；每次仍读取并复核当前 HWND/PID。
-    private string? ReadForegroundName(ref List<string>? diagnostics)
+    private string? ReadForegroundName(ref List<string>? diagnostics, out TargetWindowIdentity window)
     {
+        window = default;
         try
         {
             var hwnd = _native.GetForegroundWindow();
@@ -80,6 +81,7 @@ public sealed class ForegroundDetector : IDisposable
                 AddDiagnostic(ref diagnostics, $"[前台] GetWindowThreadProcessId 返回 pid=0, hwnd=0x{hwnd:X}");
                 return null;
             }
+            window = new(hwnd, pid);
 
             if (_identity is { } current && current.ProcessId == pid)
             {
@@ -153,31 +155,36 @@ public sealed class ForegroundDetector : IDisposable
     }
 
     /// <summary>目标进程是否在前台。TargetProcess 为空 → False（危险输入采用 fail-closed）。</summary>
-    public bool IsTargetForeground()
+    public bool IsTargetForeground() => ReadTargetWindow().HasValue;
+
+    internal TargetWindowIdentity? ReadTargetWindow()
     {
         List<string>? diagnostics = null;
-        bool result;
+        TargetWindowIdentity? result;
         lock (_gate)
         {
-            if (_disposed || string.IsNullOrWhiteSpace(_targetProcess)) return false;
-            var current = ReadForegroundName(ref diagnostics);
-            result = current is not null && string.Equals(current, _targetProcess, StringComparison.OrdinalIgnoreCase);
+            result = CheckTargetWindow(ref diagnostics);
         }
         ReportDiagnostics(diagnostics);
-        if (result && diagnostics is not null)
+        if (result.HasValue && diagnostics is not null)
         {
             // 降级成功的诊断可能受日志背压影响；不能把等待前的允许结果用于发送输入。
             // 正常缓存命中没有诊断，不进入此额外路径。重复的成功诊断不再次输出。
             List<string>? finalDiagnostics = null;
             lock (_gate)
             {
-                if (_disposed || string.IsNullOrWhiteSpace(_targetProcess)) return false;
-                var current = ReadForegroundName(ref finalDiagnostics);
-                result = current is not null && string.Equals(current, _targetProcess, StringComparison.OrdinalIgnoreCase);
+                result = CheckTargetWindow(ref finalDiagnostics);
             }
-            if (!result) ReportDiagnostics(finalDiagnostics);
+            if (!result.HasValue) ReportDiagnostics(finalDiagnostics);
         }
         return result;
+    }
+
+    private TargetWindowIdentity? CheckTargetWindow(ref List<string>? diagnostics)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(_targetProcess)) return null;
+        var name = ReadForegroundName(ref diagnostics, out var window);
+        return name is not null && string.Equals(name, _targetProcess, StringComparison.OrdinalIgnoreCase) ? window : null;
     }
 
     private static bool IsAlive(IForegroundProcessHandle process, ref List<string>? diagnostics)

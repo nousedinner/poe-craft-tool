@@ -7,6 +7,12 @@ internal static class InputSendBoundary
         Action checkEmergencyStop, Action send, CancellationToken token)
     {
         await preparation.ConfigureAwait(false);
+        SendWhenForeground(isTargetForeground, checkEmergencyStop, send, token);
+    }
+
+    internal static void SendWhenForeground(Func<bool> isTargetForeground,
+        Action checkEmergencyStop, Action send, CancellationToken token)
+    {
         if (!TrySend(isTargetForeground, checkEmergencyStop, send, token))
             throw new InputSimulationException("输入前游戏失去前台，已停止本次输入");
     }

@@ -148,7 +148,7 @@ internal static class CraftLoopChecks
         出售获得通货:非绑定
         """;
 
-    public static void UnchangedAlterationRequiresFracturedMagicInMode1Or2()
+    public static void FracturedMarkersIdentifyTheItem()
     {
         foreach (var text in new[]
         {
@@ -156,34 +156,13 @@ internal static class CraftLoopChecks
             FracturedAmulet.Replace("分裂之物", "", StringComparison.Ordinal),
             FracturedAmulet.Replace("破碎的 ", "", StringComparison.Ordinal),
         })
-        {
-            var item = new CraftItemSnapshot(text, includeFracturedAffixes: true);
-            Require(CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.Single, CraftCurrencyOperation.Alteration, item),
-                "Mode1 改造应能识别独立的分裂标记或破碎词缀头");
-            Require(CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.AltAug, CraftCurrencyOperation.Alteration, item),
-                "Mode2 破碎蓝装应能接受新复制的相同改造结果");
-        }
+            Require(new CraftItemSnapshot(text, includeFracturedAffixes: true).Parsed.IsFractured,
+                "分裂标记和破碎词缀头均能识别破碎物品");
 
-        foreach (var text in new[]
-        {
-            FracturedAmulet.Replace("分裂之物", "分裂", StringComparison.Ordinal)
-                .Replace("破碎的 ", "", StringComparison.Ordinal),
-            FracturedAmulet.Replace("魔法", "稀有", StringComparison.Ordinal),
-            FracturedAmulet + "\n--------\n已污染",
-            FracturedAmulet.Replace("{ 破碎的 前缀属性 \"深蓝的\" (等阶：4) — 魔力 }", "", StringComparison.Ordinal),
-        })
-        {
-            Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.Single, CraftCurrencyOperation.Alteration,
-                new CraftItemSnapshot(text, includeFracturedAffixes: true)), "普通分裂、非蓝装、已污染或缺少高级词缀头时仍须等待变化");
-        }
-
-        var fractured = new CraftItemSnapshot(FracturedAmulet, includeFracturedAffixes: true);
-        Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.Single, CraftCurrencyOperation.AnyChange, fractured),
-            "Mode1 其他通货不能接受相同结果");
-        Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.AltAug, CraftCurrencyOperation.Augmentation, fractured),
-            "增幅必须观察到新词缀");
-        Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.AltAugRegal, CraftCurrencyOperation.Alteration, fractured),
-            "Mode3 不使用 Mode1/2 的放行条件");
+        var ordinary = FracturedAmulet.Replace("分裂之物", "分裂", StringComparison.Ordinal)
+            .Replace("破碎的 ", "", StringComparison.Ordinal);
+        Require(!new CraftItemSnapshot(ordinary, includeFracturedAffixes: true).Parsed.IsFractured,
+            "普通词语不会误报为破碎标记");
     }
 
     public static void Mode2FracturedAffixesControlAugmentation()

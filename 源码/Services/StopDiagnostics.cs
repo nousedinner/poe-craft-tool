@@ -27,7 +27,8 @@ internal static class StopDiagnostics
     internal static string Build { get; } = ReadBuild();
 
     internal static async Task CaptureAsync(ICraftEnvironment environment, CraftRunRequest request, int clickNumber,
-        string activeCurrency, string phase, CraftCurrencyOperation operation, CraftItemSnapshot baseline,
+        string? currency, string phase, CraftCurrencyOperation operation, string copySlot, CraftInputWindow window,
+        CraftItemSnapshot baseline,
         CraftObservationWindow observation,
         string lastReason, Func<string, CraftItemSnapshot> parseItem, CancellationToken token)
     {
@@ -39,20 +40,20 @@ internal static class StopDiagnostics
             var snapshot = ObserveDesktop(environment);
             var leftButtonDown = (GetAsyncKeyState(VkLButton) & 0x8000) != 0;
             var clipboardSequence = environment.ReadClipboardSequenceNumber();
-            var itemPoint = request.Coordinates[CraftSlot.Item];
-            var currency = ResolveCurrency(operation, activeCurrency);
+            var itemPoint = request.Coordinates[copySlot];
             var directory = Path.Combine(environment.DataDirectory, "diag");
             Directory.CreateDirectory(directory);
             var prefix = FormattableString.Invariant($"{snapshot.LocalTime:yyyyMMdd-HHmmss}-{request.Id}-{clickNumber}");
             var path = Path.Combine(directory, prefix);
             pendingScreenshot = TrySaveScreen(path + ".png", snapshot.Cursor, environment);
 
-            var (recheck, recheckDetails) = await RecheckAsync(environment, snapshot.IsTargetForeground,
+            var (recheck, recheckDetails) = await RecheckAsync(environment, window, (int)itemPoint.X, (int)itemPoint.Y,
                 baseline, operation, parseItem, token);
             var report = new
             {
                 schemaVersion = 1, kind = Kind, build = Build, runId = request.Id,
-                mode = request.Rules.Mode.ToString(), clickNumber, currency, currencyName = Currency.Label(currency),
+                mode = request.Rules.Mode.ToString(), clickNumber, currency,
+                currencyName = currency is null ? phase : Currency.Label(currency), copySlot,
                 phase, operation = operation.ToString(), observation.Attempts,
                 rejectedCopies = observation.Same + observation.Different,
                 sameCopies = observation.Same, emptyCopies = observation.Empty, differentRejectedCopies = observation.Different,
@@ -85,24 +86,28 @@ internal static class StopDiagnostics
     }
 
     private static async Task<(string Status, object? Details)> RecheckAsync(ICraftEnvironment environment,
-        bool wasForeground, CraftItemSnapshot baseline, CraftCurrencyOperation operation,
+        CraftInputWindow window, int x, int y, CraftItemSnapshot baseline, CraftCurrencyOperation operation,
         Func<string, CraftItemSnapshot> parseItem, CancellationToken token)
     {
         DesktopSnapshot? snapshot = null;
         uint? sequenceBeforeCopy = null;
         try
         {
-            if (!wasForeground || !environment.IsTargetForeground()) return ("skipped-foreground", null);
+            window.StartRecovery();
+            if (token.IsCancellationRequested) return ("skipped-cancelled", null);
+            if (!environment.IsTargetForeground(window)) return ("skipped-foreground", null);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(3000);
             await Task.Delay(2000, timeout.Token);
             snapshot = ObserveDesktop(environment);
-            if (!snapshot.IsTargetForeground) return ("skipped-foreground", new { snapshot });
+            if (!environment.IsTargetForeground(window)) return ("skipped-foreground", new { snapshot });
 
+            await environment.MoveToAsync(x, y, CraftTimingProfile.Default.ItemMovementMs, timeout.Token, window);
             var sequence = await environment.CopyItemTextAsync(0, 10, withAlt: false,
-                captureClipboardSequence: true, timeout.Token);
+                captureClipboardSequence: true, timeout.Token, window);
             sequenceBeforeCopy = sequence;
             var text = await ReadFreshTextAsync(environment, sequence, timeout.Token);
+            if (!environment.IsTargetForeground(window)) return ("skipped-foreground", new { snapshot, sequenceBeforeCopy });
             var sequenceAfterCopy = environment.ReadClipboardSequenceNumber();
             var changed = baseline.HasChangedTo(text);
             var observed = ClipboardHelper.IsItemText(text) ? parseItem(text) : null;
@@ -116,6 +121,14 @@ internal static class StopDiagnostics
             };
             if (text.Length == 0) return ("no-fresh-text", details);
             return (observed is null ? "invalid-item-text" : "ok", details);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return ("skipped-cancelled", new { snapshot, sequenceBeforeCopy });
+        }
+        catch (InputSimulationException) when (window.LostForeground)
+        {
+            return ("skipped-foreground", new { snapshot, sequenceBeforeCopy });
         }
         catch (Exception error)
         {
@@ -251,18 +264,6 @@ internal static class StopDiagnostics
         try { environment.Log($"[诊断] {stage}：{error.GetType().Name}: {error.Message}"); }
         catch { /* 诊断日志也可能失败。 */ }
     }
-
-    private static string ResolveCurrency(CraftCurrencyOperation operation, string activeCurrency) => operation switch
-    {
-        CraftCurrencyOperation.Alteration => Currency.Alteration,
-        CraftCurrencyOperation.Augmentation => Currency.Augmentation,
-        CraftCurrencyOperation.Scouring => Currency.Scouring,
-        CraftCurrencyOperation.Transmutation => Currency.Transmutation,
-        CraftCurrencyOperation.Alchemy => Currency.Alchemy,
-        CraftCurrencyOperation.Regal => Currency.Regal,
-        CraftCurrencyOperation.Exalted => Currency.Exalted,
-        _ => activeCurrency,
-    };
 
     private static string ReadBuild()
     {
