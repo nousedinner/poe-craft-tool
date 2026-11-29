@@ -482,6 +482,28 @@ internal static partial class CraftFlowChecks
         }
     }
 
+    public static void AllModesCountFracturedAffixes()
+    {
+        const string cluster = """
+            物品类别: 珠宝
+            稀 有 度: 魔法
+            泛光的野蛮之大型星团珠宝
+            --------
+            增加 12 个天赋技能 (enchant)
+            增加的小天赋获得：法术伤害提高 10% (enchant)
+            --------
+            { 前缀属性 "泛光的" (等阶：1) — 防御, 能量护盾 }
+            增加的小天赋还获得：+10(10-12) 最大能量护盾
+            { 破碎的 后缀属性 "野蛮之" (等阶：3) — 属性 }
+            增加的小天赋还获得：+3(2-3) 力量
+            --------
+            分裂之物
+            """;
+        var snapshot = CraftRun.CreateItemSnapshot(cluster);
+        Require(snapshot.State.Rarity == ItemRarity.Magic, "破碎星团仍按魔法处理");
+        Require(snapshot.State.ExplicitAffixCount == 2, "所有模式都必须把破碎词缀计入真实词缀位");
+    }
+
     public static void Mode3KeepsCurrencyOrderAndWritesMiss(string directory)
     {
         var items = new Queue<string>([

@@ -233,7 +233,7 @@ internal static partial class CraftFlowChecks
         var mode3 = mode == CraftMode.AltAugRegal;
         var (headers, headerCount, recognized) = (mode3, hasImplicitHeaders) switch
         {
-            (true, _) => ("{ 破碎的 前缀属性 \"样本\" }\n+9 最大魔力", 1, 1),
+            (true, _) => (ImplicitAffixHeaders, 2, 0),
             (_, true) => (ImplicitAffixHeaders, 2, 0),
             _ => ("", 0, 0),
         };

@@ -199,13 +199,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     private Task<CraftItemSnapshot> CopyBaselineWithRetryAsync(string context, CancellationToken token)
         => CopyWithRetryAsync(context, CraftSlot.Item, isBaseline: true, token);
 
-    private CraftItemSnapshot CreateItemSnapshot(string text)
-        => new(text, includeFracturedAffixes: Request.Rules.Mode switch
-        {
-            CraftMode.Single => Request.Rules.SingleCurrency == Currency.Alteration,
-            CraftMode.AltAug => !Request.Mode2ScourAlch,
-            _ => false,
-        });
+    // 破碎词缀在所有模式都占用真实词缀位，不再按模式或通货分支。
+    internal static CraftItemSnapshot CreateItemSnapshot(string text)
+        => new(text, includeFracturedAffixes: true);
 
     // 备用组合仍读不到高级头时，保留已收到的原文供各模式检查基线。
     private async Task<CraftItemSnapshot> CopyWithRetryAsync(string context, string slot, bool isBaseline, CancellationToken token)
