@@ -339,6 +339,8 @@ var tests = new (string Name, Action Run)[]
     ("零词缀魔法基线可在重铸补点前复查", () => WithTempDirectory(CraftFlowChecks.ScouringRechecksMagicZeroBaseline)),
     ("破碎改造同文提前收窗且仍按 10 窗停止", () => WithTempDirectory(CraftFlowChecks.FracturedAlterationClosesWindowEarlyButKeepsTenWindowStop)),
     ("破碎改造同文收窗后复查接住晚到变化", () => WithTempDirectory(CraftFlowChecks.FracturedAlterationRecheckAcceptsLateChange)),
+    ("Mode1 破碎改造读不到词缀三次停止", () => WithTempDirectory(CraftFlowChecks.Mode1FracturedAlterationStopsAfterThreeZeroResults)),
+    ("退出保存错误必须走系统提示", ExitWarningChecks.ExitSaveErrorsUseNativeDialog),
     ("启动权限提示策略与交接参数", AdminLaunchChecks.PolicyMatrixAndHandoff),
     ("权限提示状态持久化且只提示一次", () => WithTempDirectory(AdminLaunchChecks.PromptStatePersistsOnce)),
     ("零词缀路径保留稀有度、污染和严格通货门禁", () => WithTempDirectory(CraftFlowChecks.MagicZeroKeepsStrictCurrencyGates)),

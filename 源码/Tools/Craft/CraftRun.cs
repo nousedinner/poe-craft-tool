@@ -906,7 +906,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             }
             await RunClicksUntilAsync(step, baseline, text =>
             {
-                var (result, _) = CheckItem(text);
+                // 与 Mode2/3 一致：破碎改造读不到显式词缀时按连续次数软停，避免静默烧光通货。
+                var (result, _) = CheckItem(text,
+                    operation == CraftCurrencyOperation.Alteration ? "Mode1改造" : null);
                 MatchCount = result.TotalHits;
                 var status = $"#{UseCount} 主:{result.PrimaryHits} 次:{result.SecondaryHits}";
                 if (result.HasExclude) status += " [排除]";

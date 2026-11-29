@@ -381,6 +381,23 @@ internal static partial class CraftFlowChecks
             $"同文收窗后补点前复查应接住晚到变化；实际：{message}，点击 {environment.Clicks.Count}，读取 {reads}");
     }
 
+    public static void Mode1FracturedAlterationStopsAfterThreeZeroResults(string directory)
+    {
+        var environment = new CraftTestEnvironment(directory);
+        environment.CopyReply = (_, _) => environment.Clicks.Count switch
+        {
+            0 => CraftLoopChecks.FracturedAmulet,
+            <= 3 => MagicZero("改造" + environment.Clicks.Count),
+            _ => throw new InvalidOperationException("多点了一次"),
+        };
+        var rules = Rules(CraftMode.Single, "最大生命");
+        rules.SingleCurrency = Currency.Alteration;
+        var message = Run(rules, environment, expectSuccess: false);
+        Require(message.Contains("连续 3 次改造后的文本有变化，但没认出词缀", StringComparison.Ordinal) &&
+                environment.Clicks.Count == 3,
+            $"Mode1 破碎改造读不到词缀时应在第 3 次停止，实际：{message}，点击 {environment.Clicks.Count}");
+    }
+
     public static void MagicZeroKeepsStrictCurrencyGates(string directory)
     {
         var normal = Item("普通");

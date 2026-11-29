@@ -111,6 +111,26 @@ public sealed class NotificationService : IDisposable
             ThemedMessageBox.Show(message, "配置文件错误", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
+    /// <summary>
+    /// 退出阶段专用：此时 Dispatcher 已在关闭，淡彩窗口会被门禁跳过，
+    /// 必须直接走系统 MessageBox 才能让用户看到保存失败。测试可注入 show。
+    /// </summary>
+    internal static bool ShowExitConfigurationError(IReadOnlyCollection<string> errors,
+        Action<string, string>? show = null)
+    {
+        if (errors.Count == 0) return false;
+        var message = "退出时部分配置未能保存或清理，请保留 data/debug.log。\n\n" +
+                      string.Join("\n\n", errors.Distinct());
+        (show ?? ShowNative)(message, "配置文件错误");
+        return true;
+    }
+
+    private static void ShowNative(string message, string caption)
+    {
+        try { MessageBox.Show(message, caption, MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception error) { Diag.Log($"[退出] 无法显示配置保存失败提示: {error.Message}"); }
+    }
+
     /// <summary>显示浮层通知（新消息覆盖旧消息，2s 自动消失）。</summary>
     public void Show(string message)
     {

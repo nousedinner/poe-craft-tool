@@ -688,8 +688,7 @@ public partial class App : Application
         }
         if (!_startupProfile && _updateAcceptance is null && _settingsLoadedSuccessfully && saveErrors.Count > 0 &&
             !(_updateStartup is { IsRollback: false } && !_updateHealthConfirmed))
-            NotificationService.ShowConfigurationError("退出时部分配置未能保存或清理，请保留 data/debug.log。\n\n" +
-                                                       string.Join("\n\n", saveErrors.Distinct()));
+            NotificationService.ShowExitConfigurationError(saveErrors);
     }
 
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
