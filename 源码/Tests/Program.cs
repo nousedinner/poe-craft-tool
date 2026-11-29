@@ -265,6 +265,7 @@ var tests = new (string Name, Action Run)[]
     ("独立分裂标记与破碎词缀头均识别破碎", CraftLoopChecks.FracturedMarkersIdentifyTheItem),
     ("破碎蓝装改造首份变化仍立即确认", () => WithTempDirectory(CraftFlowChecks.FracturedAlterationAcceptsFirstChangedCopy)),
     ("Mode2 破碎词缀占用真实词缀位", CraftLoopChecks.Mode2FracturedAffixesControlAugmentation),
+    ("英文破碎头计入显式词缀", CraftLoopChecks.EnglishFracturedAffixesCountAsExplicit),
     ("所有模式统一计入破碎词缀", CraftFlowChecks.AllModesCountFracturedAffixes),
     ("快捷改造增幅保持同一Shift会话", Mode2ShortcutChecks.AlterationAugmentationKeepsOneShiftSession),
     ("快捷改造两词缀完成不误用增幅", Mode2ShortcutChecks.TwoAffixesFinishWithoutAugmentation),

@@ -171,6 +171,57 @@ internal static class CraftLoopChecks
             "普通词语不会误报为破碎标记");
     }
 
+    // 英文破碎头（Fractured Prefix/Suffix Modifier）专项样本：无真实国服样本，按游戏英文格式合成。
+    private const string EnglishFracturedRing = """
+        Item Class: Rings
+        Rarity: Magic
+        Doom Loop
+        --------
+        Requirements:
+        Level: 68
+        --------
+        Item Level: 84
+        --------
+        { Fractured Prefix Modifier "Dictator's" (Tier: 1) }
+        +45 to maximum Life
+        { Suffix Modifier "of the Cheetah" (Tier: 2) }
+        +18% increased Movement Speed
+        """;
+
+    public static void EnglishFracturedAffixesCountAsExplicit()
+    {
+        var parsed = AffixEngine.ParseItem(EnglishFracturedRing);
+        Equal(ItemRarity.Magic, parsed.Rarity, "英文样本必须按魔法装备解析");
+        Require(parsed.IsFractured, "Fractured Prefix Modifier 必须标记破碎物品");
+        Equal(2, parsed.ExplicitAffixCount, "英文破碎前缀与普通后缀各占一个真实词缀位");
+        Equal(2, AffixEngine.GetAffixCount(EnglishFracturedRing), "兼容计数入口同样计入英文破碎前缀");
+
+        var lifeRules = new CraftRules { Mode = CraftMode.AltAug, PrimaryHitCount = 1 };
+        lifeRules.PrimaryAffixes.Add(new AffixRule { Text = "maximum Life" });
+        Equal(1, AffixEngine.CheckAffixes(parsed, lifeRules).PrimaryHits, "破碎前缀的正文必须参与匹配");
+
+        // 破碎后缀单独成条，避免只验证前缀分支。
+        var suffixOnly = AffixEngine.ParseItem(string.Join('\n', new[]
+        {
+            "Item Class: Boots", "Rarity: Rare", "Gale Pace", "--------", "Item Level: 82", "--------",
+            "{ Prefix Modifier \"Test\" (Tier: 1) }", "+30 to maximum Life",
+            "{ Fractured Suffix Modifier \"of the Cheetah\" (Tier: 2) }", "+18% increased Movement Speed",
+        }));
+        Require(suffixOnly.IsFractured, "Fractured Suffix Modifier 必须标记破碎物品");
+        Equal(2, suffixOnly.ExplicitAffixCount, "破碎后缀同样占用真实词缀位");
+
+        // 没有 Fractured 字样的英文头不能被误标；ParseItemText 仍是宽松语料，口径不变。
+        var plain = AffixEngine.ParseItem(string.Join('\n', new[]
+        {
+            "Item Class: Boots", "Rarity: Rare", "Gale Pace", "--------",
+            "{ Prefix Modifier \"Test\" (Tier: 1) }", "+30 to maximum Life",
+        }));
+        Require(!plain.IsFractured, "普通英文头不能被当成破碎物品");
+        Require(AffixEngine.ParseItemText(EnglishFracturedRing)
+                .Any(line => line.Contains("Fractured Prefix Modifier", StringComparison.Ordinal)),
+            "宽松匹配语料保留破碎头原文（ParseItemText 不按词缀计数）");
+    }
+
     public static void Mode2FracturedAffixesControlAugmentation()
     {
         var lockedOnly = new CraftItemSnapshot(FracturedAmulet);
