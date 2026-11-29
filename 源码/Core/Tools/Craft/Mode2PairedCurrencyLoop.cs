@@ -24,8 +24,7 @@ internal static class Mode2PairedCurrencyLoop
                 workToken.ThrowIfCancellationRequested();
                 var augmented = await augmentation(workToken);
                 workToken.ThrowIfCancellationRequested();
-                if (FlowPolicies.GoalStep(augmented.Result.MeetsFinalRules(rules), FlowRoute.Complete,
-                        FlowRoute.Next(Currency.Alteration)) == FlowRoute.Complete) return augmented;
+                if (augmented.Result.MeetsFinalRules(rules)) return augmented;
                 continueAfterAugmentation();
             }
         }, token);
@@ -55,8 +54,7 @@ internal static class Mode2PairedCurrencyLoop
 
                 var rolled = await alchemy(workToken);
                 workToken.ThrowIfCancellationRequested();
-                route = FlowPolicies.GoalStep(rolled.Result.MeetsFinalRules(rules), FlowRoute.Complete,
-                    FlowRoute.Next(Currency.Scouring));
+                route = rolled.Result.MeetsFinalRules(rules) ? FlowRoute.Complete : FlowRoute.Next(Currency.Scouring);
                 if (route == FlowRoute.Complete) return rolled;
                 continueAfterAlchemy();
             }

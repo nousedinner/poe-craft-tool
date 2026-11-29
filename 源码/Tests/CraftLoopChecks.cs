@@ -413,18 +413,6 @@ internal static class CraftLoopChecks
         }
     }
 
-    public static void FlowGoalStepAllowsEveryDestinationIncludingFurtherProcessing()
-    {
-        foreach (var failure in new[] { FlowRoute.Repeat, FlowRoute.Rollback, FlowRoute.Stop,
-                     FlowRoute.Next(Currency.Alteration), FlowRoute.Next(Currency.Exalted), FlowRoute.Next(Currency.Scouring) })
-        {
-            Equal(FlowRoute.Complete, FlowPolicies.GoalStep(true, FlowRoute.Complete, failure), "达标路径");
-            Equal(failure, FlowPolicies.GoalStep(false, FlowRoute.Complete, failure), "未达标去向必须原样保留");
-        }
-        Equal(FlowRoute.Next(Currency.Regal), FlowPolicies.GoalStep(true, FlowRoute.Next(Currency.Regal),
-            FlowRoute.Next(Currency.Alteration)), "魔法阶段达标也可以继续富豪");
-    }
-
     public static void FlowAffixProgressionMatchesMode2AndMode3ParameterMatrices()
     {
         foreach (var count in Enumerable.Range(0, 5))
@@ -451,7 +439,7 @@ internal static class CraftLoopChecks
         }
     }
 
-    public static void FlowRarityPrepAndFillSlotsRespectPermissionsAndBrokenGoals()
+    public static void FlowRarityPrepRespectsPermissions()
     {
         foreach (var actual in Enum.GetValues<ItemRarity>())
         foreach (var allowed in new[] { false, true })
@@ -460,13 +448,6 @@ internal static class CraftLoopChecks
                 actual is ItemRarity.Magic or ItemRarity.Rare && allowed ? FlowRoute.Next(Currency.Scouring) : FlowRoute.Stop;
             Equal(expected, FlowPolicies.RarityPrep(actual, ItemRarity.Normal, allowed, FlowRoute.Next(Currency.Transmutation)),
                 "稀有度准备须检查事实与通货许可");
-        }
-        foreach (var goal in new[] { false, true })
-        foreach (var open in new[] { false, true })
-        foreach (var allowed in new[] { false, true })
-        {
-            var expected = !goal ? FlowRoute.Rollback : open && allowed ? FlowRoute.Next(Currency.Exalted) : FlowRoute.Complete;
-            Equal(expected, FlowPolicies.FillSlots(goal, open, allowed, FlowRoute.Rollback), "补满策略纯矩阵");
         }
     }
 

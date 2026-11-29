@@ -226,8 +226,7 @@ public static class CraftDecisions
 
     /// <summary>增幅后先排除再判断魔法阶段阈值；即使已满足最终规则也必须先经过富豪。</summary>
     public static FlowRoute AfterAugmentation(int hits, int threshold, bool hasExclude = false)
-        => FlowPolicies.GoalStep(!hasExclude && hits >= threshold,
-            FlowRoute.Next(Currency.Regal), FlowRoute.Next(Currency.Alteration));
+        => !hasExclude && hits >= threshold ? FlowRoute.Next(Currency.Regal) : FlowRoute.Next(Currency.Alteration);
 }
 
 /// <summary>完整洗装规则（对齐 Python CraftRules + validate）。</summary>

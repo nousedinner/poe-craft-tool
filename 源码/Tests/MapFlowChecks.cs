@@ -27,27 +27,28 @@ internal static class MapFlowChecks
         };
         foreach (var (name, text, message) in cases)
         foreach (var strategy in Enum.GetValues<MapStrategy>())
-            Run(directory, "启动-" + name + "-" + strategy, Rules(strategy), [text], [], error: message);
+            Run(directory, "启动-" + name + "-" + strategy, Rules(strategy), [text], [], error: message,
+                expectedFallbackReads: name == "未知稀有度" ? [0] : []);
     }
 
     public static void MapNightmareRejectsAlchAndNormalChaosAtStartup(string directory)
     {
         foreach (var rarity in new[] { "普通", "稀有" })
             Run(directory, "梦魇点金-" + rarity, Rules(), [Map(rarity, rarity == "普通" ? 0 : 4, extra: Nightmare)], [],
-                error: "该地图只能使用混沌石修改，请切换策略");
+                error: "该地图只能使用混沌石修改，请切换策略", expectedFallbackReads: rarity == "普通" ? [0] : []);
         Run(directory, "梦魇白图混沌", Rules(MapStrategy.ChaosExalt), [Map("普通", 0, extra: Nightmare)], [],
-            error: "该地图只能使用混沌石修改，请切换策略");
+            error: "该地图只能使用混沌石修改，请切换策略", expectedFallbackReads: [0]);
     }
 
     public static void MapAlchWhiteFillsTwoExalts(string directory)
         => Run(directory, "A-白图补满", Rules(),
             [Map("普通", 0), Map("稀有", 4), Map("稀有", 5), Map("稀有", 6)],
-            [Currency.Alchemy, Currency.Exalted, Currency.Exalted]);
+            [Currency.Alchemy, Currency.Exalted, Currency.Exalted], expectedFallbackReads: [0]);
 
     public static void MapAlchMissUsesOnlyScourAndAlch(string directory)
         => Run(directory, "A-点金未达标", Rules(),
             [Map("普通", 0), Map("稀有", 4, 30), Map("普通", 0), Map("稀有", 6)],
-            [Currency.Alchemy, Currency.Scouring, Currency.Alchemy]);
+            [Currency.Alchemy, Currency.Scouring, Currency.Alchemy], expectedFallbackReads: [0, 2]);
 
     public static void MapAlchFirstExaltBreakRollsBack(string directory)
     {
@@ -55,13 +56,13 @@ internal static class MapFlowChecks
         rules.Map.ExcludeAffixes.Add(new AffixRule { Text = "反射" });
         Run(directory, "A-首次崇高破坏目标", rules,
             [Map("稀有", 4), Map("稀有", 5, extra: "反射"), Map("普通", 0), Map("稀有", 6)],
-            [Currency.Exalted, Currency.Scouring, Currency.Alchemy]);
+            [Currency.Exalted, Currency.Scouring, Currency.Alchemy], expectedFallbackReads: [2]);
     }
 
     public static void MapAlchSecondExaltBreakRollsBack(string directory)
         => Run(directory, "A-第二次崇高破坏目标", Rules(),
             [Map("稀有", 4), Map("稀有", 5), Map("稀有", 6, 30), Map("普通", 0), Map("稀有", 6)],
-            [Currency.Exalted, Currency.Exalted, Currency.Scouring, Currency.Alchemy]);
+            [Currency.Exalted, Currency.Exalted, Currency.Scouring, Currency.Alchemy], expectedFallbackReads: [3]);
 
     public static void MapFullMapsSkipExaltForBothStrategies(string directory)
     {
@@ -73,9 +74,9 @@ internal static class MapFlowChecks
     {
         foreach (var strategy in Enum.GetValues<MapStrategy>())
             Run(directory, "关闭崇高-" + strategy, Rules(strategy), [Map("普通", 0), Map("稀有", 4)],
-                [Currency.Alchemy], useExalt: false);
+                [Currency.Alchemy], useExalt: false, expectedFallbackReads: [0]);
         Run(directory, "阶段3-B-白图点金同文保护已有命中", Rules(MapStrategy.ChaosExalt), [Map("普通", 0)],
-            [Currency.Alchemy], useExalt: false, expectedCopies: 3, configure: environment =>
+            [Currency.Alchemy], useExalt: false, expectedCopies: 4, expectedFallbackReads: [0, 1], configure: environment =>
             {
                 var reads = 0;
                 environment.BeforeClipboardRead = () =>
@@ -89,10 +90,10 @@ internal static class MapFlowChecks
     {
         Run(directory, "B-白图连续混沌再补满", Rules(MapStrategy.ChaosExalt),
             [Map("普通", 0), Map("稀有", 4, 30), Map("稀有", 4, 31), Map("稀有", 4), Map("稀有", 5), Map("稀有", 6)],
-            [Currency.Alchemy, Currency.Chaos, Currency.Chaos, Currency.Exalted, Currency.Exalted]);
+            [Currency.Alchemy, Currency.Chaos, Currency.Chaos, Currency.Exalted, Currency.Exalted], expectedFallbackReads: [0]);
         Run(directory, "阶段3-B-白图点金已达标直接崇高", Rules(MapStrategy.ChaosExalt),
             [Map("普通", 0), Map("稀有", 4), Map("稀有", 5), Map("稀有", 6)],
-            [Currency.Alchemy, Currency.Exalted, Currency.Exalted]);
+            [Currency.Alchemy, Currency.Exalted, Currency.Exalted], expectedFallbackReads: [0]);
     }
 
     public static void MapChaosBrokenExaltAlwaysReturnsToChaos(string directory)
@@ -139,16 +140,17 @@ internal static class MapFlowChecks
             var replies = strategy == MapStrategy.ChaosExalt
                 ? new[] { excluded, Map("稀有", 6) } : new[] { excluded, Map("普通", 0), Map("稀有", 6) };
             Run(directory, "全局排除-" + strategy, rules, replies, strategy == MapStrategy.ChaosExalt
-                ? [Currency.Chaos] : [Currency.Scouring, Currency.Alchemy]);
+                ? [Currency.Chaos] : [Currency.Scouring, Currency.Alchemy],
+                expectedFallbackReads: strategy == MapStrategy.ChaosExalt ? [] : [1]);
         }
     }
 
     public static void MapEveryCurrencyChecksCurrentPermissionsBeforeSelecting(string directory)
     {
         Run(directory, "点金后限制重铸", Rules(), [Map("普通", 0), Map("稀有", 4, 30, Nightmare)],
-            [Currency.Alchemy], error: "无法使用重铸石");
+            [Currency.Alchemy], error: "无法使用重铸石", expectedFallbackReads: [0]);
         Run(directory, "重铸后限制点金", Rules(), [Map("稀有", 4, 30), Map("普通", 0, extra: Nightmare)],
-            [Currency.Scouring], error: "无法使用点金石");
+            [Currency.Scouring], error: "无法使用点金石", expectedFallbackReads: [1]);
         Run(directory, "混沌被禁止", Rules(MapStrategy.ChaosExalt),
             [Map("稀有", 4, 30, "只能使用瓦尔宝珠修改")], [], error: "无法使用混沌石");
         Run(directory, "阶段3-混沌后禁止继续混沌", Rules(MapStrategy.ChaosExalt),
@@ -210,7 +212,7 @@ internal static class MapFlowChecks
 
     private static CraftTestEnvironment Run(string directory, string name, CraftRules rules, string?[] replies,
         string[] expectedCurrencies, bool useExalt = true, string? error = null, int? expectedCopies = null,
-        Action<CraftTestEnvironment>? configure = null, int? expectedSelections = null)
+        Action<CraftTestEnvironment>? configure = null, int? expectedSelections = null, int[]? expectedFallbackReads = null)
     {
         Require(rules.Validate().Ok, "测试必须使用合法地图目标");
         var environment = new CraftTestEnvironment(directory);
@@ -237,6 +239,9 @@ internal static class MapFlowChecks
         var statuses = new List<string>();
         var run = new CraftRun(environment, request, (_, text, _) => statuses.Add(text),
             (_, _) => succeeded = true, _ => throw new InvalidOperationException("地图不应写Mode3诊断"));
+        var reportContext = JsonSerializer.SerializeToElement(run.CreateReportContext());
+        Require(reportContext.GetProperty("copyShortcutFallback").GetString() == "Ctrl+Alt+C",
+            name + " 地图报告应声明 Ctrl+Alt+C 备用复制");
         Exception? failure = null;
         try { run.ExecuteAsync(cancellation.Token).GetAwaiter().GetResult(); }
         catch (Exception exception) { failure = exception; }
@@ -267,10 +272,17 @@ internal static class MapFlowChecks
                 environment.AltHolds == expectedPaired.Count(paired => paired) &&
                 environment.AltReleases == expectedPaired.Count(paired => paired),
             name + " 点击统计及Shift会话不符：同一常驻通货应只选一次并保持Shift，重铸才用Alt");
-        var copies = expectedCopies ?? expectedCurrencies.Length + 1;
-        Require(environment.CopyShortcuts.Count == copies && !environment.CopyShortcuts[0].Shift &&
-                environment.CopyShortcuts.Skip(1).All(copy => copy.Shift) && environment.CopyShortcuts.All(copy => !copy.Alt),
-            $"{name} 复制次数/Shift不符：预期 {copies}，实际 {environment.CopyShortcuts.Count}");
+        // 下标按未插入备用复制的预期序列计，0 为启动基线；每个指定读取只试一次备用键。
+        var fallbackReads = expectedFallbackReads ?? [];
+        var copies = expectedCopies ?? expectedCurrencies.Length + 1 + fallbackReads.Length;
+        var expectedShortcuts = new List<(bool Shift, bool Alt)>();
+        for (var read = 0; read < copies - fallbackReads.Length; read++)
+        {
+            expectedShortcuts.Add((read > 0, false));
+            if (fallbackReads.Contains(read)) expectedShortcuts.Add((read > 0, true));
+        }
+        Require(environment.CopyShortcuts.SequenceEqual(expectedShortcuts),
+            $"{name} 复制序列不符：预期 {string.Join(",", expectedShortcuts)}，实际 {string.Join(",", environment.CopyShortcuts)}");
         var summary = run.Measurement.Stop(failure?.Message ?? "匹配成功");
         Require(summary.SentClicks == run.UseCount && summary.CopyAttempts == copies, name + " 报告次数必须与实际输入一致");
         if (succeeded)

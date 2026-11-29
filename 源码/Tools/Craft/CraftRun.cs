@@ -21,7 +21,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     private static readonly CraftTimingProfile Timing = CraftTimingProfile.Default;
     private readonly ICraftEnvironment _environment = environment;
     private readonly CraftCopyPreference? _copyPreference = request.Rules.Mode is
-        CraftMode.Single or CraftMode.AltAug or CraftMode.AltAugRegal ? new CraftCopyPreference() : null;
+        CraftMode.Single or CraftMode.AltAug or CraftMode.AltAugRegal or CraftMode.Map ? new CraftCopyPreference() : null;
     private string? _activeCurrency;
     private Point _activeCurrencyCoordinate;
     private int _consecutiveZeroAffixAlterations;
@@ -904,8 +904,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 if (result.HasExclude) status += " [排除]";
                 ReportStatus(status);
 
-                return FlowPolicies.GoalStep(result.MeetsFinalRules(Request.Rules),
-                    FlowRoute.Complete, FlowRoute.Repeat) == FlowRoute.Complete;
+                return result.MeetsFinalRules(Request.Rules);
             }, token);
             OnSuccess(token);
         }
@@ -1397,7 +1396,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             {
                 var (result, _) = CheckItem(confirmed);
                 MatchCount = result.TotalHits;
-                route = FlowPolicies.GoalStep(result.MeetsFinalRules(Request.Rules), FlowRoute.Complete, onFail);
+                route = result.MeetsFinalRules(Request.Rules) ? FlowRoute.Complete : onFail;
                 if (route == FlowRoute.Complete) OnSuccess(token);
             }
         }
