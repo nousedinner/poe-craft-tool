@@ -16,15 +16,24 @@ public sealed record CraftPreset(
     private bool HasGear { get; init; } = true;
     private bool HasMap { get; init; } = true;
 
-    public static CraftPreset FromRules(CraftRules rules) => new(
-        rules.PrimaryAffixes.Select(rule => rule.Text).ToArray(), rules.PrimaryHitCount,
-        rules.SecondaryAffixes.Select(rule => rule.Text).ToArray(), rules.SecondaryHitCount,
-        rules.ExcludeAffixes.Select(rule => rule.Text).ToArray())
+    public static CraftPreset FromRules(CraftRules rules, CraftMode? onlyMode = null)
+    {
+        var includeGear = onlyMode != CraftMode.Map;
+        var includeMap = onlyMode is null or CraftMode.Map;
+        return new CraftPreset(
+            includeGear ? rules.PrimaryAffixes.Select(rule => rule.Text).ToArray() : [],
+            includeGear ? rules.RequiredPrimaryHits : 0,
+            includeGear ? rules.SecondaryAffixes.Select(rule => rule.Text).ToArray() : [],
+            includeGear ? rules.RequiredSecondaryHits : 0,
+            includeGear ? rules.ExcludeAffixes.Select(rule => rule.Text).ToArray() : [])
         {
-            Map = rules.Map.CreateSnapshot(),
+            Map = includeMap ? rules.Map.CreateSnapshot() : new MapConfig { Groups = { new GoalGroup() } },
+            HasGear = includeGear,
+            HasMap = includeMap,
         };
+    }
 
-    public static CraftPreset FromJson(JsonObject data, Action<string>? log = null)
+    public static CraftPreset FromJson(JsonObject data, Action<string>? log = null, bool isRulesFile = false)
     {
         var legacy = new CraftPreset(ReadAffixes(data, "primary_affixes"), ReadInt(data, "primary_hit_count", 1),
             ReadAffixes(data, "secondary_affixes"), ReadInt(data, "secondary_hit_count"), ReadAffixes(data, "exclude_affixes"))
@@ -36,17 +45,21 @@ public sealed record CraftPreset(
         var strategy = ReadMapStrategy(data);
         // 新 map 段优先；旧根级分组只在没有新段时迁移。
         if (data.ContainsKey("map"))
-            return legacy with { Map = ReadMap(data["map"]), HasMap = true };
+            return legacy with { Map = ReadMap(data["map"]), HasMap = true, HasGear = isRulesFile && legacy.HasGear };
         var groups = data.ContainsKey("goal_groups") ? ReadGroups(data["goal_groups"]) : null;
         var isMap = data["mode"] is JsonValue mode &&
             (mode.TryGetValue<int>(out var number) && number == (int)CraftMode.Map ||
              mode.TryGetValue<string>(out var name) && name == "map");
-        if ((isMap || data.ContainsKey("map_strategy")) && (groups is not null || data.ContainsKey("map_strategy")))
+        // B2 装备预设也写默认点金策略；显式装备 mode 优先，缺 mode 时再按组和策略辨别。
+        if (!data.ContainsKey("mode") && data.ContainsKey("map_strategy"))
+            isMap = groups is not { Count: > 0 } || groups.Count > 1 ||
+                groups.Any(group => group.Properties.Count > 0) || strategy == MapStrategy.ChaosExalt;
+        if (isMap && (groups is not null || data.ContainsKey("map_strategy")))
         {
             var map = new MapConfig { Strategy = strategy };
             map.Groups.AddRange(groups ?? [new GoalGroup()]);
             map.ExcludeAffixes.AddRange(legacy.ExcludeAffixes.Select(text => new AffixRule { Text = text }));
-            return legacy with { Map = map, HasMap = true };
+            return legacy with { Map = map, HasMap = true, HasGear = isRulesFile && legacy.HasGear };
         }
         if (groups is not { Count: > 0 }) return legacy;
         if (groups.Count > 1) log?.Invoke($"[洗装] 迁移旧装备 goal_groups：仅保留第一组，丢弃其余 {groups.Count - 1} 组。");
@@ -61,14 +74,17 @@ public sealed record CraftPreset(
 
     public JsonObject ToJson()
     {
-        return new JsonObject
+        var data = new JsonObject();
+        if (HasGear)
         {
-            ["primary_affixes"] = new JsonArray(PrimaryAffixes.Select(text => (JsonNode)text).ToArray()),
-            ["primary_hit_count"] = PrimaryHitCount,
-            ["secondary_affixes"] = new JsonArray(SecondaryAffixes.Select(text => (JsonNode)text).ToArray()),
-            ["secondary_hit_count"] = SecondaryHitCount,
-            ["exclude_affixes"] = new JsonArray(ExcludeAffixes.Select(text => (JsonNode)text).ToArray()),
-            ["map"] = new JsonObject
+            data["primary_affixes"] = new JsonArray(PrimaryAffixes.Select(text => (JsonNode)text).ToArray());
+            data["primary_hit_count"] = PrimaryHitCount;
+            data["secondary_affixes"] = new JsonArray(SecondaryAffixes.Select(text => (JsonNode)text).ToArray());
+            data["secondary_hit_count"] = SecondaryHitCount;
+            data["exclude_affixes"] = new JsonArray(ExcludeAffixes.Select(text => (JsonNode)text).ToArray());
+        }
+        if (HasMap)
+            data["map"] = new JsonObject
             {
                 ["strategy"] = Map.Strategy switch
                 {
@@ -79,8 +95,8 @@ public sealed record CraftPreset(
                 ["use_exalt"] = Map.UseExalt,
                 ["goal_groups"] = new JsonArray(Map.Groups.Select(group => (JsonNode)WriteGroup(group)).ToArray()),
                 ["exclude_affixes"] = new JsonArray(Map.ExcludeAffixes.Select(rule => (JsonNode)rule.Text).ToArray()),
-            },
-        };
+            };
+        return data;
     }
 
     public void ApplyGearTo(CraftRules rules)

@@ -205,8 +205,9 @@ internal static class CraftMapPageChecks
                 host.Storage.SavePreset(legacyName, new JsonObject { ["primary_affixes"] = new JsonArray("旧装备主词缀"),
                     ["primary_hit_count"] = 1, ["secondary_hit_count"] = 0 });
                 var expected = CraftPreset.FromRules(tool.Rules).ToJson();
-                Require(host.Storage.LoadRules()!["mode"]!.GetValue<int>() == 5 &&
-                        JsonNode.DeepEquals(expected, host.Storage.LoadPreset(presetName)), "保存地图模式和完整预设");
+                var savedPreset = host.Storage.LoadPreset(presetName)!;
+                Require(host.Storage.LoadRules()!["mode"]!.GetValue<int>() == 5 && savedPreset.Count == 1 &&
+                        JsonNode.DeepEquals(expected["map"], savedPreset["map"]), "保存地图预设只写地图段");
                 var reloaded = new CraftTool();
                 Window? restoredWindow = null;
                 try
@@ -254,12 +255,14 @@ internal static class CraftMapPageChecks
                         var equipmentPage = (CraftPage)equipment.CreatePage();
                         restoredWindow = new Window { Content = equipmentPage, Width = 930, Height = 620, ShowActivated = false, ShowInTaskbar = false };
                         restoredWindow.Show(); Pump();
+                        var gearBeforePreset = GearJson(equipment);
+                        var mapBeforePreset = MapJson(equipment);
                         Find<ComboBox>(equipmentPage, "PresetCombo").SelectedItem = presetName;
                         Require(equipment.Rules.Mode == CraftMode.Single && equipment.Rules.Map.Groups.Count == 2 &&
-                                JsonNode.DeepEquals(expected, CraftPreset.FromRules(equipment.Rules).ToJson()) &&
+                                JsonNode.DeepEquals(gearBeforePreset, GearJson(equipment)) && JsonNode.DeepEquals(mapBeforePreset, MapJson(equipment)) &&
                                 equipment.Rules.CreateGoal().Groups.Single().Properties.Count == 0 &&
                                 Tags(equipmentPage, "ExcludeTags").SequenceEqual(equipment.Rules.ExcludeAffixes.Select(rule => rule.Text)),
-                            "装备页只加载预设中的装备字段，地图组、属性和排除不得进入装备");
+                            "装备页加载地图预设不改变装备，地图组、属性和排除不得进入装备");
                     }
                     finally { restoredWindow?.Close(); restoredWindow = null; equipment.OnShutdown(); }
                 }
@@ -311,6 +314,9 @@ internal static class CraftMapPageChecks
     {
         var data = CraftPreset.FromRules(tool.Rules).ToJson();
         data.Remove("map");
+        // 页面切换检查共享编辑值；Single 保存快照固定1/0由独立用例验证。
+        data["primary_hit_count"] = tool.Rules.PrimaryHitCount;
+        data["secondary_hit_count"] = tool.Rules.SecondaryHitCount;
         data["use_exalt"] = tool.UseExalt;
         return data;
     }
@@ -384,6 +390,10 @@ internal static class CraftMapPageChecks
             Case("阶段1 同一data新工具和新页面完整恢复两段", () =>
             {
                 tool.SaveEditedState();
+                var savedRules = host.Storage.LoadRules()!;
+                Require(savedRules.ContainsKey("map") && new[] { "primary_affixes", "primary_hit_count",
+                        "secondary_affixes", "secondary_hit_count", "exclude_affixes" }.All(savedRules.ContainsKey),
+                    "rules.json保存完整装备根字段与map段");
                 WithRestartedPage(host, (restored, restarted) =>
                 {
                     Require(restarted.Rules.Mode == CraftMode.Map && JsonNode.DeepEquals(expectedGear, GearJson(restarted)) &&
@@ -403,8 +413,13 @@ internal static class CraftMapPageChecks
             Case("阶段1 地图装备预设按当前段恢复且旧预设无map不覆盖", () =>
             {
                 tool.SavePreset(prefix + "-map");
+                var mapJson = host.Storage.LoadPreset(prefix + "-map")!;
+                Require(mapJson.Count == 1 && JsonNode.DeepEquals(mapJson["map"], expectedMap), "地图预设JSON不含任何装备字段");
                 Radio(page, "Mode3Radio"); Affix(page, "Primary", "装备后来编辑");
                 var gearBeforeMapPreset = GearJson(tool);
+                ApplyPreset(page, tool.LoadPreset(prefix + "-map")!);
+                Require(JsonNode.DeepEquals(gearBeforeMapPreset, GearJson(tool)) && JsonNode.DeepEquals(expectedMap, MapJson(tool)),
+                    "装备模式加载地图预设时，装备数量、主次池、排除、崇高和地图全部不变");
                 Radio(page, "Mode5Radio"); Radio(page, "MapAlchRadio");
                 Find<ToggleButton>(page, "MapExaltCheck").IsChecked = false;
                 Affix(page, "Exclude", "预设加载前地图排除");
@@ -416,10 +431,16 @@ internal static class CraftMapPageChecks
                     "地图预设恢复地图全部字段，保留后续装备编辑");
 
                 Radio(page, "Mode3Radio"); tool.SavePreset(prefix + "-gear");
+                var gearJson = host.Storage.LoadPreset(prefix + "-gear")!;
+                Require(!gearJson.ContainsKey("map") && gearJson.Count == 5, "装备预设JSON只含五个装备字段，不补写地图空组");
                 Affix(page, "Secondary", "预设加载前装备次"); Radio(page, "SecondaryHit2");
                 Radio(page, "Mode5Radio"); Affix(page, "Exclude", "装备预设之后地图编辑");
                 Find<ToggleButton>(page, "MapExaltCheck").IsChecked = false;
                 var mapBeforeGearPreset = MapJson(tool);
+                var gearBeforeWrongMode = GearJson(tool);
+                ApplyPreset(page, tool.LoadPreset(prefix + "-gear")!);
+                Require(JsonNode.DeepEquals(mapBeforeGearPreset, MapJson(tool)) && JsonNode.DeepEquals(gearBeforeWrongMode, GearJson(tool)),
+                    "地图模式加载装备预设时，地图所有组、属性、词缀、计数、排除、混沌策略、崇高均保持");
                 Radio(page, "Mode3Radio"); ApplyPreset(page, tool.LoadPreset(prefix + "-gear")!);
                 Require(JsonNode.DeepEquals(gearBeforeMapPreset, GearJson(tool)) && JsonNode.DeepEquals(mapBeforeGearPreset, MapJson(tool)),
                     "装备预设恢复装备全部字段，保留后续地图编辑");

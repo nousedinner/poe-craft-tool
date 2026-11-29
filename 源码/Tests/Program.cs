@@ -26,6 +26,9 @@ var tests = new (string Name, Action Run)[]
     ("阶段1 装备地图与运行预设快照独立", MapGoalChecks.MapConfigurationKeepsGearAndMapSnapshotsIndependent),
     ("阶段1 地图语义校验不阻塞装备", MapGoalChecks.MapValidationRejectsIncompleteGroupsWithoutBlockingGear),
     ("阶段1 B2地图及装备迁移并记录丢弃组数", MapGoalChecks.MapPresetMigratesLegacyB2AndLogsDiscardedGearGroups),
+    ("阶段1b 无mode的B2预设按组和策略判定且不污染另一段", MapGoalChecks.LegacyB2PresetsWithoutModeChooseTheirOwnSection),
+    ("阶段1b 地图rules保留装备根字段而地图预设只应用地图", MapGoalChecks.MapRulesKeepRootGearWhilePresetsApplyOnlyMap),
+    ("阶段1b 单通货运行快照与预设计数固定主1次0", MapGoalChecks.SingleSnapshotsAndPresetsUseEffectiveHitCounts),
     ("阶段1 预设仅应用存在的当前模式段", MapGoalChecks.MapPresetAppliesOnlyPresentCurrentSection),
     ("阶段1 实际启动按段选择崇高且装备接受地图草稿", UiArchitectureChecks.CraftToolStartsWithCurrentSectionExaltAndGearBesideMapDraft),
     ("B1 地图模式和策略存储往返", () => WithTempDirectory(MapStorageChecks.MapModeAndStrategyRoundTripThroughStorage)),
@@ -1405,8 +1408,10 @@ static void SingleCurrencyUsesOnePrimaryHit()
         var snapshot = rules.CreateSnapshot();
         Equal(1, snapshot.RequiredPrimaryHits, "实际执行快照必须固定主1");
         Equal(0, snapshot.RequiredSecondaryHits, "实际执行快照必须固定次0");
-        Equal(primary, snapshot.PrimaryHitCount, "装备共享主数量保持");
-        Equal(secondary, snapshot.SecondaryHitCount, "装备共享次数量保持");
+        Equal(1, snapshot.PrimaryHitCount, "实际执行快照主数量固定1");
+        Equal(0, snapshot.SecondaryHitCount, "实际执行快照次数量固定0");
+        Equal(primary, rules.PrimaryHitCount, "源装备共享主数量保持");
+        Equal(secondary, rules.SecondaryHitCount, "源装备共享次数量保持");
         True(new AffixCheckResult { PrimaryHits = 1 }.MeetsFinalRules(rules), "主池任意一条应成功");
         False(new AffixCheckResult { PrimaryHits = 0, SecondaryHits = 2 }.MeetsFinalRules(rules), "次池不能代替主池目标");
         False(new AffixCheckResult { PrimaryHits = 1, HasExclude = true }.MeetsFinalRules(rules), "排除仍必须使终检失败");

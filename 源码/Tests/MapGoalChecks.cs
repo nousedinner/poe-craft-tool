@@ -36,7 +36,7 @@ internal static class MapGoalChecks
             var json = CraftPreset.FromRules(rules).ToJson();
             Require(!json.ContainsKey("goal_groups") && !json.ContainsKey("map_strategy") && json["map"]!["strategy"]!.GetValue<string>() ==
                     (strategy == MapStrategy.ChaosExalt ? "chaos_exalt" : "alch_scour_exalt"), "策略使用稳定的存储名");
-            var restored = CraftPreset.FromJson(JsonNode.Parse(json.ToJsonString())!.AsObject());
+            var restored = CraftPreset.FromJson(JsonNode.Parse(json.ToJsonString())!.AsObject(), isRulesFile: true);
             var target = new CraftRules();
             restored.ApplyGearTo(target);
             restored.ApplyMapTo(target);
@@ -88,7 +88,7 @@ internal static class MapGoalChecks
 
     public static void MapConfigurationKeepsGearAndMapSnapshotsIndependent()
     {
-        var rules = new CraftRules { PrimaryHitCount = 2, SecondaryHitCount = 1 };
+        var rules = new CraftRules { Mode = CraftMode.AltAugRegal, PrimaryHitCount = 2, SecondaryHitCount = 1 };
         rules.PrimaryAffixes.Add(new AffixRule { Text = "装备主" });
         rules.SecondaryAffixes.Add(new AffixRule { Text = "装备次" });
         rules.ExcludeAffixes.Add(new AffixRule { Text = "装备排除" });
@@ -176,29 +176,134 @@ internal static class MapGoalChecks
                {"properties":[{"key":"more_currency","min":90}],"primary_affixes":["地图"],"primary_hit_count":1},
                {"properties":[{"key":"rarity","min":140}]}]}
             """)!.AsObject();
-        foreach (var mode in new JsonNode[] { JsonValue.Create(5)!, JsonValue.Create("map")!, JsonValue.Create(2)! })
+        foreach (var mode in new JsonNode[] { JsonValue.Create(5)!, JsonValue.Create("map")! })
         {
             source["mode"] = mode.DeepClone();
-            var migrated = CraftPreset.FromJson(source);
+            var migrated = CraftPreset.FromJson(source, isRulesFile: true);
             Require(migrated.Map.Groups.Count == 2 && migrated.Map.Strategy == MapStrategy.ChaosExalt &&
                     migrated.Map.Groups[0].Properties[0].Min == 90 && migrated.Map.ExcludeAffixes[0].Text == "旧排除" &&
-                    migrated.PrimaryAffixes[0] == "装备根字段", "地图模式或 map_strategy 明确指向地图迁移");
+                    migrated.PrimaryAffixes[0] == "装备根字段", "地图规则迁移时同时保留装备根字段");
         }
-        source.Remove("map_strategy");
-        source["mode"] = 5;
-        Require(CraftPreset.FromJson(source).Map.Groups.Count == 2, "mode5 即使没有旧策略也迁移地图组");
-        source["mode"] = 2;
-        var logs = new List<string>();
-        var gear = CraftPreset.FromJson(source, logs.Add);
-        Require(gear.PrimaryAffixes.SequenceEqual(["地图"]) && gear.PrimaryHitCount == 1 &&
-                gear.Map.Groups.Count == 1 && gear.Map.Groups[0].Properties.Count == 0 && logs.Count == 1 &&
-                logs[0].Contains("丢弃其余 1 组", StringComparison.Ordinal), "旧装备仅回填第一组并记录丢弃组数");
-        var saved = gear.ToJson();
-        Require(saved["map"] is JsonObject && !saved.ContainsKey("goal_groups") && !saved.ContainsKey("map_strategy"), "重写只存新 map 段");
+        foreach (var strategy in new[] { "alch_scour_exalt", "chaos_exalt", null })
+        {
+            if (strategy is null) source.Remove("map_strategy"); else source["map_strategy"] = strategy;
+            source["mode"] = 5;
+            Require(CraftPreset.FromJson(source).Map.Groups.Count == 2, "mode5 即使没有旧策略也迁移地图组");
+            foreach (var mode in new JsonNode[] { JsonValue.Create(1)!, JsonValue.Create(2)!, JsonValue.Create(3)!, JsonValue.Create(4)!,
+                         JsonValue.Create("single")!, JsonValue.Create("alt_aug")!, JsonValue.Create("alt_aug_regal")!, JsonValue.Create("harvest")! })
+            {
+                source["mode"] = mode.DeepClone();
+                var logs = new List<string>();
+                var gear = CraftPreset.FromJson(source, logs.Add);
+                Require(gear.PrimaryAffixes.SequenceEqual(["地图"]) && gear.PrimaryHitCount == 1 &&
+                        gear.Map.Groups.Count == 1 && gear.Map.Groups[0].Properties.Count == 0 && logs.Count == 1 &&
+                        logs[0].Contains("丢弃其余 1 组", StringComparison.Ordinal), "显式装备mode优先于策略和组内容，仅回填第一组并记录丢弃组数");
+                var saved = gear.ToJson();
+                Require(!saved.ContainsKey("map") && !saved.ContainsKey("goal_groups") && !saved.ContainsKey("map_strategy"),
+                    "旧装备预设重写只存装备段");
+            }
+        }
         source.Remove("goal_groups");
         var old = CraftPreset.FromJson(source);
         Require(old.Map.Groups.Count == 1 && old.Map.Groups[0].PrimaryAffixes.Count == 0 && !old.Map.UseExalt &&
                 old.Map.Strategy == MapStrategy.AlchScourExalt, "旧装备文件不继承词缀到地图");
+    }
+
+    public static void LegacyB2PresetsWithoutModeChooseTheirOwnSection()
+    {
+        foreach (var (groups, alchIsMap) in new (string? Groups, bool AlchIsMap)[]
+        {
+            (null, true), ("[]", true),
+            ("""[{"primary_affixes":["第一组"],"primary_hit_count":1,"secondary_affixes":["组次"],"secondary_hit_count":1}]""", false),
+            ("""[{"properties":[],"primary_affixes":["第一组"],"primary_hit_count":1}]""", false),
+            ("[{},{}]", true), ("""[{"properties":[{"key":"quantity","min":40}]}]""", true),
+        })
+        foreach (var strategy in new[] { "alch_scour_exalt", "chaos_exalt" })
+        {
+            var data = JsonNode.Parse("""
+                {"primary_affixes":["根装备"],"primary_hit_count":2,"exclude_affixes":["旧排除"]}
+                """)!.AsObject();
+            data["map_strategy"] = strategy;
+            if (groups is not null) data["goal_groups"] = JsonNode.Parse(groups);
+            var preset = CraftPreset.FromJson(data);
+            var isMap = alchIsMap || strategy == "chaos_exalt";
+            var saved = preset.ToJson();
+            Require(saved.ContainsKey("map") == isMap && saved.ContainsKey("primary_affixes") != isMap,
+                $"无mode的B2预设必须只保留自己的段：{strategy} / {groups}");
+            var target = new CraftRules { Mode = CraftMode.Harvest, PrimaryHitCount = 3, SecondaryHitCount = 2 };
+            target.PrimaryAffixes.Add(new AffixRule { Text = "现有装备" });
+            target.SecondaryAffixes.Add(new AffixRule { Text = "现有装备次" });
+            target.ExcludeAffixes.Add(new AffixRule { Text = "现有装备排除" });
+            target.Map.Strategy = MapStrategy.ChaosExalt;
+            target.Map.UseExalt = true;
+            target.Map.Groups[0].Properties.Add(new PropertyRequirement { Key = "rarity", Min = 100, Max = 140 });
+            target.Map.Groups.Add(new GoalGroup { RequiredPrimaryHits = 1, PrimaryAffixes = { new() { Text = "现有地图" } } });
+            target.Map.ExcludeAffixes.Add(new AffixRule { Text = "现有地图排除" });
+            var before = CraftPreset.FromRules(target).ToJson();
+            preset.ApplyTo(target, isMap ? CraftMode.Harvest : CraftMode.Map);
+            Require(JsonNode.DeepEquals(before, CraftPreset.FromRules(target).ToJson()), "旧B2预设加载到另一模式时逐字段不变");
+            if (!isMap)
+            {
+                preset.ApplyGearTo(target);
+                Require(target.PrimaryAffixes.Single().Text == "第一组" && target.PrimaryHitCount == 1 &&
+                        target.ExcludeAffixes.Single().Text == "旧排除" && preset.Map.Groups.Count == 1 &&
+                        preset.Map.Groups[0].PrimaryAffixes.Count == 0, "B2装备第一组回填装备，地图保留默认空组");
+            }
+            else
+                Require(preset.Map.Groups.Count == (groups is null ? 1 : JsonNode.Parse(groups)!.AsArray().Count) &&
+                        preset.Map.ExcludeAffixes.Single().Text == "旧排除", "地图草稿和根级排除迁入地图，空组数不变");
+        }
+    }
+
+    public static void MapRulesKeepRootGearWhilePresetsApplyOnlyMap()
+    {
+        foreach (var nested in new[] { false, true })
+        foreach (var mode in new JsonNode[] { JsonValue.Create(5)!, JsonValue.Create("map")! })
+        {
+            var data = JsonNode.Parse("""
+                {"primary_affixes":["根装备"],"primary_hit_count":2,"secondary_affixes":["根装备次"],
+                 "secondary_hit_count":1,"exclude_affixes":["根装备排除"]}
+                """)!.AsObject();
+            data["mode"] = mode.DeepClone();
+            var groups = JsonNode.Parse("""[{"properties":[{"key":"quantity","min":40}]}]""");
+            if (nested) data["map"] = new JsonObject { ["strategy"] = "chaos_exalt", ["use_exalt"] = true,
+                ["goal_groups"] = groups, ["exclude_affixes"] = new JsonArray("地图排除") };
+            else { data["goal_groups"] = groups; data["map_strategy"] = "chaos_exalt"; }
+            var rules = new CraftRules { Mode = CraftMode.Harvest };
+            var rulesData = CraftPreset.FromJson(data, isRulesFile: true);
+            rulesData.ApplyGearTo(rules);
+            rulesData.ApplyMapTo(rules);
+            Require(rules.PrimaryAffixes.Single().Text == "根装备" && rules.PrimaryHitCount == 2 &&
+                    rules.SecondaryAffixes.Single().Text == "根装备次" && rules.SecondaryHitCount == 1 &&
+                    rules.ExcludeAffixes.Single().Text == "根装备排除" && rules.Map.Groups[0].Properties[0].Min == 40 &&
+                    rules.Map.Strategy == MapStrategy.ChaosExalt && rules.Map.UseExalt == nested,
+                "新map段和B2 mode5规则都必须读回完整两段");
+            var before = CraftPreset.FromRules(rules).ToJson();
+            var preset = CraftPreset.FromJson(data);
+            Require(preset.ToJson().Count == 1 && preset.ToJson().ContainsKey("map"), "同一地图JSON用作预设时只读地图段");
+            preset.ApplyTo(rules, CraftMode.Harvest);
+            Require(JsonNode.DeepEquals(before, CraftPreset.FromRules(rules).ToJson()), "含根级装备字段的旧地图预设不覆盖装备");
+            Require(JsonNode.DeepEquals(rulesData.ToJson(), CraftPreset.FromJson(rulesData.ToJson(), isRulesFile: true).ToJson()),
+                "迁移后的完整rules两段稳定往返");
+        }
+    }
+
+    public static void SingleSnapshotsAndPresetsUseEffectiveHitCounts()
+    {
+        foreach (var mode in Enum.GetValues<CraftMode>())
+        {
+            var rules = new CraftRules { Mode = mode, PrimaryHitCount = 3, SecondaryHitCount = 2 };
+            rules.PrimaryAffixes.Add(new AffixRule { Text = "装备主" });
+            rules.SecondaryAffixes.Add(new AffixRule { Text = "装备次" });
+            var snapshot = rules.CreateSnapshot();
+            var preset = CraftPreset.FromRules(rules);
+            var primary = mode == CraftMode.Single ? 1 : 3;
+            var secondary = mode == CraftMode.Single ? 0 : 2;
+            Require(snapshot.PrimaryHitCount == primary && snapshot.SecondaryHitCount == secondary &&
+                    preset.PrimaryHitCount == primary && preset.SecondaryHitCount == secondary,
+                "单通货运行及保存固定1/0，其他模式保留编辑数量");
+            Require(rules.PrimaryHitCount == 3 && rules.SecondaryHitCount == 2, "创建快照不回写源编辑计数");
+        }
     }
 
     public static void MapPresetAppliesOnlyPresentCurrentSection()

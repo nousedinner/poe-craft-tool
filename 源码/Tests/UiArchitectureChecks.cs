@@ -29,8 +29,8 @@ internal static class UiArchitectureChecks
         rules.PrimaryAffixes.Add(new AffixRule { Text = "生命" });
         var snapshot = CraftPreset.FromRules(rules);
         rules.PrimaryAffixes.Clear();
-        Require(snapshot.PrimaryHitCount == 3 && snapshot.SecondaryHitCount == 2 && snapshot.PrimaryAffixes.Single() == "生命",
-            "单通货预设保留共享装备数量，并且快照不随后续编辑改变");
+        Require(snapshot.PrimaryHitCount == 1 && snapshot.SecondaryHitCount == 0 && snapshot.PrimaryAffixes.Single() == "生命",
+            "单通货预设按主1次0保存，并且快照不随后续编辑改变");
 
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -214,7 +214,8 @@ internal static class UiArchitectureChecks
                         preset.ApplyTo(tool.Rules, CraftMode.Harvest);
                         Require(tool.Rules.PrimaryAffixes.Single().Text == "原主池", "显式按装备模式应用预设");
                         tool.Rules.Map.Groups[1].Properties[0].Min = 1m;
-                        Require(preset.Map.Groups[1].Properties[0].Min == 90m, "预设与工具不共享属性对象");
+                        Require(!preset.ToJson().ContainsKey("map") && preset.Map.Groups.Count == 1 &&
+                                preset.Map.Groups[0].Properties.Count == 0, "装备预设不保存地图，独立默认空组不随地图编辑改变");
                         var reloaded = new CraftTool();
                         reloaded.Initialize(host);
                         try
@@ -272,8 +273,9 @@ internal static class UiArchitectureChecks
                         tool.Initialize(host);
                         try
                         {
-                            Require(tool.Rules.Mode == CraftMode.Map && tool.Rules.Map.Strategy == MapStrategy.ChaosExalt,
-                                "不创建页面也能读取 map/5 与混沌策略，新旧目标格式均适用");
+                            Require(tool.Rules.Mode == CraftMode.Map && tool.Rules.Map.Strategy == MapStrategy.ChaosExalt &&
+                                    tool.Rules.PrimaryAffixes.Single().Text == "无常",
+                                "不创建页面也能读取 map/5 与混沌策略，同时保留B2规则中的装备根字段");
                             tool.SavePreset("混沌地图");
                             tool.Rules.Map.Strategy = MapStrategy.AlchScourExalt;
                             tool.SaveRulesToStorage();

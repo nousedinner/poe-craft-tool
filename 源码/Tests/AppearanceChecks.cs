@@ -501,8 +501,9 @@ internal static class AppearanceChecks
                 craft.Rules.PrimaryHitCount == 3 && craft.Rules.SecondaryHitCount == 3,
                 "单通货运行固定主1次0，装备共享编辑数量仍为3+3");
         var saved = host.Storage.LoadRules()!;
-        Require(saved["primary_hit_count"]!.GetValue<int>() == 3 && saved["secondary_hit_count"]!.GetValue<int>() == 3,
-                "单通货保存保留装备共享数量，运行仍通过Required字段固定1/0");
+        Require(saved["primary_hit_count"]!.GetValue<int>() == 1 && saved["secondary_hit_count"]!.GetValue<int>() == 0 &&
+                craft.Rules.PrimaryHitCount == 3 && craft.Rules.SecondaryHitCount == 3,
+                "单通货保存固定1/0，不回写源装备共享编辑数量");
         Snapshot(window, "T11-WPF-Single-default.png");
         var currencies = new[] { "SingleAlterationRadio", "SingleChaosRadio", "SingleCustomRadio" }
             .Select(name => Find<RadioButton>(page, name)).ToArray();

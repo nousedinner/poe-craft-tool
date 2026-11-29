@@ -242,7 +242,7 @@ public sealed class CraftRules
     public int SecondaryHitCount { get; set; }
     public List<AffixRule> ExcludeAffixes { get; } = [];
 
-    // 四种装备模式共用编辑数量；单通货的校验和执行固定主1次0，保存保留共享数量。
+    // 四种装备模式共用编辑数量；单通货的校验、运行快照与保存固定主1次0。
     // 庄园工艺兼做道具转换与洗装备，因此沿用可配置命中数；通货物品只有名称一个候选，主、次池合计最多命中 1 次。
     public int RequiredPrimaryHits => Mode == CraftMode.Single ? 1 : PrimaryHitCount;
     public int RequiredSecondaryHits => Mode == CraftMode.Single ? 0 : SecondaryHitCount;
@@ -266,8 +266,8 @@ public sealed class CraftRules
         {
             Mode = Mode,
             SingleCurrency = SingleCurrency,
-            PrimaryHitCount = PrimaryHitCount,
-            SecondaryHitCount = SecondaryHitCount,
+            PrimaryHitCount = RequiredPrimaryHits,
+            SecondaryHitCount = RequiredSecondaryHits,
         };
         snapshot.PrimaryAffixes.AddRange(PrimaryAffixes.Select(rule => new AffixRule { Text = rule.Text }));
         snapshot.SecondaryAffixes.AddRange(SecondaryAffixes.Select(rule => new AffixRule { Text = rule.Text }));

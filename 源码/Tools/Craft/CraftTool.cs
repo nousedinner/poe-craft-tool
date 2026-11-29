@@ -90,7 +90,7 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         if (data["single_currency"] is JsonValue sc)
             Rules.SingleCurrency = sc.GetValue<string>() ?? Currency.Alteration;
 
-        var preset = CraftPreset.FromJson(data, Diag.Log);
+        var preset = CraftPreset.FromJson(data, Diag.Log, isRulesFile: true);
         preset.ApplyGearTo(Rules);
         preset.ApplyMapTo(Rules);
     }
@@ -147,12 +147,12 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
     public void SavePreset(string name)
     {
         if (_host is null) return;
-        _host.Storage.SavePreset(name, SerializeEditedRules("保存预设", Path.Combine(PresetDirectory, name + ".json")));
+        _host.Storage.SavePreset(name, SerializeEditedRules("保存预设", Path.Combine(PresetDirectory, name + ".json"), Rules.Mode));
     }
 
-    private JsonObject SerializeEditedRules(string operation, string path)
+    private JsonObject SerializeEditedRules(string operation, string path, CraftMode? onlyMode = null)
     {
-        try { return CraftPreset.FromRules(Rules).ToJson(); }
+        try { return CraftPreset.FromRules(Rules, onlyMode).ToJson(); }
         // 结构错误仍走现有可恢复配置错误通道；未完成的地图目标可以保存。
         catch (InvalidDataException error) { throw new StorageException(operation, path, error); }
     }
