@@ -264,6 +264,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         CraftItemSnapshot? acceptedWithoutHeaders = null;
         var stopForAffixIssue = false;
         var stopTrigger = CraftWindowStopTrigger.ObservationBudget;
+        // 破碎蓝装的改造同文是合法结果：保留原有快速判定，只提前收窗，后续仍走补点前复查。
+        var allowUnchanged = CraftStateSync.CanAcceptUnchangedAlteration(Request.Rules.Mode, step.Operation, baseline);
         var sequenceRequired = false;
         Func<bool>? requireSequence = step.CopySlot == CraftSlot.HarvestArea ? () => sequenceRequired : null;
 
@@ -305,6 +307,16 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                     if (changed) differentRejectedCopies++;
                     else sameCopies++;
                     Measurement.RejectCopy(unchanged: !changed);
+                    if (allowUnchanged && !alternatePending && sameCopies >= CraftStateSync.RequiredSameCopies &&
+                        differentRejectedCopies == 0)
+                    {
+                        // 两次有效复制一致即可确认这一击没有产生新结果，立即收窗；
+                        // 外层仍会做补点前复查，晚到变化不会被跳过。
+                        _environment.Log($"[同步] {step.Label} 两次有效复制均为相同的破碎装备，提前收窗交复查: " +
+                                         $"total={stopwatch.ElapsedMilliseconds}ms, attempts={attempts}, empty={emptyCopies}");
+                        stopTrigger = CraftWindowStopTrigger.LegalUnchanged;
+                        break;
+                    }
                     if (corrupted)
                     {
                         rejectedItem = observed;

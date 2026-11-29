@@ -347,6 +347,40 @@ internal static partial class CraftFlowChecks
             "重铸复查只确认基线，补点后的真实变化独立确认");
     }
 
+    public static void FracturedAlterationClosesWindowEarlyButKeepsTenWindowStop(string directory)
+    {
+        var environment = new CraftTestEnvironment(directory);
+        environment.CopyReply = (_, _) => CraftLoopChecks.FracturedAmulet;
+        var rules = Rules(CraftMode.Single, "最大生命");
+        rules.SingleCurrency = Currency.Alteration;
+        var message = Run(rules, environment, expectSuccess: false);
+        Require(message.Contains("连续 10 次点击均未观察到物品变化", StringComparison.Ordinal) &&
+                environment.Clicks.Count == 10 && environment.CopyShortcuts.Count <= 40,
+            $"破碎改造同文应提前收窗，但仍按 10 窗停止；实际：{message}，点击 {environment.Clicks.Count}，复制 {environment.CopyShortcuts.Count}");
+        using var report = ReadRunReport(directory);
+        var windows = report.RootElement.GetProperty("recentStall").GetProperty("windows");
+        Console.WriteLine($"INFO 破碎同文快速判定: {environment.Clicks.Count} 击 / {environment.CopyShortcuts.Count} 次复制 / {windows.GetArrayLength()} 个窗口");
+        Require(windows.GetArrayLength() == 10 &&
+                windows.EnumerateArray().All(window =>
+                    window.GetProperty("stopTrigger").GetString() == "LegalUnchanged" &&
+                    window.GetProperty("same").GetInt32() == 2),
+            "每个合法同文窗应在第二次相同复制后收窗");
+    }
+
+    public static void FracturedAlterationRecheckAcceptsLateChange(string directory)
+    {
+        var environment = new CraftTestEnvironment(directory);
+        var changed = CraftLoopChecks.FracturedAmulet.Replace("+62(60-64) 最大魔力",
+            "+62(60-64) 最大魔力\n{ 前缀属性 \"测试\" (等阶: 1) }\n+10 力量", StringComparison.Ordinal);
+        var reads = 0;
+        environment.CopyReply = (_, _) => ++reads <= 3 ? CraftLoopChecks.FracturedAmulet : changed;
+        var rules = Rules(CraftMode.Single, "力量");
+        rules.SingleCurrency = Currency.Alteration;
+        var message = Run(rules, environment);
+        Require(message.StartsWith("匹配成功", StringComparison.Ordinal) && environment.Clicks.Count == 1 && reads <= 6,
+            $"同文收窗后补点前复查应接住晚到变化；实际：{message}，点击 {environment.Clicks.Count}，读取 {reads}");
+    }
+
     public static void MagicZeroKeepsStrictCurrencyGates(string directory)
     {
         var normal = Item("普通");

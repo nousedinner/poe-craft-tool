@@ -4,7 +4,7 @@ namespace ShiKe.Tools.Craft;
 
 internal enum CraftObservationOutcome { Accepted, Unchanged, Failed }
 
-internal enum CraftWindowStopTrigger { ObservationBudget, RejectionLimit, IncompatibleItem, ForegroundLost, Cancelled, InputFailed }
+internal enum CraftWindowStopTrigger { ObservationBudget, RejectionLimit, LegalUnchanged, IncompatibleItem, ForegroundLost, Cancelled, InputFailed }
 
 internal enum CraftStallStopTrigger
 {

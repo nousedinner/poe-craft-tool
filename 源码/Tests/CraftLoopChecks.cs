@@ -222,6 +222,32 @@ internal static class CraftLoopChecks
             "宽松匹配语料保留破碎头原文（ParseItemText 不按词缀计数）");
     }
 
+    public static void CanAcceptUnchangedAlterationGuards()
+    {
+        var fractured = new CraftItemSnapshot(FracturedAmulet);
+        Require(CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.Single, CraftCurrencyOperation.Alteration, fractured),
+            "Mode1 破碎蓝装改造允许两次同文快速判定");
+        Require(CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.AltAug, CraftCurrencyOperation.Alteration, fractured),
+            "Mode2 破碎蓝装改造同样快速判定");
+        Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.Single, CraftCurrencyOperation.AnyChange, fractured),
+            "其他通货不能走同文快速判定");
+        Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.AltAug, CraftCurrencyOperation.Augmentation, fractured),
+            "增幅必须看到新词缀");
+        Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.AltAugRegal, CraftCurrencyOperation.Alteration, fractured),
+            "Mode3 不使用 Mode1/2 的放行条件");
+
+        var ordinary = new CraftItemSnapshot(FracturedAmulet.Replace("破碎的 ", "", StringComparison.Ordinal)
+            .Replace("分裂之物", "", StringComparison.Ordinal));
+        Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.Single, CraftCurrencyOperation.Alteration, ordinary),
+            "非破碎装备不能走同文快速判定");
+        var rare = new CraftItemSnapshot(FracturedAmulet.Replace("稀 有 度: 魔法", "稀 有 度: 稀有", StringComparison.Ordinal));
+        Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.Single, CraftCurrencyOperation.Alteration, rare),
+            "非魔法稀有度不能走同文快速判定");
+        var corrupted = new CraftItemSnapshot(FracturedAmulet + "\n--------\n已污染");
+        Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.Single, CraftCurrencyOperation.Alteration, corrupted),
+            "已污染物品不能走同文快速判定");
+    }
+
     public static void Mode2FracturedAffixesControlAugmentation()
     {
         var lockedOnly = new CraftItemSnapshot(FracturedAmulet);
