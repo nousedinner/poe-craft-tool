@@ -74,12 +74,26 @@ internal static class MapFlowChecks
         foreach (var strategy in Enum.GetValues<MapStrategy>())
             Run(directory, "关闭崇高-" + strategy, Rules(strategy), [Map("普通", 0), Map("稀有", 4)],
                 [Currency.Alchemy], useExalt: false);
+        Run(directory, "阶段3-B-白图点金同文保护已有命中", Rules(MapStrategy.ChaosExalt), [Map("普通", 0)],
+            [Currency.Alchemy], useExalt: false, expectedCopies: 3, configure: environment =>
+            {
+                var reads = 0;
+                environment.BeforeClipboardRead = () =>
+                {
+                    if (environment.Clicks.Count > 0 && ++reads == 2) Thread.Sleep(1000);
+                };
+            });
     }
 
     public static void MapChaosWhiteLoopsAndFillsWithoutScouring(string directory)
-        => Run(directory, "B-白图连续混沌再补满", Rules(MapStrategy.ChaosExalt),
+    {
+        Run(directory, "B-白图连续混沌再补满", Rules(MapStrategy.ChaosExalt),
             [Map("普通", 0), Map("稀有", 4, 30), Map("稀有", 4, 31), Map("稀有", 4), Map("稀有", 5), Map("稀有", 6)],
             [Currency.Alchemy, Currency.Chaos, Currency.Chaos, Currency.Exalted, Currency.Exalted]);
+        Run(directory, "阶段3-B-白图点金已达标直接崇高", Rules(MapStrategy.ChaosExalt),
+            [Map("普通", 0), Map("稀有", 4), Map("稀有", 5), Map("稀有", 6)],
+            [Currency.Alchemy, Currency.Exalted, Currency.Exalted]);
+    }
 
     public static void MapChaosBrokenExaltAlwaysReturnsToChaos(string directory)
     {
@@ -137,6 +151,9 @@ internal static class MapFlowChecks
             [Currency.Scouring], error: "无法使用点金石");
         Run(directory, "混沌被禁止", Rules(MapStrategy.ChaosExalt),
             [Map("稀有", 4, 30, "只能使用瓦尔宝珠修改")], [], error: "无法使用混沌石");
+        Run(directory, "阶段3-混沌后禁止继续混沌", Rules(MapStrategy.ChaosExalt),
+            [Map("稀有", 4, 30), Map("稀有", 4, 31, "只能使用瓦尔宝珠修改")],
+            [Currency.Chaos], error: "无法使用混沌石");
         Run(directory, "崇高后限制回滚", Rules(), [Map("稀有", 4), Map("稀有", 5, 30, Nightmare)],
             [Currency.Exalted], error: "无法使用重铸石");
         Run(directory, "首次崇高后禁止继续崇高", Rules(),
@@ -264,6 +281,10 @@ internal static class MapFlowChecks
             name, strategy = rules.Map.Strategy.ToString(), currencies = expectedCurrencies,
             clicks = run.UseCount, selections = environment.Selections.Count, copies,
             environment.ShiftHolds, environment.ShiftReleases, succeeded, result = failure?.Message ?? "匹配成功",
+            environment.Selections,
+            clickTrace = environment.Clicks.Select(click => new { click.Selected, click.Paired }),
+            copyTrace = environment.CopyShortcuts.Select(copy => new { copy.Shift, copy.Alt }),
+            environment.AltHolds, environment.AltReleases, environment.SentActions, environment.TraceActions,
         }));
         return environment;
     }
