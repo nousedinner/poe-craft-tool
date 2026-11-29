@@ -45,10 +45,10 @@ internal static class FaqContent
         new("怎么反馈才有用", Lines(
             "只说“报错”“用不了”很难定位。请尽量附上：",
             "· 出错前后的物品完整文本（游戏里悬停物品按 Ctrl+C 复制）；",
-            "· 拾刻目录 data 下的 debug.log，以及 data/craft-runs 里最近一次报告；",
+            "· 出问题的时间点，以及拾刻目录 data 下 debug.log、data/craft-runs 最近一次报告里的关键内容（复制文字即可）；",
             "· 用的模式、通货和复现步骤：按了什么、看到什么提示；",
             "· 如果能稳定复现，说明是不是每次都在同一件物品上出现。",
-            "从底栏「问题反馈」提交；文字可以直接粘贴，文件可以打包上传。")),
+            "从底栏「问题反馈」提交；表格只支持文字，不能上传文件，请把上述内容直接粘贴进去。")),
     ];
 
     private static string Lines(params string[] lines) => string.Join('\n', lines);
