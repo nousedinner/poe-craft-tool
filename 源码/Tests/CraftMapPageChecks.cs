@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
@@ -75,7 +75,7 @@ internal static class CraftMapPageChecks
                     AppearanceChecks.Snapshot(window, "B2-map-default.png");
                     CheckMapOptions(page, modeScroll);
                     Require(Find<StackPanel>(page, "GoalGroupButtons").Children.OfType<TextBlock>().Count() == 0 &&
-                            Find<TextBlock>(page, "GoalGroupHint").Text == "任一组满足即可（组外 OR）" &&
+                            Find<TextBlock>(page, "GoalGroupHint").Text == "满足任意一组目标即可停止" &&
                             Find<TextBlock>(page, "GoalGroupHint").IsVisible, "组外OR说明单独显示，按钮行只保留组操作");
                 }
                 finally
@@ -87,22 +87,21 @@ internal static class CraftMapPageChecks
 
             Case("目标组切换隔离词缀、数量、属性及全局排除", () =>
             {
-                foreach (var pool in new[] { "Primary", "Secondary", "Exclude" }) Click(page, "Clear" + pool + "Button");
+                foreach (var pool in new[] { "Primary", "Exclude" }) Click(page, "Clear" + pool + "Button");
                 Affix(page, "Primary", "地图主词缀一");
-                Affix(page, "Secondary", "共享次词缀");
                 Affix(page, "Exclude", "全局排除");
-                Radio(page, "PrimaryHit1"); Radio(page, "SecondaryHit1");
-                Property(page, "more_currency", "90", "");
+                Radio(page, "PrimaryHit1");
+                Property(page, "more_currency", "90");
                 Click(page, "AddGoalGroupButton");
                 Require(tool.Rules.Map.Groups.Count == 2 && Tags(page, "PrimaryTags").Length == 0 &&
-                        Tags(page, "SecondaryTags").Length == 0 && PropertyChips(page).Length == 0 &&
+                        PropertyChips(page).Length == 0 &&
                         Find<RadioButton>(page, "PrimaryHit0").IsChecked == true &&
-                        Find<RadioButton>(page, "SecondaryHit0").IsChecked == true, "新增空组并切过去");
+                        Find<FrameworkElement>(page, "SecondaryPoolSection").Visibility == Visibility.Collapsed,
+                    "新增空组并切过去，地图只有一个词缀池");
                 Affix(page, "Primary", "地图主词缀二");
                 Affix(page, "Primary", "地图主词缀三");
-                Affix(page, "Secondary", "共享次词缀");
-                Radio(page, "PrimaryHit2"); Radio(page, "SecondaryHit1");
-                Property(page, "rarity", "90", "140");
+                Radio(page, "PrimaryHit2");
+                Property(page, "rarity", "90");
                 Require(tool.Rules.Map.Groups[0].PrimaryAffixes.Single().Text == "地图主词缀一" &&
                         tool.Rules.Map.Groups[0].Properties.Single().Key == "more_currency" &&
                         tool.Rules.Map.Groups[1].PrimaryAffixes.Count == 2 &&
@@ -113,7 +112,7 @@ internal static class CraftMapPageChecks
                         Find<RadioButton>(page, "PrimaryHit1").IsChecked == true, "组1编辑器恢复");
                 SelectGroup(page, 1);
                 Require(Tags(page, "PrimaryTags").SequenceEqual(["地图主词缀二", "地图主词缀三"]) &&
-                        PropertyChips(page).Single().Content as string == "物品稀有度 90～140" &&
+                        PropertyChips(page).Single().Content as string == "物品稀有度 ≥ 90" &&
                         Find<RadioButton>(page, "PrimaryHit2").IsChecked == true &&
                         Tags(page, "ExcludeTags").SequenceEqual(["全局排除"]) &&
                         tool.Rules.Map.ExcludeAffixes.Single().Text == "全局排除", "组2及地图全局排除恢复");
@@ -140,33 +139,32 @@ internal static class CraftMapPageChecks
                     .SequenceEqual(labels), "六项使用游戏原文");
                 for (var index = 0; index < keys.Length; index++)
                 {
-                    Property(page, keys[index], "30.25", "40.5");
+                    Property(page, keys[index], "30.25");
                     var property = tool.Rules.Map.Groups[1].Properties[^1];
-                    Require(property.Key == keys[index] && property.Min == 30.25m && property.Max == 40.5m &&
-                            PropertyChips(page)[^1].Content as string == labels[index] + " 30.25～40.5", "属性键/数值与chip一致");
+                    Require(property.Key == keys[index] && property.Min == 30.25m && property.Max is null &&
+                            PropertyChips(page)[^1].Content as string == labels[index] + " ≥ 30.25", "属性键/数值与chip一致");
                     var count = tool.Rules.Map.Groups[1].Properties.Count;
                     Click(PropertyChips(page)[^1]);
                     Require(tool.Rules.Map.Groups[1].Properties.Count == count - 1 &&
                             tool.Rules.Map.Groups[0].Properties.Count == 1, "点击属性chip仅删除当前组条件");
                 }
-                Property(page, "pack_size", "", "50");
-                Require(tool.Rules.Map.Groups[1].Properties[^1].Min == decimal.MinValue &&
-                        PropertyChips(page)[^1].Content as string == "怪物群大小 ≤ 50", "空下限表达不限");
-                var minJson = CraftPreset.FromRules(tool.Rules).ToJson()["map"]!["goal_groups"]![1]!["properties"]!.AsArray()[^1]!.AsObject();
-                Require(minJson.ContainsKey("min") && minJson["min"] is null, "空下限写为JSON null");
-                Property(page, "more_silk", "20", "20");
-                Require(tool.Rules.Map.Groups[1].Properties[^1].Max == 20, "相等上下限合法");
+                Property(page, "pack_size", "50");
+                Require(tool.Rules.Map.Groups[1].Properties[^1].Min == 50 &&
+                        PropertyChips(page)[^1].Content as string == "怪物群大小 ≥ 50", "最低值条件");
+                var beforeEmpty = PropertyChips(page).Length;
+                Property(page, "quantity", "");
+                Require(Find<TextBlock>(page, "CraftExceptionText").Text.Contains("请填写最低值", StringComparison.Ordinal) &&
+                        PropertyChips(page).Length == beforeEmpty, "空最低值拒绝且不新增条件");
             });
 
             Case("非法属性与键盘粘贴校验不污染规则", () =>
             {
                 var before = CraftPreset.FromRules(tool.Rules).ToJson();
                 var beforeCount = PropertyChips(page).Length;
-                foreach (var (min, max, error) in new[] { ("", "", "请至少填写下限或上限。"), ("  ", "\t", "请至少填写下限或上限。"),
-                    ("140", "90", "下限"), ("abc", "", "数字"),
-                    ("", "NaN", "数字"), ("1e3", "", "数字"), ("79228162514264337593543950336", "", "数字") })
+                foreach (var (min, error) in new[] { ("", "请填写最低值。"), ("  ", "请填写最低值。"),
+                    ("abc", "数字"), ("1e3", "数字"), ("79228162514264337593543950336", "数字") })
                 {
-                    Property(page, "quantity", min, max);
+                    Property(page, "quantity", min);
                     Require(Find<TextBlock>(page, "CraftExceptionText").Text.Contains(error, StringComparison.Ordinal) &&
                             PropertyChips(page).Length == beforeCount &&
                             JsonNode.DeepEquals(before, CraftPreset.FromRules(tool.Rules).ToJson()), "非法输入须提示且规则不变");
@@ -189,7 +187,7 @@ internal static class CraftMapPageChecks
                     { RoutedEvent = DataObject.PastingEvent };
                 input.RaiseEvent(validPaste);
                 Require(!validPaste.CommandCancelled, "合法小数可以粘贴");
-                Property(page, "quantity", "40", "");
+                Property(page, "quantity", "40");
                 Require(Find<TextBlock>(page, "CraftExceptionText").Text.Length == 0, "添加成功清除属性错误提示");
                 Require(File.ReadAllBytes(rulesPath).SequenceEqual(beforeRules) &&
                         File.ReadAllBytes(Path.Combine(host.Storage.DataDir, "settings.json")).SequenceEqual(beforeSettings),
@@ -235,9 +233,9 @@ internal static class CraftMapPageChecks
                             Find<WrapPanel>(restored, "GoalGroupTabs").Children.Count == 2 &&
                             Find<RadioButton>(restored, "MapChaosRadio").IsChecked == true, "地图预设恢复全部组和策略");
                     SelectGroup(restored, 1);
-                    Require(PropertyChips(restored).Any(chip => (string)chip.Content == "怪物群大小 ≤ 50") &&
-                            reloaded.Rules.Map.Groups[1].Properties.Single(property => property.Key == "pack_size").Min == decimal.MinValue,
-                        "空下限经存储恢复且chip不显示存储占位数字");
+                    Require(PropertyChips(restored).Any(chip => (string)chip.Content == "怪物群大小 ≥ 50") &&
+                            reloaded.Rules.Map.Groups[1].Properties.Single(property => property.Key == "pack_size").Min == 50,
+                        "最低值经存储恢复");
                     restoredWindow.Content = null; Pump();
                     restoredWindow.Content = restored; Pump();
                     Require(Find<WrapPanel>(restored, "GoalGroupTabs").Children.Count == 2 &&
@@ -342,16 +340,18 @@ internal static class CraftMapPageChecks
 
                 Radio(page, "Mode5Radio");
                 while (tool.Rules.Map.Groups.Count > 1) Click(page, "RemoveGoalGroupButton");
-                foreach (var pool in new[] { "Primary", "Secondary", "Exclude" }) Click(page, "Clear" + pool + "Button");
+                foreach (var pool in new[] { "Primary", "Exclude" }) Click(page, "Clear" + pool + "Button");
                 foreach (var chip in PropertyChips(page)) Click(chip);
-                Radio(page, "PrimaryHit0"); Radio(page, "SecondaryHit0");
-                Property(page, "more_currency", "90", ""); Property(page, "rarity", "140", "");
+                Radio(page, "PrimaryHit0");
+                Property(page, "more_currency", "90"); Property(page, "rarity", "140");
                 Click(page, "AddGoalGroupButton");
                 Affix(page, "Primary", "地图词甲"); Affix(page, "Primary", "地图词乙"); Radio(page, "PrimaryHit2");
                 Click(page, "AddGoalGroupButton");
-                Property(page, "pack_size", "35.25", "70.5");
-                Affix(page, "Primary", "地图词甲"); Affix(page, "Secondary", "地图次");
-                Radio(page, "PrimaryHit1"); Radio(page, "SecondaryHit1");
+                Property(page, "pack_size", "35.25");
+                Affix(page, "Primary", "地图词甲");
+                Radio(page, "PrimaryHit1");
+                Require(Find<FrameworkElement>(page, "SecondaryPoolSection").Visibility == Visibility.Collapsed,
+                    "地图模式不显示次词缀池");
                 Affix(page, "Exclude", "地图排除甲"); Affix(page, "Exclude", "地图排除乙");
                 Radio(page, "MapChaosRadio"); Find<ToggleButton>(page, "MapExaltCheck").IsChecked = true;
                 expectedMap = MapJson(tool);
@@ -515,9 +515,8 @@ internal static class CraftMapPageChecks
             SelectGroup(page, index);
             var group = tool.Rules.Map.Groups[index];
             Require(Tags(page, "PrimaryTags").SequenceEqual(group.PrimaryAffixes.Select(rule => rule.Text)) &&
-                    Tags(page, "SecondaryTags").SequenceEqual(group.SecondaryAffixes.Select(rule => rule.Text)) &&
+                    Find<FrameworkElement>(page, "SecondaryPoolSection").Visibility == Visibility.Collapsed &&
                     Find<RadioButton>(page, "PrimaryHit" + group.RequiredPrimaryHits).IsChecked == true &&
-                    Find<RadioButton>(page, "SecondaryHit" + group.RequiredSecondaryHits).IsChecked == true &&
                     PropertyChips(page).Length == group.Properties.Count, "地图各组编辑器恢复对应字段：" + index);
         }
     }
@@ -551,9 +550,8 @@ internal static class CraftMapPageChecks
         var expected = new Rect(body.TranslatePoint(new Point(), window), body.RenderSize);
         Radio(page, "Mode5Radio");
         for (var index = 0; index < 8; index++) Click(page, "AddGoalGroupButton");
-        Affix(page, "Primary", "用于验证最小窗口长词缀自动换行且不横向溢出的主词缀文本");
-        Affix(page, "Secondary", "用于验证最小窗口长词缀自动换行且不横向溢出的次词缀文本");
-        Property(page, "more_currency", "79228162514264337593543950334", "79228162514264337593543950335");
+        Affix(page, "Primary", "用于验证最小窗口长词缀自动换行且不横向溢出的词缀文本");
+        Property(page, "more_currency", "79228162514264337593543950334");
         Pump();
         try
         {
@@ -561,7 +559,7 @@ internal static class CraftMapPageChecks
             var rules = Find<Border>(page, "RulesPanel");
             var scroll = Descendants(rules).OfType<ScrollViewer>().First();
             var viewport = Descendants(scroll).OfType<ScrollContentPresenter>().First();
-            foreach (var name in new[] { "GoalGroupTabs", "GoalGroupHint", "GoalGroupButtons", "MapPropertySection", "MapPropertyKey", "MapPropertyMin", "MapPropertyMax", "AddMapPropertyButton", "MapPropertyTags", "PrimaryTags", "SecondaryTags" })
+            foreach (var name in new[] { "GoalGroupTabs", "GoalGroupHint", "GoalGroupButtons", "MapPropertySection", "MapPropertyKey", "MapPropertyMin", "AddMapPropertyButton", "MapPropertyTags", "PrimaryTags", "SecondaryTags" })
             {
                 var element = Find<FrameworkElement>(page, name);
                 foreach (var child in new[] { element }.Concat(Descendants(element).OfType<FrameworkElement>()).Where(child => child.IsVisible))
@@ -573,9 +571,9 @@ internal static class CraftMapPageChecks
             Require(scroll.ExtentWidth <= scroll.ViewportWidth + 1 && scroll.VerticalScrollBarVisibility == ScrollBarVisibility.Hidden,
                 "地图规则区不得横向滚动且保持隐藏滚动条");
             scroll.ScrollToBottom(); Pump();
-            var secondary = Find<WrapPanel>(page, "SecondaryTags");
-            Require(secondary.TranslatePoint(new Point(0, secondary.ActualHeight), viewport).Y <= viewport.ActualHeight + 1,
-                "最小窗口可滚动访问主/次词缀");
+            var primaryTags = Find<WrapPanel>(page, "PrimaryTags");
+            Require(primaryTags.TranslatePoint(new Point(0, primaryTags.ActualHeight), viewport).Y <= viewport.ActualHeight + 1,
+                "最小窗口可滚动访问词缀");
             var footer = (Grid)Find<TextBlock>(page, "CraftExceptionText").Parent;
             Require(ReferenceEquals(footer.Style, page.FindResource("ToolPageFooter")) && footer.Visibility == Visibility.Visible &&
                     footer.ActualHeight >= 28, "页脚样式、高度和可见性保持");
@@ -626,12 +624,11 @@ internal static class CraftMapPageChecks
         catch (Exception error) { throw new InvalidOperationException("B2地图UI：" + name, error); }
     }
 
-    private static void Property(CraftPage page, string key, string min, string max)
+    private static void Property(CraftPage page, string key, string min)
     {
         var combo = Find<ComboBox>(page, "MapPropertyKey");
         combo.SelectedItem = combo.Items.Cast<ComboBoxItem>().Single(item => (string)item.Tag == key);
         Find<TextBox>(page, "MapPropertyMin").Text = min;
-        Find<TextBox>(page, "MapPropertyMax").Text = max;
         Click(page, "AddMapPropertyButton");
     }
 

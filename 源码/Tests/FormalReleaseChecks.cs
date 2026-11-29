@@ -8,8 +8,8 @@ internal static class FormalReleaseChecks
     {
         var expected = new Dictionary<string, string>
         {
-            // B2b 收紧地图洗法与属性条件布局；固定延迟、左滑块右文字和页脚契约保持。
-            ["Tools/Craft/CraftPage.xaml"] = "6FE3FE557AD687D31CF605A374ADED9DAAC6DE2CA2FF3B4A6A8C78D804D48E94",
+            // 地图第三区域改为单池+组容器（属性仅最低值），装备模式布局保持。
+            ["Tools/Craft/CraftPage.xaml"] = "7403238D46FC52E5233CFB01866415C4695C1D743CB60FEDECA7B87EBA7221B6",
         };
         // 已确认的 XAML 布局和文字保持。架构重构允许 C# 实现变化：
         // 动态布局由 AppearanceChecks 的真实 WPF 检查保护，配置/运行由架构回归保护。

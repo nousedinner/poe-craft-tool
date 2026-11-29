@@ -65,7 +65,6 @@ public partial class CraftPage : UserControl
         ExaltCheck.IsChecked = tool.UseExalt;
         MapExaltCheck.IsChecked = tool.Rules.Map.UseExalt;
         DataObject.AddPastingHandler(MapPropertyMin, MapProperty_Pasting);
-        DataObject.AddPastingHandler(MapPropertyMax, MapProperty_Pasting);
         RefreshHotkeyHints(tool.HotkeyStart, tool.HotkeyStop, host.CoordinateHotkey);
 
         Loaded += (_, _) => OnLoaded();
@@ -243,6 +242,15 @@ public partial class CraftPage : UserControl
         GoalGroupHint.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
         GoalGroupButtons.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
         MapPropertySection.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
+        // 地图模式复用同一套池控件，但只保留一个词缀池，并把它放进目标组容器。
+        PrimaryPoolTitle.Text = map ? "词缀" : "主词缀池";
+        var single = CurrentMode == CraftMode.Single;
+        SecondaryPoolSection.Visibility = single || map ? Visibility.Collapsed : Visibility.Visible;
+        GoalGroupCard.BorderThickness = map ? new Thickness(1) : new Thickness(0);
+        GoalGroupCard.BorderBrush = map ? (Brush)FindResource("AccentBrush") : null;
+        GoalGroupCard.Background = map ? new SolidColorBrush(Color.FromArgb(12, 57, 127, 162)) : null;
+        GoalGroupCard.Padding = map ? new Thickness(8) : new Thickness(0);
+        SharedExcludeHint.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
         // 庄园工艺的物品在工艺台界面内，与背包里的装备位置不是同一处，
         // 因此切到该模式时整块「装备坐标」隐藏，改用独立的「工艺区域」。
         ItemCoordSection.Visibility = harvest ? Visibility.Collapsed : Visibility.Visible;
@@ -529,7 +537,7 @@ public partial class CraftPage : UserControl
         SingleHitHint.Visibility = single ? Visibility.Visible : Visibility.Collapsed;
         PrimaryHitControls.Visibility = single ? Visibility.Collapsed : Visibility.Visible;
         SecondaryHitControls.Visibility = single ? Visibility.Collapsed : Visibility.Visible;
-        SecondaryPoolSection.Visibility = single ? Visibility.Collapsed : Visibility.Visible;
+        SecondaryPoolSection.Visibility = single || CurrentMode == CraftMode.Map ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private int CurrentPrimaryHit
@@ -650,14 +658,15 @@ public partial class CraftPage : UserControl
             PrimaryInput.Clear();
             SecondaryInput.Clear();
             foreach (var rule in group.PrimaryAffixes) AddAffixTag("primary", rule.Text);
-            foreach (var rule in group.SecondaryAffixes) AddAffixTag("secondary", rule.Text);
-            ApplyHitCounts(group.RequiredPrimaryHits, group.RequiredSecondaryHits);
+            // 地图组只有一个词缀池；隐藏的次池既不编辑也不参与判定。
+            if (CurrentMode != CraftMode.Map)
+                foreach (var rule in group.SecondaryAffixes) AddAffixTag("secondary", rule.Text);
+            ApplyHitCounts(group.RequiredPrimaryHits, CurrentMode == CraftMode.Map ? 0 : group.RequiredSecondaryHits);
             _propertyTags.Clear();
             _propertyTags.AddRange(group.Properties.Select(property => new PropertyRequirement
                 { Key = property.Key, Min = property.Min, Max = property.Max }));
             RefreshMapPropertyTags();
             MapPropertyMin.Clear();
-            MapPropertyMax.Clear();
             _mapUiReady = true;
         }
         finally { _loadingState = wasLoading; }
@@ -678,9 +687,10 @@ public partial class CraftPage : UserControl
         group.PrimaryAffixes.Clear();
         group.PrimaryAffixes.AddRange(_primaryTags.Select(tag => new AffixRule { Text = tag.Text }));
         group.SecondaryAffixes.Clear();
-        group.SecondaryAffixes.AddRange(_secondaryTags.Select(tag => new AffixRule { Text = tag.Text }));
+        if (CurrentMode != CraftMode.Map)
+            group.SecondaryAffixes.AddRange(_secondaryTags.Select(tag => new AffixRule { Text = tag.Text }));
         group.RequiredPrimaryHits = CurrentPrimaryHit;
-        group.RequiredSecondaryHits = CurrentSecondaryHit;
+        group.RequiredSecondaryHits = CurrentMode == CraftMode.Map ? 0 : CurrentSecondaryHit;
         group.Properties.Clear();
         group.Properties.AddRange(_propertyTags.Select(property => new PropertyRequirement
             { Key = property.Key, Min = property.Min, Max = property.Max }));
@@ -722,27 +732,20 @@ public partial class CraftPage : UserControl
             CraftExceptionText.Text = "请选择有效的地图属性。";
             return;
         }
-        if (!TryReadMapNumber(MapPropertyMin.Text, out var min) ||
-            !TryReadMapNumber(MapPropertyMax.Text, out var max))
+        if (!TryReadMapNumber(MapPropertyMin.Text, out var min))
         {
-            CraftExceptionText.Text = "地图属性上下限只能填写数字，留空表示不限。";
+            CraftExceptionText.Text = "地图属性只能填写数字。";
             return;
         }
-        if (min is null && max is null)
+        if (min is null)
         {
-            CraftExceptionText.Text = "请至少填写下限或上限。";
+            CraftExceptionText.Text = "请填写最低值。";
             return;
         }
-        if (min is { } lower && max is { } upper && lower > upper)
-        {
-            CraftExceptionText.Text = "地图属性下限不能超过上限。";
-            return;
-        }
-        // 模型以 decimal 最小值表达无下限，预设存储时转换为 JSON null。
-        _propertyTags.Add(new PropertyRequirement { Key = key, Min = min ?? decimal.MinValue, Max = max });
+        // 地图属性只比较最低值；模型仍保留 Max 以兼容旧预设。
+        _propertyTags.Add(new PropertyRequirement { Key = key, Min = min.Value, Max = null });
         RefreshMapPropertyTags();
         MapPropertyMin.Clear();
-        MapPropertyMax.Clear();
         CraftExceptionText.Text = string.Empty;
         _dirty = true;
         SynchronizeEditedRules();
@@ -761,7 +764,7 @@ public partial class CraftPage : UserControl
     private void MapProperty_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
         e.Handled = !e.Text.All(character => character is >= '0' and <= '9' or '.' or '-' or '+');
-        if (e.Handled) CraftExceptionText.Text = "地图属性上下限只能填写数字，留空表示不限。";
+        if (e.Handled) CraftExceptionText.Text = "地图属性只能填写数字。";
     }
 
     private void MapProperty_Pasting(object sender, DataObjectPastingEventArgs e)
@@ -771,7 +774,7 @@ public partial class CraftPage : UserControl
             TryReadMapNumber(box.Text.Remove(box.SelectionStart, box.SelectionLength).Insert(box.SelectionStart, text), out _))
             return;
         e.CancelCommand();
-        CraftExceptionText.Text = "地图属性上下限只能填写数字，留空表示不限。";
+        CraftExceptionText.Text = "地图属性只能填写数字。";
     }
 
     private void RefreshMapPropertyTags()
@@ -1088,7 +1091,6 @@ public partial class CraftPage : UserControl
                     _propertyTags.Clear();
                     RefreshMapPropertyTags();
                     MapPropertyMin.Clear();
-                    MapPropertyMax.Clear();
                     ApplyHitCounts(0, 0);
                 }
                 RefreshGoalGroupTabs();

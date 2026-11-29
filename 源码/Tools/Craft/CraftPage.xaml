@@ -183,73 +183,80 @@
                             <Button x:Name="OpenPresetsButton" Content="打开文件夹" Style="{StaticResource CardButton}" Click="OpenPresetsButton_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="SingleHitHint" Text="主词缀池任意命中 1 条即停止" Foreground="{StaticResource AccentBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                        <WrapPanel x:Name="GoalGroupTabs" Visibility="Collapsed" Margin="0,0,0,6" ToolTip="任意一组全部达标即停止（组外 OR）"/>
-                        <TextBlock x:Name="GoalGroupHint" Text="任一组满足即可（组外 OR）" FontSize="11" Foreground="{StaticResource TextSecondary}"
+                                                <WrapPanel x:Name="GoalGroupTabs" Visibility="Collapsed" Margin="0,0,0,6" ToolTip="选择要编辑的目标组"/>
+                        <TextBlock x:Name="GoalGroupHint" Text="满足任意一组目标即可停止" FontSize="11" Foreground="{StaticResource TextSecondary}"
                                    Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,6"/>
                         <StackPanel x:Name="GoalGroupButtons" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,6">
-                            <Button x:Name="AddGoalGroupButton" Content="+ 组" Style="{StaticResource CardButton}" Click="AddGoalGroupButton_Click" Margin="0,0,6,0"/>
+                            <Button x:Name="AddGoalGroupButton" Content="+ 添加组" Style="{StaticResource CardButton}" Click="AddGoalGroupButton_Click" Margin="0,0,6,0"/>
                             <Button x:Name="RemoveGoalGroupButton" Content="删除本组" Style="{StaticResource CardButton}" Click="RemoveGoalGroupButton_Click"/>
                         </StackPanel>
-                        <StackPanel x:Name="MapPropertySection" Visibility="Collapsed" Margin="0,0,0,6">
-                            <TextBlock Text="地图属性条件（组内 AND）" Style="{StaticResource PoolHeading}" Margin="0,0,0,6"/>
-                            <Grid>
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <ComboBox x:Name="MapPropertyKey" Grid.ColumnSpan="3" SelectedIndex="0" FontSize="12" Margin="0,0,0,4" ToolTip="选择地图属性">
-                                    <ComboBoxItem Content="异界掉落" Tag="quantity"/>
-                                    <ComboBoxItem Content="物品稀有度" Tag="rarity"/>
-                                    <ComboBoxItem Content="怪物群大小" Tag="pack_size"/>
-                                    <ComboBoxItem Content="更多通货" Tag="more_currency"/>
-                                    <ComboBoxItem Content="更多地图" Tag="more_maps"/>
-                                    <ComboBoxItem Content="更多丝线" Tag="more_silk"/>
-                                </ComboBox>
-                                <StackPanel Grid.Row="1" Margin="0,0,6,0">
-                                    <TextBlock Text="下限" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
-                                    <TextBox x:Name="MapPropertyMin" Style="{StaticResource AffixInput}" FontSize="12" ToolTip="下限留空表示不限；请至少填写下限或上限" PreviewTextInput="MapProperty_PreviewTextInput"/>
+                        <Border x:Name="GoalGroupCard" BorderThickness="0" Padding="0" CornerRadius="9">
+                            <StackPanel>
+                                <StackPanel x:Name="MapPropertySection" Visibility="Collapsed" Margin="0,0,0,6">
+                                    <TextBlock Text="地图属性" Style="{StaticResource PoolHeading}" Margin="0,0,0,6"/>
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="MapPropertyKey" Grid.ColumnSpan="2" SelectedIndex="0" FontSize="12" Margin="0,0,0,4" ToolTip="选择地图属性">
+                                            <ComboBoxItem Content="异界掉落" Tag="quantity"/>
+                                            <ComboBoxItem Content="物品稀有度" Tag="rarity"/>
+                                            <ComboBoxItem Content="怪物群大小" Tag="pack_size"/>
+                                            <ComboBoxItem Content="更多通货" Tag="more_currency"/>
+                                            <ComboBoxItem Content="更多地图" Tag="more_maps"/>
+                                            <ComboBoxItem Content="更多丝线" Tag="more_silk"/>
+                                        </ComboBox>
+                                        <StackPanel Grid.Row="1" Margin="0,0,6,0">
+                                            <TextBlock Text="最低值" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                                            <TextBox x:Name="MapPropertyMin" Style="{StaticResource AffixInput}" FontSize="12" ToolTip="填写最低值" PreviewTextInput="MapProperty_PreviewTextInput"/>
+                                        </StackPanel>
+                                        <Button x:Name="AddMapPropertyButton" Grid.Row="1" Grid.Column="1" Content="添加" Style="{StaticResource AddAffixButton}"
+                                                VerticalAlignment="Bottom" Click="AddMapPropertyButton_Click"/>
+                                    </Grid>
+                                    <WrapPanel x:Name="MapPropertyTags"/>
                                 </StackPanel>
-                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,6,0">
-                                    <TextBlock Text="上限" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
-                                    <TextBox x:Name="MapPropertyMax" Style="{StaticResource AffixInput}" FontSize="12" ToolTip="上限留空表示不限；请至少填写下限或上限" PreviewTextInput="MapProperty_PreviewTextInput"/>
+                                <Grid x:Name="PrimaryPoolHeader" Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="PrimaryPoolTitle" Text="主词缀池" Style="{StaticResource PoolHeading}"/>
+                                    <StackPanel x:Name="PrimaryHitControls" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,0" ToolTip="命中数">
+                                        <TextBlock Text="命中" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                        <RadioButton x:Name="PrimaryHit0" Content="0" Style="{StaticResource HitButton}" Tag="0" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
+                                        <RadioButton x:Name="PrimaryHit1" Content="1" Style="{StaticResource HitButton}" Tag="1" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
+                                        <RadioButton x:Name="PrimaryHit2" Content="2" Style="{StaticResource HitButton}" Tag="2" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
+                                        <RadioButton x:Name="PrimaryHit3" Content="3" Style="{StaticResource HitButton}" Tag="3" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
+                                    </StackPanel>
+                                    <Button x:Name="ClearPrimaryButton" Grid.Column="2" Content="清空" Style="{StaticResource ClearPoolButton}" Click="ClearPrimaryButton_Click"/>
+                                </Grid>
+                                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="PrimaryInput" Style="{StaticResource AffixInput}" KeyDown="AffixInput_KeyDown" Tag="primary" ToolTip="输入词缀，回车添加" FontSize="12"/>
+                                    <Button Grid.Column="1" Content="添加" Style="{StaticResource AddAffixButton}" Click="AddAffixButton_Click" Tag="primary" Margin="6,0,0,0"/>
+                                </Grid>
+                                <WrapPanel x:Name="PrimaryTags" Margin="0,3,0,6"/>
+                                <StackPanel x:Name="SecondaryPoolSection">
+                                <Grid x:Name="SecondaryPoolHeader" Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="次词缀池" Style="{StaticResource PoolHeading}"/>
+                                    <StackPanel x:Name="SecondaryHitControls" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,0" ToolTip="次词缀命中数">
+                                        <TextBlock Text="命中" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                        <RadioButton x:Name="SecondaryHit0" Content="0" Style="{StaticResource HitButton}" Tag="0" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
+                                        <RadioButton x:Name="SecondaryHit1" Content="1" Style="{StaticResource HitButton}" Tag="1" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
+                                        <RadioButton x:Name="SecondaryHit2" Content="2" Style="{StaticResource HitButton}" Tag="2" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
+                                        <RadioButton x:Name="SecondaryHit3" Content="3" Style="{StaticResource HitButton}" Tag="3" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
+                                    </StackPanel>
+                                    <Button x:Name="ClearSecondaryButton" Grid.Column="2" Content="清空" Style="{StaticResource ClearPoolButton}" Click="ClearSecondaryButton_Click"/>
+                                </Grid>
+                                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="SecondaryInput" Style="{StaticResource AffixInput}" KeyDown="AffixInput_KeyDown" Tag="secondary" ToolTip="输入次词缀，回车添加" FontSize="12"/>
+                                    <Button Grid.Column="1" Content="添加" Style="{StaticResource AddAffixButton}" Click="AddAffixButton_Click" Tag="secondary" Margin="6,0,0,0"/>
+                                </Grid>
+                                <WrapPanel x:Name="SecondaryTags" Margin="0,3,0,6"/>
                                 </StackPanel>
-                                <Button x:Name="AddMapPropertyButton" Grid.Row="1" Grid.Column="2" Content="添加" Style="{StaticResource AddAffixButton}"
-                                        VerticalAlignment="Bottom" Click="AddMapPropertyButton_Click"/>
-                            </Grid>
-                            <WrapPanel x:Name="MapPropertyTags"/>
-                        </StackPanel>
-                        <Grid x:Name="PrimaryPoolHeader" Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock Text="主词缀池" Style="{StaticResource PoolHeading}"/>
-                            <StackPanel x:Name="PrimaryHitControls" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,0" ToolTip="主词缀命中数">
-                                <TextBlock Text="命中" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,3,0"/>
-                                <RadioButton x:Name="PrimaryHit0" Content="0" Style="{StaticResource HitButton}" Tag="0" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
-                                <RadioButton x:Name="PrimaryHit1" Content="1" Style="{StaticResource HitButton}" Tag="1" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
-                                <RadioButton x:Name="PrimaryHit2" Content="2" Style="{StaticResource HitButton}" Tag="2" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
-                                <RadioButton x:Name="PrimaryHit3" Content="3" Style="{StaticResource HitButton}" Tag="3" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
                             </StackPanel>
-                            <Button x:Name="ClearPrimaryButton" Grid.Column="2" Content="清空" Style="{StaticResource ClearPoolButton}" Click="ClearPrimaryButton_Click"/>
+                        </Border>
+                        <Grid x:Name="SharedExcludeHint" Visibility="Collapsed" Margin="0,10,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Border Height="1" Background="{StaticResource CardBorder}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="所有目标组共用" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="8,0"/>
+                            <Border Grid.Column="2" Height="1" Background="{StaticResource CardBorder}" VerticalAlignment="Center"/>
                         </Grid>
-                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBox x:Name="PrimaryInput" Style="{StaticResource AffixInput}" KeyDown="AffixInput_KeyDown" Tag="primary" ToolTip="输入主词缀，回车添加" FontSize="12"/>
-                            <Button Grid.Column="1" Content="添加" Style="{StaticResource AddAffixButton}" Click="AddAffixButton_Click" Tag="primary" Margin="6,0,0,0"/>
-                        </Grid>
-                        <WrapPanel x:Name="PrimaryTags" Margin="0,3,0,6"/>
-                        <StackPanel x:Name="SecondaryPoolSection">
-                        <Grid x:Name="SecondaryPoolHeader" Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock Text="次词缀池" Style="{StaticResource PoolHeading}"/>
-                            <StackPanel x:Name="SecondaryHitControls" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,0" ToolTip="次词缀命中数">
-                                <TextBlock Text="命中" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,3,0"/>
-                                <RadioButton x:Name="SecondaryHit0" Content="0" Style="{StaticResource HitButton}" Tag="0" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
-                                <RadioButton x:Name="SecondaryHit1" Content="1" Style="{StaticResource HitButton}" Tag="1" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
-                                <RadioButton x:Name="SecondaryHit2" Content="2" Style="{StaticResource HitButton}" Tag="2" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
-                                <RadioButton x:Name="SecondaryHit3" Content="3" Style="{StaticResource HitButton}" Tag="3" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
-                            </StackPanel>
-                            <Button x:Name="ClearSecondaryButton" Grid.Column="2" Content="清空" Style="{StaticResource ClearPoolButton}" Click="ClearSecondaryButton_Click"/>
-                        </Grid>
-                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBox x:Name="SecondaryInput" Style="{StaticResource AffixInput}" KeyDown="AffixInput_KeyDown" Tag="secondary" ToolTip="输入次词缀，回车添加" FontSize="12"/>
-                            <Button Grid.Column="1" Content="添加" Style="{StaticResource AddAffixButton}" Click="AddAffixButton_Click" Tag="secondary" Margin="6,0,0,0"/>
-                        </Grid>
-                        <WrapPanel x:Name="SecondaryTags" Margin="0,3,0,6"/>
-                        </StackPanel>
+                                                
                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock Text="排除词缀" Style="{StaticResource PoolHeading}"/>
                             <Button x:Name="ClearExcludeButton" Grid.Column="1" Content="清空" Style="{StaticResource ClearPoolButton}" Click="ClearExcludeButton_Click"/>
