@@ -354,6 +354,7 @@ internal static class AppearanceChecks
             UiPerformanceChecks.CheckPages(window, page, (ClickerPage)clicker.CreatePage(),
                 (KeyLoopPage)keyLoop.CreatePage(), settings);
             ReleaseNotesWindowChecks.Check(window);
+            FaqChecks.Check(window);
             ConfigurationReviewChecks.CheckCraftDelayPage(window);
             CraftMapPageChecks.CheckPages(page, craft, host, window);
             window.WindowState = WindowState.Minimized;

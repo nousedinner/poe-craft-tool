@@ -151,11 +151,12 @@
                  状态圆点、「已使用 N 次」与工具运行状态不再常驻（游戏在前台时本窗口被遮住，看不到）；
                  「使用说明／问题反馈」保持 v1.0.57 的胶囊按钮样式与文案不变。 -->
             <Grid Margin="20,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock x:Name="StatusText" Text="就绪" Foreground="{StaticResource TextSecondary}" FontSize="12"
                            TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                 <Button Grid.Column="1" Content="使用说明" Style="{StaticResource FooterPrimaryButton}" Click="GuideButton_Click"/>
-                <Button Grid.Column="2" Content="问题反馈" Style="{StaticResource FooterSecondaryButton}" Click="FeedbackButton_Click"/>
+                <Button x:Name="FaqButton" Grid.Column="2" Content="常见问题" Style="{StaticResource FooterSecondaryButton}" Click="FaqButton_Click"/>
+                <Button Grid.Column="3" Content="问题反馈" Style="{StaticResource FooterSecondaryButton}" Click="FeedbackButton_Click"/>
             </Grid>
         </Border>
     </Grid>

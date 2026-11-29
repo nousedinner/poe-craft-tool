@@ -69,6 +69,10 @@ public partial class App : Application
         };
         _startup.Mark("进入启动函数");
 
+        // 提权重启：新实例先等旧实例退出，再抢单实例锁，避免父进程仍持锁导致误判“已在运行”。
+        if (AdminLaunchPolicy.TryReadHandoff(e.Args, out var elevationHandoff))
+            AdminLaunchPolicy.WaitForPreviousExit(elevationHandoff, TimeSpan.FromSeconds(5));
+
         if (!TryAcquireSingleInstance())
         {
             ThemedMessageBox.Show(
@@ -143,7 +147,8 @@ public partial class App : Application
         }
         MarkStartup("工具初始化与设置加载完成");
 
-        _mainWindow = new MainWindow(registry, _host);
+        _mainWindow = new MainWindow(registry, _host,
+            offerElevation: _updateAcceptance is null && !_startupProfile);
         if (_updateStartup is { IsRollback: false } || _updateAcceptance is not null) _mainWindow.IsEnabled = false;
         _mainWindow.ContentRendered += OnMainWindowFirstRender;
         if (_startupProfile || _updateAcceptance is not null) _mainWindow.ShowActivated = false;

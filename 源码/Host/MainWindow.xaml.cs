@@ -1,9 +1,10 @@
 ﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Security;
-using System.Security.Principal;
+using System.ComponentModel;
+using System.Diagnostics;
 using ShiKe.Services;
+using ShiKe.Services.Help;
 
 namespace ShiKe.Host;
 
@@ -14,14 +15,17 @@ public partial class MainWindow : Window
 
     private readonly ToolRegistry _registry;
     private readonly ToolHost _host;
+    private readonly bool _offerElevation;
+    private bool _elevationOffered;
     private readonly Dictionary<string, FrameworkElement> _pages = [];
     private ITool? _currentTool;
     private string? _bottomAdUrl;
     private bool _restoringGradientSpeed;
 
-    public MainWindow(ToolRegistry registry, ToolHost host)
+    public MainWindow(ToolRegistry registry, ToolHost host, bool offerElevation = false)
     {
         InitializeComponent();
+        _offerElevation = offerElevation;
         Title = GetStartupTitle();
         // 高 DPI / 小工作区时缩到可见范围；三栏各自滚动，避免窗口底部落到屏幕外。
         var workArea = SystemParameters.WorkArea;
@@ -34,6 +38,7 @@ public partial class MainWindow : Window
         GradientSpeed.Value = host.GradientSpeed;
         GradientSpeed.ValueChanged += GradientSpeed_ValueChanged;
         IsVisibleChanged += (_, _) => { if (IsVisible) RefreshStatus(); };
+        ContentRendered += (_, _) => OfferElevationOnce();
 
         // 导航绑定注册表，注册顺序 = 导航顺序
         ToolList.ItemsSource = registry.Tools;
@@ -42,22 +47,45 @@ public partial class MainWindow : Window
         BottomAdButton.Click += BottomAdButton_Click;
     }
 
-    private static string GetStartupTitle()
+    private static string GetStartupTitle() => AdminLaunchPolicy.Query() switch
     {
+        StartupElevation.Administrator => "拾刻 · 以管理员身份运行",
+        StartupElevation.StandardUser => "拾刻 · 非管理员身份运行",
+        _ => "拾刻 · 运行权限未能确认",
+    };
+
+    private void OfferElevationOnce()
+    {
+        if (_elevationOffered || !_offerElevation) return;
+        _elevationOffered = true;
+        var elevation = AdminLaunchPolicy.Query();
+        if (!AdminLaunchPolicy.ShouldPrompt(elevation, AdminLaunchPolicy.IsPromptShown(_host.Storage),
+                updateHandoff: false, startupProfile: false)) return;
+        AdminLaunchPolicy.MarkPromptShown(_host.Storage);
+        var result = ThemedMessageBox.Show(this,
+            "拾刻当前不是以管理员身份运行。\n\n" +
+            "如果游戏也以管理员身份运行，拾刻可能读不到物品或发不出按键。\n\n" +
+            "点击「确定」将以管理员身份重新启动（随后会出现 Windows 提权确认）；点击「取消」按当前权限继续。",
+            "运行权限", MessageBoxButton.OKCancel, MessageBoxImage.Information, MessageBoxResult.Cancel);
+        if (result != MessageBoxResult.OK) return;
         try
         {
-            using var identity = WindowsIdentity.GetCurrent();
-            var administratorSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-            return new WindowsPrincipal(identity).IsInRole(administratorSid)
-                ? "拾刻 · 以管理员身份运行"
-                : "拾刻 · 非管理员身份运行";
+            using var self = Process.GetCurrentProcess();
+            Process.Start(AdminLaunchPolicy.BuildRelaunch(Environment.ProcessPath!, self.Id,
+                self.StartTime.ToUniversalTime().Ticks));
         }
-        catch (SecurityException error)
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
         {
-            // 仅展示权限；无法查询时不影响启动，也不把未知状态误写成非管理员。
-            Diag.Log($"[启动] 无法查询运行权限: {error.Message}");
-            return "拾刻 · 运行权限未能确认";
+            StatusText.Text = "已取消提权，继续以普通权限运行";
+            return;
         }
+        catch (Exception error)
+        {
+            ThemedMessageBox.Show(this, "无法以管理员身份重新启动：" + error.Message, "运行权限",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        Application.Current.Shutdown();
     }
 
     private void GradientSpeed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> args)
@@ -187,6 +215,12 @@ public partial class MainWindow : Window
     // ── 链接 ──
 
     private void GuideButton_Click(object sender, RoutedEventArgs e) => OpenBrowser(GuideUrl);
+
+    private void FaqButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new FaqWindow { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        dialog.ShowDialog();
+    }
 
     private void FeedbackButton_Click(object sender, RoutedEventArgs e) => OpenBrowser(FeedbackUrl);
 

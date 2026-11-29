@@ -339,6 +339,8 @@ var tests = new (string Name, Action Run)[]
     ("零词缀魔法基线可在重铸补点前复查", () => WithTempDirectory(CraftFlowChecks.ScouringRechecksMagicZeroBaseline)),
     ("破碎改造同文提前收窗且仍按 10 窗停止", () => WithTempDirectory(CraftFlowChecks.FracturedAlterationClosesWindowEarlyButKeepsTenWindowStop)),
     ("破碎改造同文收窗后复查接住晚到变化", () => WithTempDirectory(CraftFlowChecks.FracturedAlterationRecheckAcceptsLateChange)),
+    ("启动权限提示策略与交接参数", AdminLaunchChecks.PolicyMatrixAndHandoff),
+    ("权限提示状态持久化且只提示一次", () => WithTempDirectory(AdminLaunchChecks.PromptStatePersistsOnce)),
     ("零词缀路径保留稀有度、污染和严格通货门禁", () => WithTempDirectory(CraftFlowChecks.MagicZeroKeepsStrictCurrencyGates)),
     ("词缀证据基线和 Shift 下无头触发备用复制", () => WithTempDirectory(CraftFlowChecks.HeaderlessCopyRetriesWithAlternateAndKeepsCurrencyOrder)),
     ("词缀证据报告保存原文前 2 KB 和全部头计数", () => WithTempDirectory(CraftFlowChecks.AffixStopReportStoresBoundedOriginalTextAndHeaderCounts)),
