@@ -53,7 +53,8 @@ internal static class Mode2ShortcutChecks
             var session = new Session();
             var operations = new List<string>();
             var alchemyCount = 0;
-            Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(Rules(), rarity, session.Begin, session.Release,
+            var rules = Rules();
+            Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(rarity, session.Begin, session.Release,
                 _ =>
                 {
                     Require(session.Held, "Alt重铸必须保持Shift");
@@ -63,8 +64,9 @@ internal static class Mode2ShortcutChecks
                 {
                     Require(session.Held, "点金不能重新建立Shift会话");
                     operations.Add("点金");
-                    return Task.FromResult(++alchemyCount == 1
-                        ? Step(0, 0, "其他甲", "其他乙") : Step(1, 1, "甲", "乙"));
+                    var step = ++alchemyCount == 1 ? Step(0, 0, "其他甲", "其他乙") : Step(1, 1, "甲", "乙");
+                    return Task.FromResult(new Mode2PairedCurrencyLoop.ScourAlchemyRoll(step.Item,
+                        step.Result.MeetsFinalRules(rules)));
                 }, () => { }, CancellationToken.None).GetAwaiter().GetResult();
             var expected = rarity == ItemRarity.Normal
                 ? new[] { "点金", "重铸", "点金" } : new[] { "重铸", "点金", "重铸", "点金" };
@@ -78,10 +80,17 @@ internal static class Mode2ShortcutChecks
         var session = new Session();
         var alchemyCalls = 0;
         var failure = new IOException("模拟重铸未确认");
+        var rules = Rules();
         var actual = Capture<IOException>(() => Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(
-            Rules(), ItemRarity.Rare, session.Begin, session.Release,
+            ItemRarity.Rare, session.Begin, session.Release,
             _ => Task.FromException(failure),
-            _ => { alchemyCalls++; return Task.FromResult(Step(1, 1, "甲", "乙")); },
+            _ =>
+            {
+                alchemyCalls++;
+                var step = Step(1, 1, "甲", "乙");
+                return Task.FromResult(new Mode2PairedCurrencyLoop.ScourAlchemyRoll(step.Item,
+                    step.Result.MeetsFinalRules(rules)));
+            },
             () => { }, CancellationToken.None).GetAwaiter().GetResult());
         Require(ReferenceEquals(failure, actual) && alchemyCalls == 0, "重铸失败必须停止，不能点金或补点");
         Require(session.Releases == 1 && !session.Held, "重铸异常必须释放Shift");
@@ -111,10 +120,19 @@ internal static class Mode2ShortcutChecks
             Capture<OperationCanceledException>(() =>
             {
                 if (scourAlch)
-                    Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(Rules(), ItemRarity.Rare,
+                {
+                    var rules = Rules();
+                    Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(ItemRarity.Rare,
                         session.Begin, session.Release, _ => { cts.Cancel(); return Task.CompletedTask; },
-                        _ => { baseCalls++; return Task.FromResult(Step(1, 1, "甲", "乙")); },
+                        _ =>
+                        {
+                            baseCalls++;
+                            var step = Step(1, 1, "甲", "乙");
+                            return Task.FromResult(new Mode2PairedCurrencyLoop.ScourAlchemyRoll(step.Item,
+                                step.Result.MeetsFinalRules(rules)));
+                        },
                         () => { }, cts.Token).GetAwaiter().GetResult();
+                }
                 else
                     Mode2PairedCurrencyLoop.RunAlterationAugmentationAsync(Rules(), session.Begin, session.Release,
                         _ => { baseCalls++; return Task.FromResult(Step(1, 0, "甲")); },

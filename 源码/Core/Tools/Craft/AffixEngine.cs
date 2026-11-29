@@ -59,9 +59,12 @@ public static partial class AffixEngine
     /// <summary>
     /// 解析物品文本为双视图：MatchLines 用于宽松匹配；ExplicitAffixes 用于真实词缀计数。
     /// 高级描述中的显式词缀头形如 { 前缀属性 ... } / { 後綴 ... } / { Prefix Modifier ... }。
+    /// 破碎词缀占用真实词缀位是解析层的固有事实，不提供调用方开关。
     /// </summary>
     public static ItemParseResult ParseItem(string clipboardText)
-        => ParseItem(clipboardText, includeFracturedAffixes: false);
+        => clipboardText.Split('\n').Any(line => MapClassLine.IsMatch(line.Trim()))
+            ? ParseMap(clipboardText)
+            : ParseEquipment(clipboardText);
 
     // 复制组合选择只检查属性头是否存在，完整解析留到比较物品文本之后。
     internal static bool HasAffixHeaderLine(string clipboardText)
@@ -74,13 +77,8 @@ public static partial class AffixEngine
         return false;
     }
 
-    internal static ItemParseResult ParseItem(string clipboardText, bool includeFracturedAffixes)
-        => clipboardText.Split('\n').Any(line => MapClassLine.IsMatch(line.Trim()))
-            ? ParseMap(clipboardText, includeFracturedAffixes)
-            : ParseEquipment(clipboardText, includeFracturedAffixes);
-
     // 装备解析主体保持 2f363e2 原样；地图先选档，不能改变装备过滤或候选分配。
-    private static ItemParseResult ParseEquipment(string clipboardText, bool includeFracturedAffixes)
+    private static ItemParseResult ParseEquipment(string clipboardText)
     {
         var result = new ItemParseResult();
         var rawLines = clipboardText.Split('\n');
@@ -140,7 +138,6 @@ public static partial class AffixEngine
             result.RecordHeaderLine(recognized);
             if (!recognized) continue;
             result.IsFractured |= fracturedChinese || EnglishFracturedHeader.IsMatch(header);
-            if (fracturedChinese && !includeFracturedAffixes) continue;
 
             var affix = new ParsedItemAffix { Header = header };
             explicitLineIndices.Add(i);

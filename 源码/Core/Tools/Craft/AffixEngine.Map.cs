@@ -21,7 +21,7 @@ public static partial class AffixEngine
         @"^(?:(?:怪物等级|Monster Level|地图阶级|Map Tier)\s*[:：]|地图[（(]\s*\d+\s*阶[）)]$|梦魇地图$|在私人地图装置中使用)",
         RegexOptions.IgnoreCase);
 
-    private static ItemParseResult ParseMap(string text, bool includeFracturedAffixes)
+    private static ItemParseResult ParseMap(string text)
     {
         var properties = new Dictionary<string, decimal>(StringComparer.Ordinal);
         var filtered = new List<string>();
@@ -75,7 +75,7 @@ public static partial class AffixEngine
             if (!inBaseBlock) filtered.Add(rawLine);
         }
 
-        var result = ParseEquipment(string.Join('\n', filtered), includeFracturedAffixes);
+        var result = ParseEquipment(string.Join('\n', filtered));
         result.ItemClass = "地图";
         result.Properties = new ReadOnlyDictionary<string, decimal>(properties);
         result.Tier = tier;

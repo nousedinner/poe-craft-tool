@@ -4,9 +4,9 @@ using ShiKe.Tools.Craft;
 
 internal static partial class ItemParsingChecks
 {
-    internal static JsonNode EquipmentProjection(string text, bool includeFractured)
+    internal static JsonNode EquipmentProjection(string text)
     {
-        var parsed = AffixEngine.ParseItem(text, includeFractured);
+        var parsed = AffixEngine.ParseItem(text);
         var matches = new List<object>();
         // 固定旧四模式，与重构前的八套配置逐项比较；地图另有流程/目标用例。
         foreach (var mode in new[] { CraftMode.Single, CraftMode.AltAug, CraftMode.AltAugRegal, CraftMode.Harvest })
@@ -40,12 +40,11 @@ internal static partial class ItemParsingChecks
         foreach (var entry in cases)
         {
             var text = entry!["text"]!.GetValue<string>();
-            foreach (var includeFractured in new[] { false, true })
-                Require(JsonNode.DeepEquals(entry[includeFractured ? "fractured" : "default"],
-                        EquipmentProjection(text, includeFractured)),
-                    $"装备解析/判定与 2f363e2 基线不同：{entry["id"]}，破碎计数={includeFractured}");
+            // 解析层已统一计入破碎词缀：只比既有 fractured 基线；default 是改造前口径，保留夹具原文不再比。
+            Require(JsonNode.DeepEquals(entry["fractured"], EquipmentProjection(text)),
+                $"装备解析/判定与 2f363e2 基线不同：{entry["id"]}");
         }
-        Console.WriteLine($"INFO 装备差分 {cases.Count} 文本 × 2 计数档 × 8 配置，全部一致");
+        Console.WriteLine($"INFO 装备差分 {cases.Count} 文本 × 8 配置，全部一致");
     }
 
     internal static JsonObject ReadCraftFixture(string name)

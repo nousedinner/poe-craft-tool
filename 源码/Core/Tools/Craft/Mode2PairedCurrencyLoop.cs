@@ -29,10 +29,13 @@ internal static class Mode2PairedCurrencyLoop
             }
         }, token);
 
-    public static Task<Mode2AlterationStep> RunScouringAlchemyAsync(CraftRules rules, ItemRarity initialRarity,
+    /// <summary>一次点金/重铸的结果：物品快照与调用方给出的达标判定。</summary>
+    internal sealed record ScourAlchemyRoll(CraftItemSnapshot Item, bool GoalReached);
+
+    public static Task<CraftItemSnapshot> RunScouringAlchemyAsync(ItemRarity initialRarity,
         Func<CancellationToken, Task> beginSession, Func<CancellationToken, Task> releaseShift,
         Func<CancellationToken, Task> scouring,
-        Func<CancellationToken, Task<Mode2AlterationStep>> alchemy,
+        Func<CancellationToken, Task<ScourAlchemyRoll>> alchemy,
         Action continueAfterAlchemy, CancellationToken token)
     {
         var initialRoute = FlowPolicies.RarityPrep(initialRarity, ItemRarity.Normal, canUsePrep: true,
@@ -54,16 +57,17 @@ internal static class Mode2PairedCurrencyLoop
 
                 var rolled = await alchemy(workToken);
                 workToken.ThrowIfCancellationRequested();
-                route = rolled.Result.MeetsFinalRules(rules) ? FlowRoute.Complete : FlowRoute.Next(Currency.Scouring);
-                if (route == FlowRoute.Complete) return rolled;
+                // 终检语义由调用方提供（装备用装备规则，地图用地图目标），循环只负责流程。
+                if (rolled.GoalReached) return rolled.Item;
                 continueAfterAlchemy();
+                route = FlowRoute.Next(Currency.Scouring);
             }
         }, token);
     }
 
-    private static async Task<Mode2AlterationStep> RunSessionAsync(
+    private static async Task<T> RunSessionAsync<T>(
         Func<CancellationToken, Task> beginSession, Func<CancellationToken, Task> releaseShift,
-        Func<CancellationToken, Task<Mode2AlterationStep>> body, CancellationToken token)
+        Func<CancellationToken, Task<T>> body, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         try

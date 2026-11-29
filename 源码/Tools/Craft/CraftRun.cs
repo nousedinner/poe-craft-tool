@@ -199,9 +199,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     private Task<CraftItemSnapshot> CopyBaselineWithRetryAsync(string context, CancellationToken token)
         => CopyWithRetryAsync(context, CraftSlot.Item, isBaseline: true, token);
 
-    // 破碎词缀在所有模式都占用真实词缀位，不再按模式或通货分支。
+    // 运行期快照走统一解析：破碎词缀占真实词缀位是解析层事实，不再由调用方选择。
     internal static CraftItemSnapshot CreateItemSnapshot(string text)
-        => new(text, includeFracturedAffixes: true);
+        => new(text);
 
     // 备用组合仍读不到高级头时，保留已收到的原文供各模式检查基线。
     private async Task<CraftItemSnapshot> CopyWithRetryAsync(string context, string slot, bool isBaseline, CancellationToken token)
@@ -1027,7 +1027,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
         var scouring = CurrencyStep(Currency.Scouring, CraftCurrencyOperation.Scouring, pairedWith: Currency.Alchemy);
         var alchemy = CurrencyStep(Currency.Alchemy, CraftCurrencyOperation.Alchemy, preserveMatch: MeetsRareFinalRules);
-        await Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(Request.Rules, currentItem.Rarity,
+        await Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(currentItem.Rarity,
             async workToken =>
             {
                 await SelectCurrencyAsync(Currency.Alchemy, alchCoord, workToken);
@@ -1045,7 +1045,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 text = await ExecuteStepWithRecoveryAsync(text, alchemy, workToken);
                 var (result, _) = CheckItem(text);
                 MatchCount = result.TotalHits;
-                return new Mode2AlterationStep(text, result);
+                return new Mode2PairedCurrencyLoop.ScourAlchemyRoll(text, result.MeetsFinalRules(Request.Rules));
             },
             () => ReportStatus($"#{UseCount} 点金后不满足，重铸后继续..."), token);
         token.ThrowIfCancellationRequested();
@@ -1175,7 +1175,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 preserveMatch: next => targetGoal.Meets(next.Parsed).Matched);
             var alchemy = CurrencyStep(Currency.Alchemy, CraftCurrencyOperation.Alchemy,
                 preserveMatch: next => targetGoal.Meets(next.Parsed).Matched);
-            var step = await Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(Request.Rules, current.Parsed.Rarity,
+            return await Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(current.Parsed.Rarity,
                 async sessionToken =>
                 {
                     RequireMapCurrency(current, Currency.Alchemy);
@@ -1187,13 +1187,10 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                 async sessionToken =>
                 {
                     current = await ClickMapStepAsync(alchemy, current, sessionToken);
-                    // 先保留命中组的状态和诊断，再把同一快照交给共用循环终检。
-                    CheckGoal(current);
-                    var (result, _) = CheckItem(current);
-                    return new Mode2AlterationStep(current, result);
+                    // 地图只用地图目标判定；状态、诊断和终检来自同一次匹配，不再借用装备结果。
+                    return new Mode2PairedCurrencyLoop.ScourAlchemyRoll(current, CheckGoal(current).Matched);
                 },
                 ContinueRolling, workToken);
-            return step.Item;
         }
 
         async Task<CraftItemSnapshot> RunMapChaosAsync(CraftItemSnapshot current, CraftGoal targetGoal,

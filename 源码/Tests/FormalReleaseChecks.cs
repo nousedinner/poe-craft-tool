@@ -54,9 +54,15 @@ internal static class FormalReleaseChecks
 
         var scourCopy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var alchemy = 0;
-        var scourTask = Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(rules, ItemRarity.Rare,
+        var scourTask = Mode2PairedCurrencyLoop.RunScouringAlchemyAsync(ItemRarity.Rare,
             _ => Task.CompletedTask, _ => Task.CompletedTask, _ => scourCopy.Task,
-            _ => { alchemy++; return Task.FromResult(Step(1, 1, 2)); }, () => { }, CancellationToken.None);
+            _ =>
+            {
+                alchemy++;
+                var step = Step(1, 1, 2);
+                return Task.FromResult(new Mode2PairedCurrencyLoop.ScourAlchemyRoll(step.Item,
+                    step.Result.MeetsFinalRules(rules)));
+            }, () => { }, CancellationToken.None);
         Require(!scourTask.IsCompleted && alchemy == 0, "重铸未确认时不能使用点金");
         scourCopy.SetResult();
         scourTask.GetAwaiter().GetResult();

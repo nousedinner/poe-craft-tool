@@ -128,6 +128,35 @@ internal static class MapFlowChecks
             [Currency.Chaos], useExalt: false);
     }
 
+    // 审查复现：地图首组词缀目标必须由地图规则判定，装备池为空时也应达标即停。
+    public static void MapFirstGroupAffixGoalStopsAfterAlch(string directory)
+    {
+        var rules = new CraftRules { Mode = CraftMode.Map, Map = { Strategy = MapStrategy.AlchScourExalt } };
+        rules.Map.Groups.Clear();
+        var group = new GoalGroup { RequiredPrimaryHits = 1 };
+        group.PrimaryAffixes.Add(new AffixRule { Text = "无常" });
+        rules.Map.Groups.Add(group);
+        Require(rules.Validate().Ok, "首组词缀地图目标必须合法");
+        Run(directory, "地图首组词缀达标即停", rules,
+            [Map("普通", 0), MapGoalChecks.MapText("稀有", 4, null, null, affixGoal: true)],
+            [Currency.Alchemy], useExalt: false, expectedFallbackReads: [0]);
+    }
+
+    // 审查复现：地图终检只看地图目标，装备排除词不参与。
+    public static void MapIgnoresEquipmentExclusions(string directory)
+    {
+        var rules = new CraftRules { Mode = CraftMode.Map, Map = { Strategy = MapStrategy.AlchScourExalt } };
+        rules.Map.Groups.Clear();
+        var group = new GoalGroup { RequiredPrimaryHits = 1 };
+        group.PrimaryAffixes.Add(new AffixRule { Text = "无常" });
+        rules.Map.Groups.Add(group);
+        rules.ExcludeAffixes.Add(new AffixRule { Text = "反射" });
+        Require(rules.Validate().Ok, "地图目标加装备排除必须合法");
+        Run(directory, "装备排除不影响地图", rules,
+            [Map("普通", 0), MapGoalChecks.MapText("稀有", 4, null, null, affixGoal: true, extra: "反射")],
+            [Currency.Alchemy], useExalt: false, expectedFallbackReads: [0]);
+    }
+
     public static void MapGlobalExclusionForcesTheSelectedRollback(string directory)
     {
         foreach (var strategy in Enum.GetValues<MapStrategy>())

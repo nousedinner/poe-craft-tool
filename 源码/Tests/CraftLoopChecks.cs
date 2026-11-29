@@ -162,18 +162,18 @@ internal static class CraftLoopChecks
             FracturedAmulet.Replace("分裂之物", "", StringComparison.Ordinal),
             FracturedAmulet.Replace("破碎的 ", "", StringComparison.Ordinal),
         })
-            Require(new CraftItemSnapshot(text, includeFracturedAffixes: true).Parsed.IsFractured,
+            Require(new CraftItemSnapshot(text).Parsed.IsFractured,
                 "分裂标记和破碎词缀头均能识别破碎物品");
 
         var ordinary = FracturedAmulet.Replace("分裂之物", "分裂", StringComparison.Ordinal)
             .Replace("破碎的 ", "", StringComparison.Ordinal);
-        Require(!new CraftItemSnapshot(ordinary, includeFracturedAffixes: true).Parsed.IsFractured,
+        Require(!new CraftItemSnapshot(ordinary).Parsed.IsFractured,
             "普通词语不会误报为破碎标记");
     }
 
     public static void Mode2FracturedAffixesControlAugmentation()
     {
-        var lockedOnly = new CraftItemSnapshot(FracturedAmulet, includeFracturedAffixes: true);
+        var lockedOnly = new CraftItemSnapshot(FracturedAmulet);
         var otherSuffix = WithSuffix("+31 力量");
         var desiredSuffix = WithSuffix("目标乙");
         Equal(1, lockedOnly.State.ExplicitAffixCount, "只有破碎词缀时已占一个词缀位");
@@ -205,8 +205,7 @@ internal static class CraftLoopChecks
 
         Mode2AlterationStep Match(CraftItemSnapshot item) => new(item, AffixEngine.CheckAffixes(item.Parsed, rules));
         static CraftItemSnapshot WithSuffix(string description) => new(FracturedAmulet.Replace("+62(60-64) 最大魔力",
-            $"+62(60-64) 最大魔力\n{{ 后缀属性 \"测试之\" (等阶：1) }}\n{description}", StringComparison.Ordinal),
-            includeFracturedAffixes: true);
+            $"+62(60-64) 最大魔力\n{{ 后缀属性 \"测试之\" (等阶：1) }}\n{description}", StringComparison.Ordinal));
     }
 
     public static void SnapshotKeepsOriginalTextAndReusesParsedObject()
@@ -477,7 +476,7 @@ internal static class CraftLoopChecks
         throw new InvalidOperationException($"预期{typeof(T).Name}异常");
     }
 
-    public static void AffixEvidenceCountsAllHeadersBeforeFracturedFiltering()
+    public static void AffixEvidenceCountsAllHeadersIncludingFractured()
     {
         const string item = """
             物品类别: 项链
@@ -494,17 +493,15 @@ internal static class CraftLoopChecks
             +12 Strength
             """;
 
-        var excluded = AffixEngine.ParseItem(item);
-        var included = AffixEngine.ParseItem(item, includeFracturedAffixes: true);
-        AssertCounts(excluded, 4, 3, 2);
-        AssertCounts(included, 4, 3, 3);
+        // 破碎词缀占真实词缀位，解析层只剩一个口径：头证据与计数同时包含破碎头。
+        AssertCounts(AffixEngine.ParseItem(item), 4, 3, 3);
         AssertCounts(AffixEngine.ParseItem(item.Replace("魔法", "通货", StringComparison.Ordinal)), 0, 0, 0);
 
         static void AssertCounts(ItemParseResult parsed, int headers, int recognized, int counted)
         {
             Equal(headers, parsed.HeaderLineCount, "所有 Trim 后以 { 开头的行都应计入证据");
-            Equal(recognized, parsed.RecognizedExplicitHeaderCount, "破碎开关不能改变已识别的头数");
-            Equal(counted, parsed.ExplicitAffixCount, "保留原有显式词缀计数含义");
+            Equal(recognized, parsed.RecognizedExplicitHeaderCount, "破碎头和英文头同样属于已识别的显式头");
+            Equal(counted, parsed.ExplicitAffixCount, "破碎词缀占用真实词缀位");
         }
     }
 

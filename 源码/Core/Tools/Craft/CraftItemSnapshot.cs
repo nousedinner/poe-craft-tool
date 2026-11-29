@@ -24,12 +24,12 @@ internal sealed class CraftItemSnapshot
     }
     private string NormalizedText { get; }
 
-    public CraftItemSnapshot(string text, bool includeFracturedAffixes = false)
+    public CraftItemSnapshot(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         Text = text;
         NormalizedText = CraftStateSync.NormalizeItemText(text);
-        Parsed = AffixEngine.ParseItem(text, includeFracturedAffixes);
+        Parsed = AffixEngine.ParseItem(text);
     }
 
     public bool HasChangedTo(string candidate)

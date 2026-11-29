@@ -315,9 +315,8 @@ internal static class HarvestChecks
         Equal(0, AffixEngine.CheckAffixes(parsed, HarvestRules("无情")).PrimaryHits, "无情的装备不能命中无情");
         Equal(0, AffixEngine.CheckAffixes(parsed, HarvestRules("锯齿")).PrimaryHits, "无关名称不能命中");
 
-        // 「破碎的 前缀属性」不满足显式词缀头格式，只作为普通语料参与匹配、不计入词缀数，
-        // 所以这里只有 锻炼的／钴蓝的／喝采之 三条显式词缀。
-        Equal(3, parsed.ExplicitAffixCount, "破碎头不能被当成普通前缀计入词缀数");
+        // 破碎头与普通显式词缀同口径：占用真实词缀位、计入显式词缀数（与运行期快照一致）。
+        Equal(4, parsed.ExplicitAffixCount, "破碎词缀占用真实词缀位，不再被单独排除");
     }
 
     private static CraftRules HarvestRules(string primary, string? exclude = null)    {
