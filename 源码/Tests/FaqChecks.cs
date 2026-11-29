@@ -10,7 +10,13 @@ internal static class FaqChecks
     internal static void Check(Window owner)
     {
         var sections = FaqContent.Sections;
-        Require(sections.Length >= 7, "常见问题至少覆盖使用前、识别异常、通货、地图、权限和反馈");
+        Require(sections.Length >= 9, "常见问题至少覆盖使用前、复制冲突、破碎模式限制、识别异常、通货、地图、权限和反馈");
+        Require(sections.Any(section => section.Body.Contains("AMD", StringComparison.Ordinal) &&
+                                         section.Body.Contains("Ctrl+Shift+C", StringComparison.Ordinal)),
+            "必须说明 AMD/其他软件快捷键冲突及手动复制验证");
+        Require(sections.Any(section => section.Body.Contains("破碎", StringComparison.Ordinal) &&
+                                         section.Body.Contains("改造＋增幅＋富豪", StringComparison.Ordinal)),
+            "必须注明破碎装备暂不支持模式 3");
         Require(sections.Any(section => section.Body.Contains("补丁", StringComparison.Ordinal)),
             "必须说明第三方文本补丁的影响");
         Require(sections.Any(section => section.Body.Contains("可能原因", StringComparison.Ordinal)),
