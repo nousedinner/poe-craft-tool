@@ -326,7 +326,7 @@ var tests = new (string Name, Action Run)[]
     ("零词缀 Mode3 只有基底和附魔头的蜕变进入改造", () => WithTempDirectory(dir => CraftFlowChecks.TransmutationAcceptsMagicZero(dir, hasHeaders: true))),
     ("零词缀 Mode3 补点前蜕变确认归原击", () => WithTempDirectory(dir => CraftFlowChecks.TransmutationAcceptsMagicZero(dir, hasHeaders: false, late: true))),
     ("零词缀 Mode3 蜕变超过两条时停止", () => WithTempDirectory(CraftFlowChecks.Mode3RejectsOverfullTransmutation)),
-    ("词缀证据 A 类增幅标题缺失提示反馈完整文本", () => WithTempDirectory(CraftFlowChecks.AugmentationReportsMissingAffixTitles)),
+    ("词缀证据 A 类增幅标题缺失提示补丁原因", () => WithTempDirectory(CraftFlowChecks.AugmentationReportsMissingAffixTitles)),
     ("词缀证据 B 类增幅失败跨空读和回读保留", () => WithTempDirectory(CraftFlowChecks.AugmentationKeepsUnrecognizedHeaderEvidenceThroughRetries)),
     ("零词缀 Mode2 无属性头基线允许启动", () => WithTempDirectory(dir => CraftFlowChecks.Mode2AcceptsMagicZeroBaseline(dir, hasHeaders: false))),
     ("零词缀 Mode2 基底附魔头基线允许启动", () => WithTempDirectory(dir => CraftFlowChecks.Mode2AcceptsMagicZeroBaseline(dir, hasHeaders: true))),

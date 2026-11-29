@@ -311,9 +311,9 @@ internal static partial class CraftFlowChecks
         };
         var message = Run(Rules(CraftMode.AltAug, "最大生命"), environment,
             expectSuccess: false, exhaustionThreshold: 1);
-        Require(message.Contains("增幅石后，复制文本中未读到词缀标题", StringComparison.Ordinal) &&
-                message.Contains("按 Ctrl+C 复制并反馈完整文本", StringComparison.Ordinal),
-            $"A 类标题缺失应说明原因和反馈办法。实际：{message}");
+        Require(message.Contains("增幅石后，复制文本里没有词缀标题", StringComparison.Ordinal) &&
+                message.Contains("可能是客户端打了修改物品文本的补丁", StringComparison.Ordinal),
+            $"A 类标题缺失应说明原因和处理办法。实际：{message}");
         Console.WriteLine($"INFO A 类标题缺失 {message}");
         AssertSavedAffixEvidence(directory, "MissingAdvancedAffixHeaders", 0, raw);
     }
@@ -326,8 +326,8 @@ internal static partial class CraftFlowChecks
         var environment = new CraftTestEnvironment(directory) { CopyReply = (_, _) => replies.Dequeue() };
         var message = Run(Rules(CraftMode.AltAug, "最大生命", "冰霜抗性"), environment,
             expectSuccess: false, exhaustionThreshold: 2);
-        Require(message.Contains("属性标题中识别到前缀或后缀", StringComparison.Ordinal) &&
-                message.Contains("按 Ctrl+C 复制并反馈完整文本", StringComparison.Ordinal) &&
+        Require(message.Contains("属性标题里认不出前缀或后缀", StringComparison.Ordinal) &&
+                message.Contains("可能是客户端打了修改物品文本的补丁", StringComparison.Ordinal) &&
                 environment.LogMessages.Any(log => log.StartsWith("[同步] 增幅石 词缀标题校验失败", StringComparison.Ordinal) &&
                     log.Contains("reasonCode=NoRecognizedExplicitAffixHeaders", StringComparison.Ordinal) &&
                     log.Contains("rarity=Magic→Magic, expected=Magic, clicks=2", StringComparison.Ordinal)),
@@ -393,8 +393,8 @@ internal static partial class CraftFlowChecks
         File.WriteAllText(occupied, "占用路径");
         var failing = CreateAugmentationFailure(occupied);
         var message = Run(Rules(CraftMode.AltAug, "最大生命"), failing, expectSuccess: false, exhaustionThreshold: 1);
-        Require(message.Contains("未从复制文本的属性标题中识别到前缀或后缀", StringComparison.Ordinal) &&
-                message.Contains("按 Ctrl+C 复制并反馈完整文本", StringComparison.Ordinal) &&
+        Require(message.Contains("属性标题里认不出前缀或后缀", StringComparison.Ordinal) &&
+                message.Contains("可能是客户端打了修改物品文本的补丁", StringComparison.Ordinal) &&
                 failing.Clicks.SequenceEqual([(20, false), (20, true)]) && !failing.IsShiftHeld &&
                 failing.LogMessages.Any(message => message.Contains("报告未保存", StringComparison.Ordinal)),
             "报告写入失败时仍完成原本的安全停机");

@@ -248,9 +248,8 @@ internal static partial class CraftFlowChecks
         var message = Run(Rules(mode, "最大生命"), environment, expectSuccess: false);
         var expectedClicks = mode3 ? new[] { (60, false), (20, false), (20, false), (20, false) }
             : new[] { (20, false), (20, false), (20, false) };
-        Require(message.Contains("连续 3 次确认改造后的物品文本有变化", StringComparison.Ordinal) &&
-                message.Contains("0 条显式词缀", StringComparison.Ordinal) &&
-                message.Contains("按 Ctrl+C 反馈完整文本", StringComparison.Ordinal) &&
+        Require(message.Contains("连续 3 次改造后的文本有变化，但没认出词缀", StringComparison.Ordinal) &&
+                message.Contains("可能是客户端打了修改物品文本的补丁", StringComparison.Ordinal) &&
                 environment.Clicks.SequenceEqual(expectedClicks) &&
                 environment.Selections.SequenceEqual(mode3 ? new[] { 60, 20 } : new[] { 20 }) &&
                 environment.ShiftReleases == (mode3 ? 2 : 1) && !environment.IsShiftHeld,
@@ -312,8 +311,8 @@ internal static partial class CraftFlowChecks
         var rules = Rules(mode, "最大生命");
         rules.ExcludeAffixes.Add(new AffixRule { Text = "排除目标" });
         var message = Run(rules, environment, expectSuccess: false);
-        Require(message.Contains("连续 3 次确认改造后的物品文本有变化", StringComparison.Ordinal) &&
-                message.Contains("按 Ctrl+C 反馈完整文本", StringComparison.Ordinal) &&
+        Require(message.Contains("连续 3 次改造后的文本有变化，但没认出词缀", StringComparison.Ordinal) &&
+                message.Contains("可能是客户端打了修改物品文本的补丁", StringComparison.Ordinal) &&
                 environment.Clicks.Count == 10 + transmutationClicks && environment.ForegroundWaits == 1 &&
                 environment.CopyShortcuts.Any(copy => copy == (true, true)) && !environment.IsShiftHeld,
             $"非零和排除重置计数，空读、备用复制、前台恢复和同文补点不计数，实际：{message}，点击 {environment.Clicks.Count}");
@@ -405,10 +404,10 @@ internal static partial class CraftFlowChecks
         Check("empty", baseline, null, ["复查时未读到新复制的物品信息", "检查复制快捷键是否冲突"], "RecheckFailed", "NoFreshText");
         var rare = Item("稀有", "+9 最大魔力");
         Check("headerless", rare, Item("稀有") + "+51 最大生命",
-            ["复查时，复制文本中未读到词缀标题", "按 Ctrl+C 复制并反馈完整文本"], "RecheckFailed", "IncompatibleItem",
+            ["复查时，复制文本里没有词缀标题", "可能是客户端打了修改物品文本的补丁"], "RecheckFailed", "IncompatibleItem",
             reasonCode: "MissingAdvancedAffixHeaders");
         Check("unrecognized", rare, Item("稀有") + "{ 基底属性 }\n+51 最大生命\n" + new string('词', 900),
-            ["复查时，未从复制文本的属性标题中识别到前缀或后缀", "按 Ctrl+C 复制并反馈完整文本"], "RecheckFailed", "IncompatibleItem",
+            ["复查时，属性标题里认不出前缀或后缀", "可能是客户端打了修改物品文本的补丁"], "RecheckFailed", "IncompatibleItem",
             reasonCode: "NoRecognizedExplicitAffixHeaders");
         Check("corrupted", baseline, hit + "\n--------\n已污染", ["已污染", "无法重塑词缀"], "RecheckFailed", "IncompatibleItem", reasonCode: "Corrupted");
         Check("wrong-rarity", baseline, Item("稀有", "+51 最大生命"), ["改造石仅适用于魔法物品", "当前为稀有物品"],

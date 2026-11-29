@@ -703,8 +703,8 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
     private static string DescribeAffixHeaderIssue(CraftTransitionReason reason)
         => reason == CraftTransitionReason.MissingAdvancedAffixHeaders
-            ? "复制文本中未读到词缀标题"
-            : "未从复制文本的属性标题中识别到前缀或后缀";
+            ? "复制文本里没有词缀标题"
+            : "属性标题里认不出前缀或后缀";
 
     private InvalidOperationException CreateTransitionFailure(CraftItemSnapshot baseline, CraftStep step,
         CraftTransitionCheck check, CraftItemSnapshot observed, bool isRecheck = false)
@@ -717,7 +717,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                              $"rarity={baseline.State.Rarity}→{observed.State.Rarity}, expected={check.ExpectedRarity}, " +
                              $"clicks={Measurement.SentClicks}, headerLines={check.HeaderLineCount}, recognized={check.RecognizedExplicitHeaderCount}");
             var prefix = isRecheck ? "复查时" : $"{label}后";
-            return new CraftRunException($"{prefix}，{DescribeAffixHeaderIssue(check.Reason)}。请悬停物品按 Ctrl+C 复制并反馈完整文本。");
+            return new CraftRunException($"{prefix}，{DescribeAffixHeaderIssue(check.Reason)}。可能是客户端打了修改物品文本的补丁，请关闭补丁后重试。");
         }
         if (check.Reason == CraftTransitionReason.RarityMismatch)
             return new CraftRunException($"{label}后应读到{RarityLabel(check.ExpectedRarity)}物品，实际为{RarityLabel(check.ActualRarity)}。请核对物品与通货。");
@@ -777,7 +777,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
 
         Measurement.RecordAffixFailure("ConsecutiveZeroAffixAlterations", item, phase, _consecutiveZeroAffixAlterations);
         throw new CraftRunException(
-            $"连续 {ZeroAffixAlterationLimit} 次确认改造后的物品文本有变化，均识别到 0 条显式词缀。请悬停物品按 Ctrl+C 反馈完整文本。");
+            $"连续 {ZeroAffixAlterationLimit} 次改造后的文本有变化，但没认出词缀。可能是客户端打了修改物品文本的补丁，请关闭补丁后重试。");
     }
 
     private async Task<(CraftItemSnapshot Item, AffixCheckResult Result)> RollAlterationAsync(
