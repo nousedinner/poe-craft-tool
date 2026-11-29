@@ -387,7 +387,7 @@ public partial class App : Application
     private void RegisterHotkeys()
     {
         if (_host is null) return;
-        var conflicts = _host.Hotkeys.RegisterAll(_host.BuildHotkeyRequests());
+        var conflicts = _host.Hotkeys.ReRegister(_host.BuildHotkeyRequests());
         if (conflicts.Count > 0)
         {
             ThemedMessageBox.Show("检测到热键冲突：\n\n" + string.Join("\n", conflicts),
