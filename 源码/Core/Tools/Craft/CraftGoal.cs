@@ -61,6 +61,18 @@ public sealed class CraftGoal
     // 兼容已有命中结果（包括仅给计数的旧用例）；结构化结果可为后续组重新分配候选。
     internal GoalMatch Meets(AffixCheckResult first) => Evaluate(first.ParsedItem, first);
 
+    internal bool MeetsQuick(AffixCheckResult match)
+    {
+        if (match.HasExclude) return false;
+        if (Groups.Count == 1 && Groups[0].Properties.Count == 0)
+        {
+            var group = Groups[0];
+            return match.PrimaryHits >= group.RequiredPrimaryHits &&
+                   match.SecondaryHits >= group.RequiredSecondaryHits;
+        }
+        return Meets(match).Matched;
+    }
+
     private GoalMatch Evaluate(ItemParseResult? facts, AffixCheckResult? first)
     {
         if (Groups.Count == 0) return new();

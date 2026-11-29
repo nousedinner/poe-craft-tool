@@ -241,6 +241,8 @@ public sealed class CraftRules
     public List<AffixRule> SecondaryAffixes { get; } = [];
     public int SecondaryHitCount { get; set; }
     public List<AffixRule> ExcludeAffixes { get; } = [];
+    // 仅运行快照缓存目标；编辑规则始终使用当前字段。
+    internal CraftGoal? ActiveGoal { get; private set; }
 
     // 四种装备模式共用编辑数量；单通货的校验、运行快照与保存固定主1次0。
     // 庄园工艺兼做道具转换与洗装备，因此沿用可配置命中数；通货物品只有名称一个候选，主、次池合计最多命中 1 次。
@@ -278,6 +280,7 @@ public sealed class CraftRules
         snapshot.Map.Groups.Clear();
         snapshot.Map.Groups.AddRange(map.Groups);
         snapshot.Map.ExcludeAffixes.AddRange(map.ExcludeAffixes);
+        snapshot.ActiveGoal = snapshot.CreateGoal();
         return snapshot;
     }
 
@@ -350,7 +353,7 @@ public sealed class AffixCheckResult
 
     /// <summary>终检（对齐 Python meets_final_rules；排除=失败，铁律 #7 终检语义）。</summary>
     public bool MeetsFinalRules(CraftRules rules)
-        => rules.CreateGoal().Meets(this).Matched;
+        => (rules.ActiveGoal ?? rules.CreateGoal()).MeetsQuick(this);
 
     public bool HasAnyHit => PrimaryHits > 0 || SecondaryHits > 0;
 }

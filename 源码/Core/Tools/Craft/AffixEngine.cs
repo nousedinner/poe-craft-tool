@@ -265,15 +265,11 @@ public static partial class AffixEngine
     public static AffixCheckResult CheckAffixes(List<string> affixLines, CraftRules rules)
         => CheckAffixes(
             affixLines.Select(line => new ItemMatchCandidate { DisplayText = line, SearchText = line }).ToList(),
-            rules);
+            rules.PrimaryAffixes, rules.SecondaryAffixes, rules.ExcludeAffixes);
 
     /// <summary>使用结构化解析结果检查规则；显式词缀头和描述作为一个不可重复消费的候选。</summary>
     public static AffixCheckResult CheckAffixes(ItemParseResult parsed, CraftRules rules)
-    {
-        var result = CheckAffixes(parsed.MatchCandidates, rules);
-        result.ParsedItem = parsed;
-        return result;
-    }
+        => CheckAffixes(parsed, rules.PrimaryAffixes, rules.SecondaryAffixes, rules.ExcludeAffixes);
 
     /// <summary>每组独立调用原分配算法；主/次池仍共用一份不可重复消费的候选。</summary>
     public static AffixCheckResult CheckAffixes(ItemParseResult parsed, GoalGroup group,
@@ -283,19 +279,19 @@ public static partial class AffixEngine
     public static AffixCheckResult CheckAffixes(ItemParseResult parsed, IReadOnlyList<AffixRule> primaryAffixes,
         IReadOnlyList<AffixRule> secondaryAffixes, IReadOnlyList<AffixRule> excludeAffixes)
     {
-        var pools = new CraftRules();
-        pools.PrimaryAffixes.AddRange(primaryAffixes);
-        pools.SecondaryAffixes.AddRange(secondaryAffixes);
-        pools.ExcludeAffixes.AddRange(excludeAffixes);
-        return CheckAffixes(parsed, pools);
+        var result = CheckAffixes(parsed.MatchCandidates, primaryAffixes, secondaryAffixes, excludeAffixes);
+        result.ParsedItem = parsed;
+        return result;
     }
 
-    private static AffixCheckResult CheckAffixes(List<ItemMatchCandidate> candidates, CraftRules rules)
+    private static AffixCheckResult CheckAffixes(List<ItemMatchCandidate> candidates,
+        IReadOnlyList<AffixRule> primaryAffixes, IReadOnlyList<AffixRule> secondaryAffixes,
+        IReadOnlyList<AffixRule> excludeAffixes)
     {
         var result = new AffixCheckResult();
 
         // 1. 排除优先
-        foreach (var rule in rules.ExcludeAffixes)
+        foreach (var rule in excludeAffixes)
         {
             foreach (var candidate in candidates)
             {
@@ -311,7 +307,7 @@ public static partial class AffixEngine
 
         // 存在显式对应的规则只连接显式块，不允许再用魔法名称制造重复命中；
         // 没有显式对应才使用原来的装备名/基础类型后备。
-        var allRules = rules.PrimaryAffixes.Concat(rules.SecondaryAffixes).ToArray();
+        var allRules = primaryAffixes.Concat(secondaryAffixes).ToArray();
         var matches = new List<int>[allRules.Length];
         for (var ruleIndex = 0; ruleIndex < allRules.Length; ruleIndex++)
         {
@@ -350,7 +346,7 @@ public static partial class AffixEngine
         {
             var candidateIndex = ruleCandidates[ruleIndex];
             if (candidateIndex < 0) continue;
-            if (ruleIndex < rules.PrimaryAffixes.Count)
+            if (ruleIndex < primaryAffixes.Count)
             {
                 result.PrimaryHits++;
                 result.MatchedPrimary.Add(candidates[candidateIndex].DisplayText);

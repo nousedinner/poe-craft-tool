@@ -5,6 +5,7 @@ internal static class CraftLoopChecks
     public static void Mode2DecisionMatrixKeepsContracts()
     {
         var rules = Rules();
+        var snapshot = rules.CreateSnapshot();
         foreach (var count in new[] { 0, 1, 2 })
         foreach (var primary in new[] { 0, 1 })
         foreach (var secondary in new[] { 0, 1 })
@@ -17,6 +18,9 @@ internal static class CraftLoopChecks
                 : primary == 1 && secondary == 1 ? FlowRoute.Complete
                 : FlowRoute.Repeat;
             Equal(expected, CraftDecisions.AfterMode2Alteration(count, result, rules), "Mode2阶段判定错误");
+            Equal(snapshot.CreateGoal().Meets(result).Matched, result.MeetsFinalRules(snapshot),
+                "Mode2矩阵的快照终检须与完整目标判定一致");
+            Equal(expected, CraftDecisions.AfterMode2Alteration(count, result, snapshot), "Mode2缓存目标不能改变阶段判定");
         }
         var oneRequired = Rules();
         oneRequired.SecondaryHitCount = 0;
@@ -358,19 +362,54 @@ internal static class CraftLoopChecks
             "单通货保持主1次0");
     }
 
+    public static void RunSnapshotsCacheGoalsWhileLiveRulesFollowEdits()
+    {
+        var rules = Rules();
+        var parsed = AffixEngine.ParseItem(Text("目标甲", "目标乙"));
+        var snapshot = rules.CreateSnapshot();
+        var cached = snapshot.ActiveGoal;
+        Require(cached is not null && rules.ActiveGoal is null, "只对运行快照缓存目标");
+        Require(AffixEngine.CheckAffixes(parsed, rules).MeetsFinalRules(rules), "编辑前满足主1次1");
+
+        rules.PrimaryAffixes[0] = new AffixRule { Text = "编辑后的主池" };
+        Require(!AffixEngine.CheckAffixes(parsed, rules).MeetsFinalRules(rules), "live规则应立即使用编辑后的主池");
+        for (var repeat = 0; repeat < 5; repeat++)
+        {
+            var result = AffixEngine.CheckAffixes(parsed, snapshot);
+            Require(result.MeetsFinalRules(snapshot), "源池编辑不能改变本轮快照终检");
+            Equal(snapshot.CreateGoal().Meets(result).Matched, result.MeetsFinalRules(snapshot),
+                "同一快照反复终检须与完整目标判定一致");
+            Require(ReferenceEquals(cached, snapshot.ActiveGoal), "反复终检应保留同一缓存目标");
+        }
+
+        rules.PrimaryHitCount = 0;
+        Require(AffixEngine.CheckAffixes(parsed, rules).MeetsFinalRules(rules), "live规则应立即使用编辑后的命中数");
+        rules.ExcludeAffixes.Add(new AffixRule { Text = "目标乙" });
+        Require(!AffixEngine.CheckAffixes(parsed, rules).MeetsFinalRules(rules), "live规则新增排除仍应优先失败");
+        Require(rules.ActiveGoal is null && AffixEngine.CheckAffixes(parsed, snapshot).MeetsFinalRules(snapshot),
+            "编辑规则不缓存，源计数和排除修改不影响快照");
+        Require(!ReferenceEquals(cached, snapshot.CreateSnapshot().ActiveGoal), "新的运行快照不能共享缓存目标");
+    }
+
     public static void GoalFinalRulesAgreeWithLegacyCountOracle()
     {
         foreach (var mode in new[] { CraftMode.Single, CraftMode.AltAug, CraftMode.AltAugRegal, CraftMode.Harvest })
+        foreach (var requiredPrimary in Enumerable.Range(0, 4))
+        foreach (var requiredSecondary in Enumerable.Range(0, 4))
         foreach (var primary in Enumerable.Range(0, 4))
         foreach (var secondary in Enumerable.Range(0, 4))
         foreach (var excluded in new[] { false, true })
         {
-            var rules = new CraftRules { Mode = mode, PrimaryHitCount = 2, SecondaryHitCount = 1 };
+            var rules = new CraftRules { Mode = mode, PrimaryHitCount = requiredPrimary, SecondaryHitCount = requiredSecondary };
+            var snapshot = rules.CreateSnapshot();
             var result = new AffixCheckResult { PrimaryHits = primary, SecondaryHits = secondary, HasExclude = excluded };
             // 2f363e2 的旧终检参考，仅存于测试；生产只保留 CraftGoal 一份终检。
-            var expected = !excluded && primary >= (mode == CraftMode.Single ? 1 : 2) &&
-                           secondary >= (mode == CraftMode.Single ? 0 : 1);
+            var expected = !excluded && primary >= (mode == CraftMode.Single ? 1 : requiredPrimary) &&
+                           secondary >= (mode == CraftMode.Single ? 0 : requiredSecondary);
             Equal(expected, result.MeetsFinalRules(rules), "兼容代理的终检口径不能变化");
+            Equal(expected, result.MeetsFinalRules(snapshot), "四种装备模式的快照终检须保留主次计数和排除优先");
+            Equal(snapshot.CreateGoal().Meets(result).Matched, result.MeetsFinalRules(snapshot),
+                "Mode2/3及单通货/庄园计数矩阵的快速终检须与完整目标判定一致");
         }
     }
 

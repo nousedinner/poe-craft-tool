@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ShiKe.Tools.Craft;
 
 internal static class AffixAllocationChecks
@@ -93,15 +94,24 @@ internal static class AffixAllocationChecks
                 var rules = new CraftRules { Mode = CraftMode.AltAugRegal, PrimaryHitCount = 2, SecondaryHitCount = 1 };
                 foreach (var index in primaryOrder) rules.PrimaryAffixes.Add(new AffixRule { Text = $"key{index}" });
                 foreach (var index in secondaryOrder) rules.SecondaryAffixes.Add(new AffixRule { Text = $"key{index}" });
+                var snapshot = rules.CreateSnapshot();
                 var parsed = Explicit(Enumerable.Range(0, 3).Select(candidate =>
                     string.Join(' ', Enumerable.Range(0, 4)
                         .Where(rule => HasEdge(mask, rule, candidate)).Select(rule => $"key{rule}"))).ToArray());
-                var result = AffixEngine.CheckAffixes(parsed, rules);
+                var result = AffixEngine.CheckAffixes(parsed, snapshot);
                 Equal(expected.Primary, result.PrimaryHits, $"关系{mask}主池应达到最大独立匹配");
                 Equal(expected.Secondary, result.SecondaryHits, $"关系{mask}次池不得受规则顺序干扰");
                 Equal(result.TotalHits, result.MatchedPrimary.Concat(result.MatchedSecondary).Count(),
                     "命中明细和数量必须一致");
                 Require(result.TotalHits <= 3, "三个真实候选不能被重复计数");
+                Equal(snapshot.CreateGoal().Meets(result).Matched, result.MeetsFinalRules(snapshot),
+                    $"关系{mask}的快速终检须与完整目标判定一致");
+                var goal = snapshot.ActiveGoal!;
+                var grouped = AffixEngine.CheckAffixes(parsed, goal.Groups[0], goal.ExcludeAffixes);
+                Equal(JsonSerializer.Serialize(result), JsonSerializer.Serialize(grouped),
+                    $"关系{mask}的直接分组匹配须保留命中数量、规则和明细顺序");
+                Require(ReferenceEquals(parsed, result.ParsedItem) && ReferenceEquals(parsed, grouped.ParsedItem),
+                    "规则和分组入口均须保留同一结构化事实供后续组使用");
             }
         }
     }

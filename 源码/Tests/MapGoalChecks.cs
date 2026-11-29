@@ -367,6 +367,48 @@ internal static class MapGoalChecks
             "即使两组都满足，全局排除也必须优先判失败");
     }
 
+    public static void MapFinalRulesMatchFullGoalsAcrossCachedAndLiveTargets()
+    {
+        var grouped = GroupedGoal();
+        grouped.Groups[0].Properties[0].Max = 100m;
+        var mixed = grouped.Groups[0].CreateSnapshot();
+        mixed.RequiredPrimaryHits = 1;
+        mixed.PrimaryAffixes.Add(new AffixRule { Text = "无常" });
+        mixed.RequiredSecondaryHits = 1;
+        mixed.SecondaryAffixes.Add(new AffixRule { Text = "吸流" });
+        var alternative = new GoalGroup { RequiredPrimaryHits = 1 };
+        alternative.PrimaryAffixes.Add(new AffixRule { Text = "无常" });
+        foreach (var groups in new[]
+                 {
+                     new[] { grouped.Groups[1] }, new[] { grouped.Groups[0] }, new[] { mixed },
+                     grouped.Groups.ToArray(), new[] { grouped.Groups[1], alternative },
+                 })
+        {
+            var rules = new CraftRules { Mode = CraftMode.Map };
+            rules.Map.Groups.Clear();
+            rules.Map.Groups.AddRange(groups.Select(group => group.CreateSnapshot()));
+            rules.Map.ExcludeAffixes.Add(new AffixRule { Text = "反射" });
+            var snapshot = rules.CreateSnapshot();
+            var cached = snapshot.ActiveGoal;
+            Require(cached is not null && rules.ActiveGoal is null, "地图目标也只在运行快照上缓存");
+            foreach (var quantity in new decimal?[] { null, 89m, 90m, 100m, 101m })
+            foreach (var rarity in new decimal?[] { null, 139m, 140m })
+            foreach (var count in new[] { 1, 4 })
+            foreach (var affixGoal in new[] { false, true })
+            foreach (var excluded in new[] { false, true })
+            {
+                var facts = AffixEngine.ParseItem(MapText("稀有", count, quantity, rarity, affixGoal,
+                    extra: excluded ? "反射" : ""));
+                var result = AffixEngine.CheckAffixes(facts, snapshot.Map.Groups[0], snapshot.Map.ExcludeAffixes);
+                var expected = snapshot.CreateGoal().Meets(result).Matched;
+                Require(result.MeetsFinalRules(snapshot) == expected && result.MeetsFinalRules(rules) == expected,
+                    "地图单组/多组、纯属性/词缀/混合组、缺失/上下界及排除须与完整目标判定一致");
+                Require(ReferenceEquals(cached, snapshot.ActiveGoal) && ReferenceEquals(facts, result.ParsedItem),
+                    "反复终检复用快照目标，分组匹配保留结构化事实");
+            }
+        }
+    }
+
     internal static CraftGoal GroupedGoal()
     {
         var goal = new CraftGoal();
