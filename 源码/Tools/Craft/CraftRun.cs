@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Windows;
@@ -24,6 +24,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         CraftMode.Single or CraftMode.AltAug or CraftMode.AltAugRegal ? new CraftCopyPreference() : null;
     private string? _activeCurrency;
     private Point _activeCurrencyCoordinate;
+    private string? _mapSessionCurrency;
     private int _consecutiveZeroAffixAlterations;
 
     private sealed record CraftStep(string Label, string? Currency, CraftCurrencyOperation Operation, string CopySlot,
@@ -1081,17 +1082,27 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     }
 
     // 地图只编排通货；点击、复制、重选和补点仍由既有执行层负责。
+    // 同一常驻通货按住 Shift 连续使用；重铸通过 Alt 临时切换，不逐次重选。
     private async Task<CraftItemSnapshot> UseMapCurrencyOnceAsync(string currency, CraftCurrencyOperation operation,
-        CraftItemSnapshot baseline, CraftGoal goal, CancellationToken token)
+        CraftItemSnapshot baseline, CraftGoal goal, CancellationToken token, string? pairedWith = null)
     {
         if (!CanUseMapCurrency(baseline, currency))
             throw new CraftRunException($"该地图无法使用{Currency.Label(currency)}修改，请核对地图限制或切换策略。");
 
+        var resident = pairedWith ?? currency;
+        if (_mapSessionCurrency != resident)
+        {
+            if (_mapSessionCurrency is not null)
+                await ReleaseShiftQuietlyAsync(CancellationToken.None);
+            await SelectCurrencyAsync(resident, Request.Coordinates[resident], token);
+            await _environment.HoldShiftAsync(token);
+            _mapSessionCurrency = resident;
+        }
+
         try
         {
-            await SelectCurrencyAsync(currency, Request.Coordinates[currency], token);
-            await _environment.HoldShiftAsync(token);
-            var step = CurrencyStep(currency, operation, preserveMatch: item => goal.Meets(item.Parsed).Matched);
+            var step = CurrencyStep(currency, operation, pairedWith: pairedWith,
+                preserveMatch: item => goal.Meets(item.Parsed).Matched);
             var item = await ExecuteStepWithRecoveryAsync(baseline, step, token);
             if (currency == Currency.Exalted && ReferenceEquals(item, baseline))
                 throw new CraftRunException("崇高后未观察到新增词缀，已停止继续添加。");
@@ -1102,11 +1113,17 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             _environment.Log($"[洗地图] 崇高停止: {error}");
             throw new CraftRunException($"{error.Message} 当前地图状态仍可手动取用。");
         }
-        finally { await ReleaseShiftQuietlyAsync(CancellationToken.None); }
     }
 
     private static bool CanUseMapCurrency(CraftItemSnapshot item, string currency)
         => item.Parsed.AllowedCurrencies is null || item.Parsed.AllowedCurrencies.Contains(currency);
+
+    private async Task EndMapSessionAsync()
+    {
+        if (_mapSessionCurrency is null) return;
+        _mapSessionCurrency = null;
+        await ReleaseShiftQuietlyAsync(CancellationToken.None);
+    }
 
     // ── Mode 5：洗地图；达标后补满，任何一次崇高破坏目标都按原策略回滚。──
     private async Task MapAsync(CancellationToken token)
@@ -1127,11 +1144,13 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             !CanUseMapCurrency(item, Currency.Alchemy))
             throw new CraftRunException("该地图只能使用混沌石修改，请切换策略");
 
-        if (parsed.Rarity == ItemRarity.Normal)
-            item = await UseMapCurrencyOnceAsync(Currency.Alchemy, CraftCurrencyOperation.Alchemy, item, goal, token);
-
-        while (true)
+        try
         {
+            if (parsed.Rarity == ItemRarity.Normal)
+                item = await UseMapCurrencyOnceAsync(Currency.Alchemy, CraftCurrencyOperation.Alchemy, item, goal, token);
+
+            while (true)
+            {
             token.ThrowIfCancellationRequested();
             var match = CheckGoal(item);
             if (match.Matched)
@@ -1156,12 +1175,15 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             ReportStatus($"#{UseCount} 地图未满足目标，按{strategyLabel}继续…");
             if (strategy == MapStrategy.AlchScourExalt)
             {
-                item = await UseMapCurrencyOnceAsync(Currency.Scouring, CraftCurrencyOperation.Scouring, item, goal, token);
+                item = await UseMapCurrencyOnceAsync(Currency.Scouring, CraftCurrencyOperation.Scouring, item, goal, token,
+                    pairedWith: Currency.Alchemy);
                 item = await UseMapCurrencyOnceAsync(Currency.Alchemy, CraftCurrencyOperation.Alchemy, item, goal, token);
             }
             else
                 item = await UseMapCurrencyOnceAsync(Currency.Chaos, CraftCurrencyOperation.AnyChange, item, goal, token);
+            }
         }
+        finally { await EndMapSessionAsync(); }
 
         GoalMatch CheckGoal(CraftItemSnapshot current, bool forceLog = false)
         {

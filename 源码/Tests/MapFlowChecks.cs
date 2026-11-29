@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Windows;
 using ShiKe.Tools.Craft;
 
@@ -192,7 +192,7 @@ internal static class MapFlowChecks
 
     private static CraftTestEnvironment Run(string directory, string name, CraftRules rules, string?[] replies,
         string[] expectedCurrencies, bool useExalt = true, string? error = null, int? expectedCopies = null,
-        Action<CraftTestEnvironment>? configure = null)
+        Action<CraftTestEnvironment>? configure = null, int? expectedSelections = null)
     {
         Require(rules.Validate().Ok, "测试必须使用合法地图目标");
         var environment = new CraftTestEnvironment(directory);
@@ -202,7 +202,11 @@ internal static class MapFlowChecks
             if (action == "left")
             {
                 var index = environment.Clicks.Count;
-                Require(index < expectedCurrencies.Length && environment.Selections[^1] == (int)Coordinates[expectedCurrencies[index]].X,
+                // 重铸用 Alt 临时切换，常驻选择的是点金石，不是重铸石。
+                var resident = index < expectedCurrencies.Length && expectedCurrencies[index] == Currency.Scouring
+                    ? Currency.Alchemy : index < expectedCurrencies.Length ? expectedCurrencies[index] : null;
+                Require(index < expectedCurrencies.Length && resident is not null &&
+                        environment.Selections[^1] == (int)Coordinates[resident].X,
                     name + " 提前出现非预期通货或多余点击");
             }
             return Task.CompletedTask;
@@ -221,12 +225,30 @@ internal static class MapFlowChecks
         Require(error is null ? succeeded && failure is null : !succeeded && failure is CraftRunException &&
                 failure.Message.Contains(error, StringComparison.Ordinal),
             $"{name}: 预期 {(error ?? "成功")}，实际 {failure?.ToString() ?? (succeeded ? "成功" : "未完成")}");
-        var expectedSelections = expectedCurrencies.Select(currency => (int)Coordinates[currency].X).ToArray();
-        Require(environment.Selections.SequenceEqual(expectedSelections) && environment.Clicks.Select(click => click.Selected)
-                .SequenceEqual(expectedSelections) && environment.Clicks.All(click => !click.Paired), name + " 选币/点击轨迹不符");
-        Require(run.UseCount == expectedCurrencies.Length && environment.ShiftHolds == expectedCurrencies.Length &&
-                environment.ShiftReleases == expectedCurrencies.Length && !environment.IsShiftHeld &&
-                environment.AltHolds == 0 && environment.AltReleases == 0, name + " 点击统计及Shift会话必须逐步配对，不能混入Alt");
+        // 重铸点击的选中坐标是常驻点金；Alt 只临时切换实际使用的通货。
+        var expectedClicks = expectedCurrencies.Select(currency =>
+            (int)Coordinates[currency == Currency.Scouring ? Currency.Alchemy : currency].X).ToArray();
+        var expectedPaired = expectedCurrencies.Select(currency => currency == Currency.Scouring).ToArray();
+        // 常驻通货：重铸点击的常驻是点金；会话数 = 常驻序列的连续段数。
+        var residents = expectedCurrencies.Select(currency => currency == Currency.Scouring ? Currency.Alchemy : currency).ToArray();
+        var sessionCoords = residents.Where((resident, index) => index == 0 || resident != residents[index - 1])
+            .Select(resident => (int)Coordinates[resident].X).ToArray();
+        var derivedSessions = sessionCoords.Length;
+        var actualSessions = expectedSelections ?? derivedSessions;
+        Require(actualSessions >= derivedSessions, name + " 预期会话数不能少于常驻切换数");
+        Require(environment.Selections.Count == actualSessions, name + $" 会话数不符：预期 {actualSessions}，实际 {environment.Selections.Count}");
+        if (expectedSelections is null)
+            Require(environment.Selections.SequenceEqual(sessionCoords), name + " 选币会话轨迹不符");
+        Require(environment.Clicks.Select(click => click.Selected).SequenceEqual(expectedClicks) &&
+                environment.Clicks.Select(click => click.Paired).SequenceEqual(expectedPaired),
+            name + " 点击/Alt配对轨迹不符：实际[" +
+            string.Join(",", environment.Clicks.Select(click => $"{click.Selected}:{click.Paired}")) + "] 预期[" +
+            string.Join(",", expectedClicks.Zip(expectedPaired, (click, paired) => $"{click}:{paired}")) + "]");
+        Require(run.UseCount == expectedCurrencies.Length && environment.ShiftHolds == actualSessions &&
+                environment.ShiftReleases == actualSessions && !environment.IsShiftHeld &&
+                environment.AltHolds == expectedPaired.Count(paired => paired) &&
+                environment.AltReleases == expectedPaired.Count(paired => paired),
+            name + " 点击统计及Shift会话不符：同一常驻通货应只选一次并保持Shift，重铸才用Alt");
         var copies = expectedCopies ?? expectedCurrencies.Length + 1;
         Require(environment.CopyShortcuts.Count == copies && !environment.CopyShortcuts[0].Shift &&
                 environment.CopyShortcuts.Skip(1).All(copy => copy.Shift) && environment.CopyShortcuts.All(copy => !copy.Alt),
