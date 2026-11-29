@@ -22,7 +22,12 @@ var tests = new (string Name, Action Run)[]
     ("B1 地图预设拒绝非法策略字段", MapGoalChecks.MapPresetRejectsInvalidStrategyFields),
     ("B1 地图坐标逐项缺失提示", MapStorageChecks.MapCoordinatesNameEachMissingSlot),
     ("B2 地图坐标仅要求当前策略通货", MapStorageChecks.MapCoordinatesRequireOnlyStrategyCurrencies),
-    ("B2 未完成地图多组保存错误可恢复", UiArchitectureChecks.MapDraftSaveFailuresUseRecoverableConfigurationErrors),
+    ("阶段1 地图草稿全保存路径与重启恢复", UiArchitectureChecks.MapDraftsSurviveAllSavePathsAndRestart),
+    ("阶段1 装备地图与运行预设快照独立", MapGoalChecks.MapConfigurationKeepsGearAndMapSnapshotsIndependent),
+    ("阶段1 地图语义校验不阻塞装备", MapGoalChecks.MapValidationRejectsIncompleteGroupsWithoutBlockingGear),
+    ("阶段1 B2地图及装备迁移并记录丢弃组数", MapGoalChecks.MapPresetMigratesLegacyB2AndLogsDiscardedGearGroups),
+    ("阶段1 预设仅应用存在的当前模式段", MapGoalChecks.MapPresetAppliesOnlyPresentCurrentSection),
+    ("阶段1 实际启动按段选择崇高且装备接受地图草稿", UiArchitectureChecks.CraftToolStartsWithCurrentSectionExaltAndGearBesideMapDraft),
     ("B1 地图模式和策略存储往返", () => WithTempDirectory(MapStorageChecks.MapModeAndStrategyRoundTripThroughStorage)),
     ("B1 地图存储拒绝坏字段并保护原件", () => WithTempDirectory(MapStorageChecks.MapStorageRejectsInvalidFieldsWithoutOverwriting)),
     ("B1 地图工具无页面读写策略和预设", UiArchitectureChecks.MapToolLoadsAndSavesStrategiesWithoutPage),
@@ -60,7 +65,7 @@ var tests = new (string Name, Action Run)[]
     ("Phase A 旧编辑字段与目标快照拷贝", CraftLoopChecks.GoalSnapshotAndLegacyEditorKeepAnIndependentFirstGroup),
     ("Phase A 终检与旧计数参考差分", CraftLoopChecks.GoalFinalRulesAgreeWithLegacyCountOracle),
     ("Phase A 分组存储拒绝坏字段并兼容旧草稿", () => WithTempDirectory(ItemParsingChecks.GoalStorageRejectsMalformedGroupsAndKeepsLegacyDrafts)),
-    ("Phase A 分组读取遵守当前模式要求", () => WithTempDirectory(ItemParsingChecks.GoalStorageChecksTheSelectedMode)),
+    ("阶段1 存储只检查结构且启动再检查当前模式", () => WithTempDirectory(ItemParsingChecks.GoalStorageChecksTheSelectedMode)),
     ("Phase A 工具和预设完整拷贝目标组", UiArchitectureChecks.GoalGroupsSurviveToolStoragePresetAndLegacyEditing),
     ("Phase A GoalStep支持继续加工等任意去向", CraftLoopChecks.FlowGoalStepAllowsEveryDestinationIncludingFurtherProcessing),
     ("Phase A AffixProgression双模式参数矩阵", CraftLoopChecks.FlowAffixProgressionMatchesMode2AndMode3ParameterMatrices),
@@ -865,7 +870,7 @@ static void InvalidRulesAndPresetsAreProtected()
         {
             "{\"primary_affixes\":\"bad\"}", "{\"primary_affixes\":null}",
             "{\"mode\":\"unknown\"}", "{\"mode\":0}", "{\"mode\":null}",
-            "{\"primary_hit_count\":-1}", "{\"secondary_hit_count\":-1}",
+            "{\"primary_hit_count\":\"1\"}", "{\"secondary_hit_count\":null}",
         })
         {
             File.WriteAllText(rulesPath, text);
@@ -1398,8 +1403,10 @@ static void SingleCurrencyUsesOnePrimaryHit()
         rules.SecondaryAffixes.Add(new AffixRule { Text = "抗性" });
         True(rules.Validate().Ok, "旧单通货数量不能改变新的一命中规则");
         var snapshot = rules.CreateSnapshot();
-        Equal(1, snapshot.PrimaryHitCount, "实际执行快照必须固定主1");
-        Equal(0, snapshot.SecondaryHitCount, "实际执行快照必须固定次0");
+        Equal(1, snapshot.RequiredPrimaryHits, "实际执行快照必须固定主1");
+        Equal(0, snapshot.RequiredSecondaryHits, "实际执行快照必须固定次0");
+        Equal(primary, snapshot.PrimaryHitCount, "装备共享主数量保持");
+        Equal(secondary, snapshot.SecondaryHitCount, "装备共享次数量保持");
         True(new AffixCheckResult { PrimaryHits = 1 }.MeetsFinalRules(rules), "主池任意一条应成功");
         False(new AffixCheckResult { PrimaryHits = 0, SecondaryHits = 2 }.MeetsFinalRules(rules), "次池不能代替主池目标");
         False(new AffixCheckResult { PrimaryHits = 1, HasExclude = true }.MeetsFinalRules(rules), "排除仍必须使终检失败");

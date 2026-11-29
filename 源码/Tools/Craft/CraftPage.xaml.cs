@@ -63,7 +63,7 @@ public partial class CraftPage : UserControl
         // 在模板首次应用前设置开关，Loaded 仍负责较重的卡片/规则初始化。
         RefreshEnabledPresentation();
         ExaltCheck.IsChecked = tool.UseExalt;
-        MapExaltCheck.IsChecked = tool.UseExalt;
+        MapExaltCheck.IsChecked = tool.Rules.Map.UseExalt;
         DataObject.AddPastingHandler(MapPropertyMin, MapProperty_Pasting);
         DataObject.AddPastingHandler(MapPropertyMax, MapProperty_Pasting);
         RefreshHotkeyHints(tool.HotkeyStart, tool.HotkeyStop, host.CoordinateHotkey);
@@ -536,7 +536,6 @@ public partial class CraftPage : UserControl
     {
         get
         {
-            if (CurrentMode == CraftMode.Single) return 1;
             foreach (var r in new[] { PrimaryHit0, PrimaryHit1, PrimaryHit2, PrimaryHit3 })
                 if (r.IsChecked == true) return int.Parse((string)r.Tag);
             return 0;
@@ -547,7 +546,6 @@ public partial class CraftPage : UserControl
     {
         get
         {
-            if (CurrentMode == CraftMode.Single) return 0;
             foreach (var r in new[] { SecondaryHit0, SecondaryHit1, SecondaryHit2, SecondaryHit3 })
                 if (r.IsChecked == true) return int.Parse((string)r.Tag);
             return 0;
@@ -559,22 +557,10 @@ public partial class CraftPage : UserControl
     private void Mode_Checked(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded || _loadingState) return;
-        if (CurrentMode == CraftMode.Map) SaveSelectedGoalGroup();
+        // Checked 触发时单选框已是新模式，Rules.Mode 仍是旧模式；先按旧模式提交当前编辑器。
+        UpdateRulesFromUi();
         _tool.Rules.Mode = CurrentModeFromRadio();
-        if (CurrentMode == CraftMode.Map)
-        {
-            if (_tool.Rules.Map.Groups.Count == 0) _tool.Rules.Map.Groups.Add(new GoalGroup());
-            _selectedGoalGroup = 0;
-            _mapUiReady = true;
-            SaveSelectedGoalGroup();
-            RefreshGoalGroupTabs();
-        }
-        else
-        {
-            _mapUiReady = false;
-            _propertyTags.Clear();
-            MapPropertyTags.Children.Clear();
-        }
+        LoadModeEditor();
         ApplyModeVisibility();
         RefreshHitCountPresentation();
         _dirty = true;
@@ -583,7 +569,7 @@ public partial class CraftPage : UserControl
 
     private void Mode2Option_Changed(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded || _loadingState) return;
+        if (!IsLoaded || _loadingState || CurrentMode == CraftMode.Map) return;
         _tool.Mode2ScourAlch = Mode2ScourAlch.IsChecked == true;
         _dirty = true;
         SynchronizeEditedRules();
@@ -591,27 +577,21 @@ public partial class CraftPage : UserControl
 
     private void ExaltCheck_Changed(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded || _loadingState) return;
-        _loadingState = true;
-        try { MapExaltCheck.IsChecked = ExaltCheck.IsChecked; }
-        finally { _loadingState = false; }
+        if (!IsLoaded || _loadingState || CurrentMode == CraftMode.Map) return;
         _dirty = true;
         SynchronizeEditedRules();
     }
 
     private void MapStrategy_Changed(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded || _loadingState || !_mapUiReady) return;
+        if (!IsLoaded || _loadingState || !_mapUiReady || CurrentMode != CraftMode.Map) return;
         _dirty = true;
         SynchronizeEditedRules();
     }
 
     private void MapExalt_Changed(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded || _loadingState || !_mapUiReady) return;
-        _loadingState = true;
-        try { ExaltCheck.IsChecked = MapExaltCheck.IsChecked; }
-        finally { _loadingState = false; }
+        if (!IsLoaded || _loadingState || !_mapUiReady || CurrentMode != CraftMode.Map) return;
         _dirty = true;
         SynchronizeEditedRules();
     }
@@ -685,7 +665,15 @@ public partial class CraftPage : UserControl
 
     private void SaveSelectedGoalGroup()
     {
-        if (!_mapUiReady) return;
+        if (!_mapUiReady || CurrentMode != CraftMode.Map) return;
+        if (_tool.Rules.Map.Groups.Count == 0)
+        {
+            if (_primaryTags.Count == 0 && _secondaryTags.Count == 0 && _propertyTags.Count == 0 &&
+                CurrentPrimaryHit == 0 && CurrentSecondaryHit == 0) return;
+            _tool.Rules.Map.Groups.Add(new GoalGroup());
+            _selectedGoalGroup = 0;
+            RefreshGoalGroupTabs();
+        }
         var group = _tool.Rules.Map.Groups[_selectedGoalGroup];
         group.PrimaryAffixes.Clear();
         group.PrimaryAffixes.AddRange(_primaryTags.Select(tag => new AffixRule { Text = tag.Text }));
@@ -703,7 +691,7 @@ public partial class CraftPage : UserControl
 
     private void AddGoalGroup()
     {
-        if (!_mapUiReady) return;
+        if (!_mapUiReady || CurrentMode != CraftMode.Map) return;
         SaveSelectedGoalGroup();
         _tool.Rules.Map.Groups.Add(new GoalGroup());
         LoadGoalGroup(_tool.Rules.Map.Groups.Count - 1);
@@ -714,7 +702,7 @@ public partial class CraftPage : UserControl
 
     private void RemoveGoalGroup()
     {
-        if (!_mapUiReady || _tool.Rules.Map.Groups.Count <= 1) return;
+        if (!_mapUiReady || CurrentMode != CraftMode.Map || _tool.Rules.Map.Groups.Count <= 1) return;
         SaveSelectedGoalGroup();
         _tool.Rules.Map.Groups.RemoveAt(_selectedGoalGroup);
         LoadGoalGroup(Math.Min(_selectedGoalGroup, _tool.Rules.Map.Groups.Count - 1));
@@ -882,31 +870,8 @@ public partial class CraftPage : UserControl
 
     private void ApplyPreset(CraftPreset data)
     {
-        _loadingState = true;
-        try
-        {
-            ClearPool(_primaryTags, PrimaryTags);
-            ClearPool(_secondaryTags, SecondaryTags);
-            ClearPool(_excludeTags, ExcludeTags);
-
-            if (CurrentMode == CraftMode.Map)
-            {
-                data.ApplyTo(_tool.Rules, _tool.Rules.Mode);
-                _selectedGoalGroup = 0;
-                MapAlchRadio.IsChecked = data.Map.Strategy == MapStrategy.AlchScourExalt;
-                MapChaosRadio.IsChecked = data.Map.Strategy == MapStrategy.ChaosExalt;
-                LoadGoalGroup(0);
-                RefreshGoalGroupTabs();
-            }
-            else
-            {
-                foreach (var text in data.PrimaryAffixes) AddAffixTag("primary", text);
-                foreach (var text in data.SecondaryAffixes) AddAffixTag("secondary", text);
-                ApplyHitCounts(data.PrimaryHitCount, data.SecondaryHitCount);
-            }
-            foreach (var text in data.ExcludeAffixes) AddAffixTag("exclude", text);
-        }
-        finally { _loadingState = false; }
+        data.ApplyTo(_tool.Rules, CurrentMode);
+        LoadModeEditor();
         RefreshHitCountPresentation();
         SynchronizeEditedRules();
     }
@@ -1009,18 +974,17 @@ public partial class CraftPage : UserControl
     /// <summary>收集 UI → Rules（对齐 Python update_rules）。</summary>
     private void UpdateRulesFromUi()
     {
-        _tool.Rules.Mode = CurrentModeFromRadio();
-        _tool.Rules.SingleCurrency = _selectedCurrency;
         if (CurrentMode == CraftMode.Map)
         {
-            if (_tool.Rules.Map.Groups.Count == 0) _tool.Rules.Map.Groups.Add(new GoalGroup());
             SaveSelectedGoalGroup();
             _tool.Rules.Map.Strategy = MapAlchRadio.IsChecked == true ? MapStrategy.AlchScourExalt : MapStrategy.ChaosExalt;
-            _tool.UseExalt = MapExaltCheck.IsChecked == true;
+            _tool.Rules.Map.UseExalt = MapExaltCheck.IsChecked == true;
+            _tool.Rules.Map.ExcludeAffixes.Clear();
+            _tool.Rules.Map.ExcludeAffixes.AddRange(_excludeTags.Select(t => new AffixRule { Text = t.Text }));
         }
         else
         {
-            _tool.Rules.Map.Groups.Clear();
+            _tool.Rules.SingleCurrency = _selectedCurrency;
             _tool.Rules.PrimaryHitCount = CurrentPrimaryHit;
             _tool.Rules.SecondaryHitCount = CurrentSecondaryHit;
             _tool.Rules.PrimaryAffixes.Clear();
@@ -1028,10 +992,10 @@ public partial class CraftPage : UserControl
             _tool.Rules.SecondaryAffixes.Clear();
             _tool.Rules.SecondaryAffixes.AddRange(_secondaryTags.Select(t => new AffixRule { Text = t.Text }));
             _tool.UseExalt = ExaltCheck.IsChecked == true;
+            _tool.Rules.ExcludeAffixes.Clear();
+            _tool.Rules.ExcludeAffixes.AddRange(_excludeTags.Select(t => new AffixRule { Text = t.Text }));
+            _tool.Mode2ScourAlch = Mode2ScourAlch.IsChecked == true;
         }
-        _tool.Rules.ExcludeAffixes.Clear();
-        _tool.Rules.ExcludeAffixes.AddRange(_excludeTags.Select(t => new AffixRule { Text = t.Text }));
-        _tool.Mode2ScourAlch = Mode2ScourAlch.IsChecked == true;
     }
 
     // ── 引擎事件（后台线程 → Dispatcher）──
@@ -1068,9 +1032,6 @@ public partial class CraftPage : UserControl
             Mode2AltAug.IsChecked = !_tool.Mode2ScourAlch;
             Mode2ScourAlch.IsChecked = _tool.Mode2ScourAlch;
             ExaltCheck.IsChecked = _tool.UseExalt;
-            MapExaltCheck.IsChecked = _tool.UseExalt;
-            MapAlchRadio.IsChecked = _tool.Rules.Map.Strategy == MapStrategy.AlchScourExalt;
-            MapChaosRadio.IsChecked = _tool.Rules.Map.Strategy == MapStrategy.ChaosExalt;
 
             switch (_tool.Rules.Mode)
             {
@@ -1090,24 +1051,60 @@ public partial class CraftPage : UserControl
             currencyOption.IsChecked = true;
             ApplyModeVisibility();
 
-            if (CurrentMode == CraftMode.Map)
-            {
-                if (_tool.Rules.Map.Groups.Count == 0) _tool.Rules.Map.Groups.AddRange(_tool.Rules.CreateGoal().Groups);
-                _selectedGoalGroup = 0;
-                LoadGoalGroup(0);
-                RefreshGoalGroupTabs();
-            }
-            else
-            {
-                ApplyHitCounts(_tool.Rules.PrimaryHitCount, _tool.Rules.SecondaryHitCount);
-                foreach (var r in _tool.Rules.PrimaryAffixes) AddAffixTag("primary", r.Text);
-                foreach (var r in _tool.Rules.SecondaryAffixes) AddAffixTag("secondary", r.Text);
-            }
-            foreach (var r in _tool.Rules.ExcludeAffixes) AddAffixTag("exclude", r.Text);
+            LoadModeEditor();
         }
         finally { _loadingState = false; }
         RefreshHitCountPresentation();
         _dirty = false;
+    }
+
+    private void LoadModeEditor()
+    {
+        var wasLoading = _loadingState;
+        _loadingState = true;
+        try
+        {
+            _primaryTags.Clear();
+            PrimaryTags.Children.Clear();
+            _secondaryTags.Clear();
+            SecondaryTags.Children.Clear();
+            _excludeTags.Clear();
+            ExcludeTags.Children.Clear();
+            PrimaryInput.Clear();
+            SecondaryInput.Clear();
+            ExcludeInput.Clear();
+            ExaltCheck.IsChecked = _tool.UseExalt;
+            MapExaltCheck.IsChecked = _tool.Rules.Map.UseExalt;
+            MapAlchRadio.IsChecked = _tool.Rules.Map.Strategy == MapStrategy.AlchScourExalt;
+            MapChaosRadio.IsChecked = _tool.Rules.Map.Strategy == MapStrategy.ChaosExalt;
+
+            _mapUiReady = CurrentMode == CraftMode.Map;
+            if (_mapUiReady)
+            {
+                if (_tool.Rules.Map.Groups.Count > 0) LoadGoalGroup(0);
+                else
+                {
+                    _selectedGoalGroup = -1;
+                    _propertyTags.Clear();
+                    RefreshMapPropertyTags();
+                    MapPropertyMin.Clear();
+                    MapPropertyMax.Clear();
+                    ApplyHitCounts(0, 0);
+                }
+                RefreshGoalGroupTabs();
+            }
+            else
+            {
+                _propertyTags.Clear();
+                MapPropertyTags.Children.Clear();
+                ApplyHitCounts(_tool.Rules.PrimaryHitCount, _tool.Rules.SecondaryHitCount);
+                foreach (var rule in _tool.Rules.PrimaryAffixes) AddAffixTag("primary", rule.Text);
+                foreach (var rule in _tool.Rules.SecondaryAffixes) AddAffixTag("secondary", rule.Text);
+            }
+            var exclusions = _mapUiReady ? _tool.Rules.Map.ExcludeAffixes : _tool.Rules.ExcludeAffixes;
+            foreach (var rule in exclusions) AddAffixTag("exclude", rule.Text);
+        }
+        finally { _loadingState = wasLoading; }
     }
 }
 

@@ -21,11 +21,16 @@ internal static class CraftMapPageChecks
         var legacyName = presetName + "-legacy";
         try
         {
-            Case("第五模式、策略与崇高开关双向同步", () =>
+            Case("第五模式、策略与崇高开关独立保存", () =>
             {
+                var gearBefore = GearJson(tool);
+                var gearExaltBefore = tool.UseExalt;
                 Radio(page, "Mode5Radio");
                 Require(tool.Rules.Mode == CraftMode.Map && tool.Rules.Map.Groups.Count == 1,
-                    "选择第五模式须即时创建地图目标组");
+                    "选择第五模式显示独立的默认地图目标组");
+                Require(Tags(page, "PrimaryTags").Length == 0 && Tags(page, "SecondaryTags").Length == 0 &&
+                        Tags(page, "ExcludeTags").Length == 0 && JsonNode.DeepEquals(gearBefore, GearJson(tool)),
+                    "首次切地图不复制装备词缀或排除，也不改装备");
                 foreach (var name in new[] { "Mode5Frame", "GoalGroupTabs", "GoalGroupHint", "GoalGroupButtons", "MapPropertySection", "ItemCoordSection" })
                     Require(Find<FrameworkElement>(page, name).Visibility == Visibility.Visible, name + " 应显示");
                 foreach (var name in new[] { "Mode2Frame", "Mode3Frame", "SingleCurrencyFrame", "HarvestAreaSection", "HarvestBenchSection" })
@@ -40,19 +45,20 @@ internal static class CraftMapPageChecks
                 foreach (var enabled in new[] { false, true })
                 {
                     mapExalt.IsChecked = enabled;
-                    Require(tool.UseExalt == enabled && equipmentExalt.IsChecked == enabled, "地图开关即时同步装备开关");
+                    Require(tool.Rules.Map.UseExalt == enabled && tool.UseExalt == gearExaltBefore &&
+                            equipmentExalt.IsChecked == gearExaltBefore, "地图开关只改地图");
                     Radio(page, "Mode3Radio");
-                    Require(tool.UseExalt == enabled && equipmentExalt.IsChecked == enabled, "地图切到装备保持崇高选择");
+                    Require(tool.UseExalt == gearExaltBefore && equipmentExalt.IsChecked == gearExaltBefore, "地图切到装备恢复装备崇高");
                     Radio(page, "Mode5Radio");
-                    Require(tool.UseExalt == enabled && mapExalt.IsChecked == enabled, "切回地图不覆盖崇高选择");
+                    Require(tool.Rules.Map.UseExalt == enabled && mapExalt.IsChecked == enabled, "切回地图恢复地图崇高");
                 }
                 Radio(page, "Mode3Radio");
                 foreach (var enabled in new[] { false, true })
                 {
                     equipmentExalt.IsChecked = enabled;
-                    Require(tool.UseExalt == enabled && mapExalt.IsChecked == enabled, "装备开关即时同步地图开关");
+                    Require(tool.UseExalt == enabled && tool.Rules.Map.UseExalt && mapExalt.IsChecked == true, "装备开关只改装备");
                     Radio(page, "Mode5Radio");
-                    Require(tool.UseExalt == enabled && mapExalt.IsChecked == enabled, "装备切到地图保持崇高选择");
+                    Require(tool.UseExalt == enabled && tool.Rules.Map.UseExalt && mapExalt.IsChecked == true, "装备切到地图保持独立崇高");
                     Radio(page, "Mode3Radio");
                 }
                 Radio(page, "Mode5Radio");
@@ -110,7 +116,7 @@ internal static class CraftMapPageChecks
                         PropertyChips(page).Single().Content as string == "物品稀有度 90～140" &&
                         Find<RadioButton>(page, "PrimaryHit2").IsChecked == true &&
                         Tags(page, "ExcludeTags").SequenceEqual(["全局排除"]) &&
-                        tool.Rules.ExcludeAffixes.Single().Text == "全局排除", "组2及全局排除恢复");
+                        tool.Rules.Map.ExcludeAffixes.Single().Text == "全局排除", "组2及地图全局排除恢复");
                 Click(page, "ClearPrimaryButton");
                 Require(tool.Rules.Map.Groups[1].PrimaryAffixes.Count == 0 &&
                         tool.Rules.Map.Groups[0].PrimaryAffixes.Count == 1, "清空只作用当前组");
@@ -146,7 +152,7 @@ internal static class CraftMapPageChecks
                 Property(page, "pack_size", "", "50");
                 Require(tool.Rules.Map.Groups[1].Properties[^1].Min == decimal.MinValue &&
                         PropertyChips(page)[^1].Content as string == "怪物群大小 ≤ 50", "空下限表达不限");
-                var minJson = CraftPreset.FromRules(tool.Rules).ToJson()["goal_groups"]![1]!["properties"]!.AsArray()[^1]!.AsObject();
+                var minJson = CraftPreset.FromRules(tool.Rules).ToJson()["map"]!["goal_groups"]![1]!["properties"]!.AsArray()[^1]!.AsObject();
                 Require(minJson.ContainsKey("min") && minJson["min"] is null, "空下限写为JSON null");
                 Property(page, "more_silk", "20", "20");
                 Require(tool.Rules.Map.Groups[1].Properties[^1].Max == 20, "相等上下限合法");
@@ -221,8 +227,8 @@ internal static class CraftMapPageChecks
                             PropertyChips(restored).Single().Content as string == "更多通货 ≥ 90", "地图加载恢复第1组、策略及崇高");
                     // 干净页面通过真实 ComboBox 选择事件加载；不绕过未保存确认。
                     Find<ComboBox>(restored, "PresetCombo").SelectedItem = legacyName;
-                    Require(reloaded.Rules.Map.Groups.Count == 1 && reloaded.Rules.Map.Groups[0].Properties.Count == 0 &&
-                            Find<RadioButton>(restored, "MapAlchRadio").IsChecked == true, "地图可载入旧预设并回退点金策略");
+                    Require(JsonNode.DeepEquals(expected, CraftPreset.FromRules(reloaded.Rules).ToJson()) &&
+                            Find<RadioButton>(restored, "MapChaosRadio").IsChecked == true, "地图载入无map旧预设保持当前地图");
                     Find<ComboBox>(restored, "PresetCombo").SelectedItem = presetName;
                     Require(JsonNode.DeepEquals(expected, CraftPreset.FromRules(reloaded.Rules).ToJson()) &&
                             Find<WrapPanel>(restored, "GoalGroupTabs").Children.Count == 2 &&
@@ -237,7 +243,7 @@ internal static class CraftMapPageChecks
                             PropertyChips(restored).Length == reloaded.Rules.Map.Groups[1].Properties.Count,
                         "页面重新挂载不能重建tabs或丢掉正在编辑的组");
                     Radio(restored, "Mode1Radio");
-                    Require(reloaded.Rules.Map.Groups.Count == 0, "从存档地图切回装备清空组");
+                    Require(reloaded.Rules.Map.Groups.Count == 2, "从存档地图切回装备保留地图组");
                     restoredWindow.Close();
                     restoredWindow = null;
                     var equipment = new CraftTool();
@@ -249,11 +255,11 @@ internal static class CraftMapPageChecks
                         restoredWindow = new Window { Content = equipmentPage, Width = 930, Height = 620, ShowActivated = false, ShowInTaskbar = false };
                         restoredWindow.Show(); Pump();
                         Find<ComboBox>(equipmentPage, "PresetCombo").SelectedItem = presetName;
-                        Require(equipment.Rules.Mode == CraftMode.Single && equipment.Rules.Map.Groups.Count == 0 &&
-                                equipment.Rules.PrimaryAffixes.Single().Text == "地图主词缀一" &&
+                        Require(equipment.Rules.Mode == CraftMode.Single && equipment.Rules.Map.Groups.Count == 2 &&
+                                JsonNode.DeepEquals(expected, CraftPreset.FromRules(equipment.Rules).ToJson()) &&
                                 equipment.Rules.CreateGoal().Groups.Single().Properties.Count == 0 &&
-                                Tags(equipmentPage, "ExcludeTags").SequenceEqual(["全局排除"]),
-                            "装备页加载地图预设仍只使用第一组词缀，排除保持全局，属性不得带入装备");
+                                Tags(equipmentPage, "ExcludeTags").SequenceEqual(equipment.Rules.ExcludeAffixes.Select(rule => rule.Text)),
+                            "装备页只加载预设中的装备字段，地图组、属性和排除不得进入装备");
                     }
                     finally { restoredWindow?.Close(); restoredWindow = null; equipment.OnShutdown(); }
                 }
@@ -274,23 +280,25 @@ internal static class CraftMapPageChecks
 
             Case("930×620地图编辑不横溢且内容区和页脚保持", () => CheckLayout(page, window));
 
-            Case("切回装备清除地图条件并恢复单组行为", () =>
+            Case("切回装备使用装备单组且保留全部地图条件", () =>
             {
+                var mapBefore = MapJson(tool);
                 Radio(page, "Mode1Radio");
-                Require(tool.Rules.Map.Groups.Count == 0 && tool.Rules.CreateGoal().Groups.Single().Properties.Count == 0 &&
+                Require(JsonNode.DeepEquals(mapBefore, MapJson(tool)) && tool.Rules.CreateGoal().Groups.Single().Properties.Count == 0 &&
                         tool.Rules.RequiredPrimaryHits == 1 && tool.Rules.RequiredSecondaryHits == 0, "地图多组和属性不得进入装备目标");
                 Require(tool.UseExalt && Find<ToggleButton>(page, "ExaltCheck").IsChecked == true &&
                         Find<WrapPanel>(page, "GoalGroupTabs").Visibility == Visibility.Collapsed &&
                         Find<TextBlock>(page, "GoalGroupHint").Visibility == Visibility.Collapsed &&
-                        Find<StackPanel>(page, "MapPropertySection").Visibility == Visibility.Collapsed, "地图UI隐藏且装备保持共享崇高选择");
+                        Find<StackPanel>(page, "MapPropertySection").Visibility == Visibility.Collapsed, "地图UI隐藏且装备保持自身崇高选择");
                 Radio(page, "Mode3Radio");
-                Require(Find<StackPanel>(page, "Mode3Frame").Visibility == Visibility.Visible && tool.Rules.Map.Groups.Count == 0,
+                Require(Find<StackPanel>(page, "Mode3Frame").Visibility == Visibility.Visible && JsonNode.DeepEquals(mapBefore, MapJson(tool)),
                     "原装备模式仍使用单组编辑");
                 Radio(page, "Mode5Radio");
-                Require(tool.Rules.Map.Groups.Count == 1 && tool.Rules.Map.Groups[0].Properties.Count == 0 &&
-                        PropertyChips(page).Length == 0, "再次进地图不复活旧条件");
+                Require(JsonNode.DeepEquals(mapBefore, MapJson(tool)) &&
+                        PropertyChips(page).Length == tool.Rules.Map.Groups[0].Properties.Count, "再次进地图完整恢复原条件");
                 Radio(page, "Mode1Radio");
             });
+            CheckConfigurationIsolation(page, tool, host);
         }
         finally
         {
@@ -298,6 +306,220 @@ internal static class CraftMapPageChecks
             tool.DeletePreset(legacyName);
         }
     }
+
+    private static JsonObject GearJson(CraftTool tool)
+    {
+        var data = CraftPreset.FromRules(tool.Rules).ToJson();
+        data.Remove("map");
+        data["use_exalt"] = tool.UseExalt;
+        return data;
+    }
+
+    private static JsonNode MapJson(CraftTool tool) => CraftPreset.FromRules(tool.Rules).ToJson()["map"]!.DeepClone();
+
+    private static void CheckConfigurationIsolation(CraftPage page, CraftTool tool, ToolHost host)
+    {
+        var prefix = "stage1-" + Guid.NewGuid().ToString("N");
+        JsonNode? expectedMap = null;
+        JsonObject? expectedGear = null;
+        try
+        {
+            Case("阶段1 三组地图逐字段跨四装备模式往返且装备共享", () =>
+            {
+                Radio(page, "Mode3Radio");
+                foreach (var pool in new[] { "Primary", "Secondary", "Exclude" }) Click(page, "Clear" + pool + "Button");
+                Affix(page, "Primary", "装备主甲"); Affix(page, "Primary", "装备主乙");
+                Affix(page, "Secondary", "装备次"); Affix(page, "Exclude", "装备排除");
+                Radio(page, "PrimaryHit1"); Radio(page, "SecondaryHit1");
+                Find<ToggleButton>(page, "ExaltCheck").IsChecked = false;
+                expectedGear = GearJson(tool);
+
+                Radio(page, "Mode5Radio");
+                while (tool.Rules.Map.Groups.Count > 1) Click(page, "RemoveGoalGroupButton");
+                foreach (var pool in new[] { "Primary", "Secondary", "Exclude" }) Click(page, "Clear" + pool + "Button");
+                foreach (var chip in PropertyChips(page)) Click(chip);
+                Radio(page, "PrimaryHit0"); Radio(page, "SecondaryHit0");
+                Property(page, "more_currency", "90", ""); Property(page, "rarity", "140", "");
+                Click(page, "AddGoalGroupButton");
+                Affix(page, "Primary", "地图词甲"); Affix(page, "Primary", "地图词乙"); Radio(page, "PrimaryHit2");
+                Click(page, "AddGoalGroupButton");
+                Property(page, "pack_size", "35.25", "70.5");
+                Affix(page, "Primary", "地图词甲"); Affix(page, "Secondary", "地图次");
+                Radio(page, "PrimaryHit1"); Radio(page, "SecondaryHit1");
+                Affix(page, "Exclude", "地图排除甲"); Affix(page, "Exclude", "地图排除乙");
+                Radio(page, "MapChaosRadio"); Find<ToggleButton>(page, "MapExaltCheck").IsChecked = true;
+                expectedMap = MapJson(tool);
+                Require(tool.Rules.Validate().Ok && JsonNode.DeepEquals(expectedGear, GearJson(tool)), "三组地图编辑不影响装备任何字段");
+
+                foreach (var mode in new[] { 1, 2, 3, 4 })
+                {
+                    Radio(page, $"Mode{mode}Radio");
+                    Require(JsonNode.DeepEquals(expectedGear, GearJson(tool)) && JsonNode.DeepEquals(expectedMap, MapJson(tool)) &&
+                            Tags(page, "PrimaryTags").SequenceEqual(["装备主甲", "装备主乙"]) &&
+                            Tags(page, "SecondaryTags").SequenceEqual(["装备次"]) && Tags(page, "ExcludeTags").SequenceEqual(["装备排除"]),
+                        "装备模式切入恢复共享装备字段，地图逐字段不变：" + mode);
+                    Require(tool.Rules.RequiredPrimaryHits == 1 && tool.Rules.RequiredSecondaryHits == (mode == 1 ? 0 : 1), "单通货保持执行1/0，其余用装备数量");
+                    Radio(page, "Mode5Radio");
+                    CheckMapEditor(page, tool);
+                    Require(JsonNode.DeepEquals(expectedMap, MapJson(tool)) && JsonNode.DeepEquals(expectedGear, GearJson(tool)),
+                        "每次回地图后组、属性、词缀、数量、排除、策略、崇高全部一致：" + mode);
+                }
+                foreach (var mode in new[] { 1, 2, 3, 4, 5 }) Radio(page, $"Mode{mode}Radio");
+                Require(JsonNode.DeepEquals(expectedMap, MapJson(tool)) && JsonNode.DeepEquals(expectedGear, GearJson(tool)), "连续1→2→3→4→5也不重置两段");
+                Radio(page, "MapAlchRadio"); Find<ToggleButton>(page, "MapExaltCheck").IsChecked = false;
+                Affix(page, "Exclude", "地图后续排除");
+                Require(JsonNode.DeepEquals(expectedGear, GearJson(tool)), "地图策略、崇高、排除编辑均不改装备");
+                expectedMap = MapJson(tool);
+                Radio(page, "Mode3Radio");
+                Find<ToggleButton>(page, "ExaltCheck").IsChecked = true;
+                Affix(page, "Exclude", "装备后续排除"); Radio(page, "PrimaryHit2");
+                Require(JsonNode.DeepEquals(expectedMap, MapJson(tool)), "装备数量、排除、崇高编辑均不改地图");
+                Find<ToggleButton>(page, "ExaltCheck").IsChecked = false;
+                expectedGear = GearJson(tool);
+                Radio(page, "Mode5Radio");
+                Radio(page, "MapChaosRadio"); Find<ToggleButton>(page, "MapExaltCheck").IsChecked = true;
+                expectedMap = MapJson(tool);
+            });
+
+            Case("阶段1 同一data新工具和新页面完整恢复两段", () =>
+            {
+                tool.SaveEditedState();
+                WithRestartedPage(host, (restored, restarted) =>
+                {
+                    Require(restarted.Rules.Mode == CraftMode.Map && JsonNode.DeepEquals(expectedGear, GearJson(restarted)) &&
+                            JsonNode.DeepEquals(expectedMap, MapJson(restarted)), "重启后逐字段恢复装备与三组地图");
+                    CheckMapEditor(restored, restarted);
+                    foreach (var mode in new[] { 1, 2, 3, 4 })
+                    {
+                        Radio(restored, $"Mode{mode}Radio");
+                        Require(JsonNode.DeepEquals(expectedGear, GearJson(restarted)) && JsonNode.DeepEquals(expectedMap, MapJson(restarted)),
+                            "重启后四装备模式仍共享同一套配置：" + mode);
+                    }
+                    Radio(restored, "Mode5Radio");
+                    Require(JsonNode.DeepEquals(expectedMap, MapJson(restarted)), "重启再切回地图不变");
+                });
+            });
+
+            Case("阶段1 地图装备预设按当前段恢复且旧预设无map不覆盖", () =>
+            {
+                tool.SavePreset(prefix + "-map");
+                Radio(page, "Mode3Radio"); Affix(page, "Primary", "装备后来编辑");
+                var gearBeforeMapPreset = GearJson(tool);
+                Radio(page, "Mode5Radio"); Radio(page, "MapAlchRadio");
+                Find<ToggleButton>(page, "MapExaltCheck").IsChecked = false;
+                Affix(page, "Exclude", "预设加载前地图排除");
+                var beforeParse = CraftPreset.FromRules(tool.Rules).ToJson();
+                var mapPreset = tool.LoadPreset(prefix + "-map")!;
+                Require(JsonNode.DeepEquals(beforeParse, CraftPreset.FromRules(tool.Rules).ToJson()), "LoadPreset 只解析返回，不提前应用任一段");
+                ApplyPreset(page, mapPreset);
+                Require(JsonNode.DeepEquals(expectedMap, MapJson(tool)) && JsonNode.DeepEquals(gearBeforeMapPreset, GearJson(tool)),
+                    "地图预设恢复地图全部字段，保留后续装备编辑");
+
+                Radio(page, "Mode3Radio"); tool.SavePreset(prefix + "-gear");
+                Affix(page, "Secondary", "预设加载前装备次"); Radio(page, "SecondaryHit2");
+                Radio(page, "Mode5Radio"); Affix(page, "Exclude", "装备预设之后地图编辑");
+                Find<ToggleButton>(page, "MapExaltCheck").IsChecked = false;
+                var mapBeforeGearPreset = MapJson(tool);
+                Radio(page, "Mode3Radio"); ApplyPreset(page, tool.LoadPreset(prefix + "-gear")!);
+                Require(JsonNode.DeepEquals(gearBeforeMapPreset, GearJson(tool)) && JsonNode.DeepEquals(mapBeforeGearPreset, MapJson(tool)),
+                    "装备预设恢复装备全部字段，保留后续地图编辑");
+                Radio(page, "Mode5Radio");
+                host.Storage.SavePreset(prefix + "-old", new JsonObject { ["primary_affixes"] = new JsonArray("旧装备"), ["primary_hit_count"] = 1 });
+                beforeParse = CraftPreset.FromRules(tool.Rules).ToJson();
+                ApplyPreset(page, tool.LoadPreset(prefix + "-old")!);
+                Require(JsonNode.DeepEquals(beforeParse, CraftPreset.FromRules(tool.Rules).ToJson()), "地图模式加载无map旧预设不改变地图或装备");
+                Radio(page, "Mode3Radio");
+                ApplyPreset(page, CraftPreset.FromJson(new JsonObject { ["map"] = new JsonObject() }));
+                Require(JsonNode.DeepEquals(beforeParse, CraftPreset.FromRules(tool.Rules).ToJson()), "装备模式加载无装备段预设不改变当前段");
+                Radio(page, "Mode5Radio");
+            });
+
+            Case("阶段1 空地图组保存重启保留且只阻止地图启动", () =>
+            {
+                Click(page, "AddGoalGroupButton");
+                var count = tool.Rules.Map.Groups.Count;
+                var mapDraft = MapJson(tool);
+                var gearBefore = GearJson(tool);
+                tool.SaveEditedState(); tool.SavePreset(prefix + "-draft");
+                WithRestartedPage(host, (restored, restarted) =>
+                {
+                    Require(restarted.Rules.Map.Groups.Count == count && JsonNode.DeepEquals(mapDraft, MapJson(restarted)), "新页面重启保留新增空组");
+                    Require(!restarted.Rules.Validate().Ok && restarted.Rules.Validate().Message.Contains("请先配置目标组", StringComparison.Ordinal),
+                        "地图启动时才报请先配置目标组");
+                    SelectGroup(restored, count - 1);
+                    Require(Tags(restored, "PrimaryTags").Length == 0 && Tags(restored, "SecondaryTags").Length == 0 &&
+                            PropertyChips(restored).Length == 0, "新增组草稿各字段仍为空");
+                    Radio(restored, "Mode1Radio");
+                    Require(restarted.Rules.Validate().Ok && JsonNode.DeepEquals(gearBefore, GearJson(restarted)) &&
+                            JsonNode.DeepEquals(mapDraft, MapJson(restarted)), "地图草稿不阻塞装备启动校验，装备配置保持");
+                });
+                Click(page, "RemoveGoalGroupButton");
+            });
+            Case("阶段1 零组地图草稿加载和切换不隐式新增组", () =>
+            {
+                var original = host.Storage.LoadRules()!;
+                var draft = (JsonObject)original.DeepClone();
+                draft["map"]!["goal_groups"] = new JsonArray();
+                host.Storage.SaveRules(draft);
+                try
+                {
+                    WithRestartedPage(host, (restored, restarted) =>
+                    {
+                        var map = MapJson(restarted);
+                        Require(restarted.Rules.Map.Groups.Count == 0 && Find<WrapPanel>(restored, "GoalGroupTabs").Children.Count == 0,
+                            "显示零组草稿时不改变已保存的组数");
+                        Radio(restored, "Mode1Radio"); Radio(restored, "Mode5Radio");
+                        Require(JsonNode.DeepEquals(map, MapJson(restarted)), "零组草稿跨模式往返逐字段不变");
+                        Click(restored, "AddGoalGroupButton");
+                        Require(restarted.Rules.Map.Groups.Count == 1 && Tags(restored, "PrimaryTags").Length == 0,
+                            "显式点击新增后才添加空组");
+                    });
+                }
+                finally { host.Storage.SaveRules(original); }
+            });
+        }
+        finally
+        {
+            foreach (var suffix in new[] { "-map", "-gear", "-old", "-draft" }) tool.DeletePreset(prefix + suffix);
+        }
+    }
+
+    private static void CheckMapEditor(CraftPage page, CraftTool tool)
+    {
+        Require(Tags(page, "ExcludeTags").SequenceEqual(tool.Rules.Map.ExcludeAffixes.Select(rule => rule.Text)) &&
+                Find<ToggleButton>(page, "MapExaltCheck").IsChecked == tool.Rules.Map.UseExalt &&
+                Find<RadioButton>(page, "MapChaosRadio").IsChecked == (tool.Rules.Map.Strategy == MapStrategy.ChaosExalt), "地图排除、策略、崇高显示来自地图段");
+        for (var index = 0; index < tool.Rules.Map.Groups.Count; index++)
+        {
+            SelectGroup(page, index);
+            var group = tool.Rules.Map.Groups[index];
+            Require(Tags(page, "PrimaryTags").SequenceEqual(group.PrimaryAffixes.Select(rule => rule.Text)) &&
+                    Tags(page, "SecondaryTags").SequenceEqual(group.SecondaryAffixes.Select(rule => rule.Text)) &&
+                    Find<RadioButton>(page, "PrimaryHit" + group.RequiredPrimaryHits).IsChecked == true &&
+                    Find<RadioButton>(page, "SecondaryHit" + group.RequiredSecondaryHits).IsChecked == true &&
+                    PropertyChips(page).Length == group.Properties.Count, "地图各组编辑器恢复对应字段：" + index);
+        }
+    }
+
+    private static void WithRestartedPage(ToolHost host, Action<CraftPage, CraftTool> check)
+    {
+        var restarted = new CraftTool();
+        Window? window = null;
+        try
+        {
+            restarted.Initialize(host);
+            restarted.LoadSettings(JsonSerializer.SerializeToElement(host.Storage.LoadSettings()["craft"]));
+            var page = (CraftPage)restarted.CreatePage();
+            window = new Window { Content = page, Width = 930, Height = 620, ShowActivated = false, ShowInTaskbar = false };
+            window.Show(); Pump();
+            check(page, restarted);
+        }
+        finally { window?.Close(); restarted.OnShutdown(); }
+    }
+
+    private static void ApplyPreset(CraftPage page, CraftPreset preset)
+        => typeof(CraftPage).GetMethod("ApplyPreset", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(page, [preset]);
 
     private static void CheckLayout(CraftPage page, Window window)
     {

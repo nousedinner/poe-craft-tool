@@ -29,8 +29,8 @@ internal static class UiArchitectureChecks
         rules.PrimaryAffixes.Add(new AffixRule { Text = "生命" });
         var snapshot = CraftPreset.FromRules(rules);
         rules.PrimaryAffixes.Clear();
-        Require(snapshot.PrimaryHitCount == 1 && snapshot.SecondaryHitCount == 0 && snapshot.PrimaryAffixes.Single() == "生命",
-            "单通货预设保持主1次0，并且快照不随后续编辑改变");
+        Require(snapshot.PrimaryHitCount == 3 && snapshot.SecondaryHitCount == 2 && snapshot.PrimaryAffixes.Single() == "生命",
+            "单通货预设保留共享装备数量，并且快照不随后续编辑改变");
 
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -188,6 +188,7 @@ internal static class UiArchitectureChecks
                     goal.Groups[0].Properties.Add(new PropertyRequirement { Key = "quantity", Min = 40m });
                     var alternative = new GoalGroup();
                     alternative.Properties.Add(new PropertyRequirement { Key = "rarity", Min = 90m });
+                    initial.Map.Groups.Clear();
                     initial.Map.Groups.AddRange([goal.Groups[0], alternative]);
                     var json = CraftPreset.FromRules(initial).ToJson();
                     json["mode"] = 4;
@@ -197,19 +198,21 @@ internal static class UiArchitectureChecks
                     try
                     {
                         Require(tool.Rules.Map.Groups.Count == 2 && tool.Rules.PrimaryAffixes.Single().Text == "原主池",
-                            "LoadRules 载入全部组且旧字段指向第一组");
+                            "LoadRules 分别载入装备字段与全部地图组");
                         tool.SavePreset("完整目标");
                         tool.Rules.PrimaryAffixes.Clear();
                         tool.Rules.PrimaryAffixes.Add(new AffixRule { Text = "旧编辑字段修改" });
                         tool.SaveRulesToStorage();
                         var saved = host.Storage.LoadRules()!;
                         Require(saved["primary_affixes"]![0]!.GetValue<string>() == "旧编辑字段修改" &&
-                                saved["goal_groups"]![0]!["primary_affixes"]![0]!.GetValue<string>() == "旧编辑字段修改" &&
-                                saved["goal_groups"]!.AsArray().Count == 2,
-                            "保存同步第一组回退字段，保留第二组与属性");
+                                saved["map"]!["goal_groups"]![0]!["primary_affixes"]![0]!.GetValue<string>() == "原主池" &&
+                                saved["map"]!["goal_groups"]!.AsArray().Count == 2,
+                            "保存装备编辑不改变地图第一组及其余组");
                         var preset = tool.LoadPreset("完整目标")!;
-                        Require(tool.Rules.PrimaryAffixes.Single().Text == "原主池" && tool.Rules.Map.Groups.Count == 2,
-                            "不用修改 CraftPage 就能恢复预设中的所有组");
+                        Require(tool.Rules.PrimaryAffixes.Single().Text == "旧编辑字段修改" && tool.Rules.Map.Groups.Count == 2,
+                            "LoadPreset 只解析，不改当前规则");
+                        preset.ApplyTo(tool.Rules, CraftMode.Harvest);
+                        Require(tool.Rules.PrimaryAffixes.Single().Text == "原主池", "显式按装备模式应用预设");
                         tool.Rules.Map.Groups[1].Properties[0].Min = 1m;
                         Require(preset.Map.Groups[1].Properties[0].Min == 90m, "预设与工具不共享属性对象");
                         var reloaded = new CraftTool();
@@ -223,9 +226,9 @@ internal static class UiArchitectureChecks
                         host.Storage.SavePreset("旧单组", JsonNode.Parse("""
                             {"primary_affixes":["旧预设"],"primary_hit_count":1,"secondary_hit_count":0}
                             """)!.AsObject());
-                        tool.LoadPreset("旧单组");
-                        Require(tool.Rules.Map.Groups.Count == 1 && tool.Rules.Map.Groups[0].Properties.Count == 0 &&
-                                tool.Rules.PrimaryAffixes.Single().Text == "旧预设", "切换旧预设清除多组与属性残留");
+                        tool.LoadPreset("旧单组")!.ApplyTo(tool.Rules, CraftMode.Harvest);
+                        Require(tool.Rules.Map.Groups.Count == 2 && tool.Rules.Map.Groups[1].Properties[0].Min == 1 &&
+                                tool.Rules.PrimaryAffixes.Single().Text == "旧预设", "旧装备预设仅恢复装备，不改变地图");
                     }
                     finally { tool.OnShutdown(); }
                 });
@@ -261,7 +264,9 @@ internal static class UiArchitectureChecks
                             {"primary_affixes":["无常"],"primary_hit_count":1,"map_strategy":"chaos_exalt"}
                             """)!.AsObject();
                         json["mode"] = mode.DeepClone();
-                        if (grouped) json["goal_groups"] = CraftPreset.FromJson(json).ToJson()["goal_groups"]!.DeepClone();
+                        if (grouped) json["goal_groups"] = JsonNode.Parse("""
+                            [{"properties":[{"key":"quantity","min":40}]}]
+                            """);
                         host.Storage.SaveRules(json);
                         var tool = new CraftTool();
                         tool.Initialize(host);
@@ -272,14 +277,16 @@ internal static class UiArchitectureChecks
                             tool.SavePreset("混沌地图");
                             tool.Rules.Map.Strategy = MapStrategy.AlchScourExalt;
                             tool.SaveRulesToStorage();
-                            Require(host.Storage.LoadRules()!["map_strategy"]!.GetValue<string>() == "alch_scour_exalt",
+                            Require(host.Storage.LoadRules()!["map"]!["strategy"]!.GetValue<string>() == "alch_scour_exalt",
                                 "保存规则必须写入当前地图策略");
-                            tool.LoadPreset("混沌地图");
-                            Require(tool.Rules.Map.Strategy == MapStrategy.ChaosExalt, "加载预设同步地图策略");
+                            var preset = tool.LoadPreset("混沌地图")!;
+                            Require(tool.Rules.Map.Strategy == MapStrategy.AlchScourExalt, "读取预设不应用地图策略");
+                            preset.ApplyTo(tool.Rules, CraftMode.Map);
+                            Require(tool.Rules.Map.Strategy == MapStrategy.ChaosExalt, "显式应用地图策略");
                             host.Storage.SavePreset("旧地图", new JsonObject
                                 { ["primary_affixes"] = new JsonArray("无常"), ["primary_hit_count"] = 1 });
-                            tool.LoadPreset("旧地图");
-                            Require(tool.Rules.Map.Strategy == MapStrategy.AlchScourExalt, "旧预设恢复默认点金策略");
+                            tool.LoadPreset("旧地图")!.ApplyTo(tool.Rules, CraftMode.Map);
+                            Require(tool.Rules.Map.Strategy == MapStrategy.ChaosExalt, "无地图段的旧预设保留当前策略");
                         }
                         finally { tool.OnShutdown(); }
                     }
@@ -293,7 +300,7 @@ internal static class UiArchitectureChecks
         if (failure is not null) throw new InvalidOperationException("地图工具存储检查失败", failure);
     }
 
-    public static void MapDraftSaveFailuresUseRecoverableConfigurationErrors()
+    public static void MapDraftsSurviveAllSavePathsAndRestart()
     {
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -303,7 +310,8 @@ internal static class UiArchitectureChecks
                 WithIsolatedHost(host =>
                 {
                     var original = JsonNode.Parse("""
-                        {"mode":5,"goal_groups":[{"properties":[{"key":"quantity","min":40}]}]}
+                        {"mode":5,"primary_affixes":["装备目标"],"primary_hit_count":1,
+                         "goal_groups":[{"properties":[{"key":"quantity","min":40}]}]}
                         """)!.AsObject();
                     host.Storage.SaveRules(original);
                     host.Storage.SavePreset("地图草稿", original);
@@ -313,23 +321,29 @@ internal static class UiArchitectureChecks
                     {
                         tool.MarkEditorReady();
                         tool.Rules.Map.Groups.Add(new GoalGroup()); // 对应页面的「+ 组」，尚未填写。
-                        var before = ReadFiles(host.Storage.DataDir);
                         foreach (var save in new Action[] { tool.SaveRulesToStorage, tool.OnDeactivate,
                                      tool.SaveAuxiliaryState, () => tool.SavePreset("地图草稿") })
                         {
-                            var rejected = false;
-                            try { save(); }
-                            catch (StorageException error) when (error.Kind == StorageFailureKind.InvalidData)
-                            {
-                                rejected = error.Message.Contains("空组", StringComparison.Ordinal);
-                            }
-                            Require(rejected && SameFiles(before, ReadFiles(host.Storage.DataDir)),
-                                "未完成目标必须作为可恢复配置错误提示，不覆盖规则、预设或设置");
+                            save();
+                            Require(host.Storage.LoadRules()!["map"]!["goal_groups"]!.AsArray().Count == 2 &&
+                                    tool.LoadPreset("地图草稿")!.Map.Groups.Count >= 1,
+                                "所有保存路径接受地图草稿");
                         }
+                        var restarted = new CraftTool();
+                        restarted.Initialize(host);
+                        try
+                        {
+                            Require(restarted.Rules.Map.Groups.Count == 2 && restarted.Rules.Map.Groups[1].Properties.Count == 0 &&
+                                    !restarted.Rules.Validate().Ok && restarted.Rules.Validate().Message.Contains("请先配置目标组", StringComparison.Ordinal),
+                                "新工具读回空组，启动地图才提示目标未配置");
+                            restarted.Rules.Mode = CraftMode.Single;
+                            Require(restarted.Rules.Validate().Ok, "地图草稿不阻塞装备启动校验");
+                        }
+                        finally { restarted.OnShutdown(); }
                         tool.Rules.Map.Groups.RemoveAt(1);
                         tool.SaveRulesToStorage();
                         tool.SavePreset("地图草稿");
-                        Require(host.Storage.LoadRules()!["goal_groups"]!.AsArray().Count == 1,
+                        Require(host.Storage.LoadRules()!["map"]!["goal_groups"]!.AsArray().Count == 1,
                             "修正未完成组后可再次正常保存");
                     }
                     finally { tool.OnShutdown(); }
@@ -341,6 +355,67 @@ internal static class UiArchitectureChecks
         thread.Start();
         Require(thread.Join(TimeSpan.FromSeconds(20)), "地图草稿保存检查超时");
         if (failure is not null) throw new InvalidOperationException("地图草稿保存检查失败: " + failure, failure);
+    }
+
+    public static void CraftToolStartsWithCurrentSectionExaltAndGearBesideMapDraft()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                WithIsolatedHost(host =>
+                {
+                    var tool = new CraftTool();
+                    tool.Initialize(host);
+                    Require(tool.Engine!.Shutdown(TimeSpan.FromSeconds(5)), "替换空闲引擎前须关闭其线程");
+                    var environment = new CraftTestEnvironment(host.Storage.DataDir);
+                    var captured = new TaskCompletionSource<CraftRunRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var engine = new CraftEngine(environment, (run, _) =>
+                    {
+                        captured.TrySetResult(run.Request);
+                        return Task.CompletedTask;
+                    }, environment.ReleaseAllKeysAsync, token => Task.Delay(Timeout.Infinite, token));
+                    engine.Stopped += _ => stopped.TrySetResult();
+                    typeof(CraftTool).GetField("_engine", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                        .SetValue(tool, engine);
+                    try
+                    {
+                        tool.LoadSettings(System.Text.Json.JsonSerializer.SerializeToElement(new
+                            { enabled = true, popup_enabled = false, sound_enabled = false }));
+                        host.Foreground.TargetProcess = "stage1-fixture";
+                        tool.Rules.PrimaryAffixes.Add(new AffixRule { Text = "装备目标" });
+                        tool.Rules.Map.Groups[0].Properties.Add(new PropertyRequirement { Key = "quantity", Min = 40 });
+                        foreach (var key in Currency.All.Append(CraftSlot.Item)) tool.Coordinates[key] = new Point(10, 20);
+                        foreach (var (mode, gearExalt, mapExalt) in new[]
+                        {
+                            (CraftMode.Map, false, true), (CraftMode.Map, true, false),
+                            (CraftMode.AltAugRegal, true, false), (CraftMode.Single, false, true),
+                        })
+                        {
+                            tool.Rules.Mode = mode; tool.UseExalt = gearExalt; tool.Rules.Map.UseExalt = mapExalt;
+                            if (mode == CraftMode.Single) tool.Rules.Map.Groups.Clear();
+                            captured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                            stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                            tool.Start();
+                            var request = captured.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                            stopped.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                            Require(request.UseExalt == (mode == CraftMode.Map ? mapExalt : gearExalt), "实际启动请求使用当前段崇高开关");
+                            if (mode == CraftMode.Single)
+                                Require(request.Rules.Map.Groups.Count == 0 && request.Rules.Validate().Ok, "实际装备启动接受同存的空地图草稿");
+                        }
+                        Require(environment.Clicks.Count == 0 && environment.Selections.Count == 0, "用例只认领请求，不发送任何通货输入");
+                    }
+                    finally { tool.OnShutdown(); }
+                });
+            }
+            catch (Exception error) { failure = error; }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Require(thread.Join(TimeSpan.FromSeconds(30)), "工具按段启动检查超时");
+        if (failure is not null) throw new InvalidOperationException("工具按段启动检查失败", failure);
     }
 
     private static void WithIsolatedHost(Action<ToolHost> check)

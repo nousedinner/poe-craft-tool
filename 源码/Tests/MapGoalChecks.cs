@@ -77,8 +77,9 @@ internal static class MapGoalChecks
     public static void MapPresetRejectsInvalidStrategyFields()
     {
         foreach (var value in new[] { "null", "0", "true", "[]", "{}", "\"unknown\"", "\"ChaosExalt\"", "\"\"" })
+        foreach (var nested in new[] { false, true })
         {
-            var json = JsonNode.Parse("{\"map_strategy\":" + value + "}")!.AsObject();
+            var json = JsonNode.Parse(nested ? "{\"map\":{\"strategy\":" + value + "}}" : "{\"map_strategy\":" + value + "}")!.AsObject();
             try { CraftPreset.FromJson(json); }
             catch (InvalidDataException) { continue; }
             throw new InvalidOperationException("非法 map_strategy 被接受：" + value);

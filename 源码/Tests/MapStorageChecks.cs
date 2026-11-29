@@ -72,6 +72,7 @@ internal static class MapStorageChecks
             var rules = new CraftRules { Mode = CraftMode.Map };
             var group = new GoalGroup();
             group.Properties.Add(new PropertyRequirement { Key = "quantity", Min = min, Max = 50.5m });
+            rules.Map.Groups.Clear();
             rules.Map.Groups.Add(group);
             var json = CraftPreset.FromRules(rules).ToJson();
             json["mode"] = 5;
@@ -79,13 +80,13 @@ internal static class MapStorageChecks
             storage.SavePreset("地图", json);
             foreach (var loaded in new[] { storage.LoadRules()!, storage.LoadPreset("地图")! })
             {
-                var property = loaded["goal_groups"]![0]!["properties"]![0]!.AsObject();
+                var property = loaded["map"]!["goal_groups"]![0]!["properties"]![0]!.AsObject();
                 Require(property.ContainsKey("min") && (min == decimal.MinValue ? property["min"] is null :
                         property["min"]!.GetValueKind() == System.Text.Json.JsonValueKind.Number && property["min"]!.GetValue<decimal>() == min),
                     "规则文件和预设的空下限为JSON null，有下限为数字");
                 Require(CraftPreset.FromJson(loaded).Map.Groups[0].Properties[0].Min == min, "空下限和数字下限读回一致");
             }
-            json["goal_groups"]![0]!["properties"]![0]!["min"] = decimal.MinValue;
+            json["map"]!["goal_groups"]![0]!["properties"]![0]!["min"] = decimal.MinValue;
             storage.SaveRules(json);
             storage.SavePreset("地图", json);
             foreach (var loaded in new[] { storage.LoadRules()!, storage.LoadPreset("地图")! })
@@ -123,6 +124,23 @@ internal static class MapStorageChecks
             try { storage.LoadRules(); }
             catch (StorageException error) when (error.Kind == StorageFailureKind.InvalidData) { continue; }
             throw new InvalidOperationException("未知模式必须拒绝读取");
+        }
+        foreach (var map in new[] { "null", "[]", "true", "3", "\"map\"",
+            """{"strategy":null}""", """{"strategy":"unknown"}""", """{"use_exalt":1}""",
+            """{"use_exalt":"true"}""", """{"exclude_affixes":[null]}""", """{"unknown":1}""" })
+        {
+            var json = JsonNode.Parse("{\"map\":" + map + "}")!.AsObject();
+            foreach (var path in new[] { rulesPath, presetPath })
+            {
+                File.WriteAllText(path, json.ToJsonString());
+                try { if (path == rulesPath) storage.LoadRules(); else storage.LoadPreset("地图"); }
+                catch (StorageException error) when (error.Kind == StorageFailureKind.InvalidData)
+                {
+                    Require(JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(path)), json), "坏map段拒绝时保留原件");
+                    continue;
+                }
+                throw new InvalidOperationException("坏map段必须拒绝读取：" + map);
+            }
         }
     }
 

@@ -497,11 +497,12 @@ internal static class AppearanceChecks
         Require(!controls.IsVisible && !secondary.IsVisible && Find<TextBlock>(page, "SingleHitHint").IsVisible,
                 "单通货去掉自定义数量和次池，只显示一命中规则");
         page.CollectRulesFromUi();
-        Require(craft.Rules.PrimaryHitCount == 1 && craft.Rules.SecondaryHitCount == 0,
-                "单通货保存和运行规则固定主1次0");
+        Require(craft.Rules.RequiredPrimaryHits == 1 && craft.Rules.RequiredSecondaryHits == 0 &&
+                craft.Rules.PrimaryHitCount == 3 && craft.Rules.SecondaryHitCount == 3,
+                "单通货运行固定主1次0，装备共享编辑数量仍为3+3");
         var saved = host.Storage.LoadRules()!;
-        Require(saved["primary_hit_count"]!.GetValue<int>() == 1 && saved["secondary_hit_count"]!.GetValue<int>() == 0,
-                "单通货必须真正保存一命中规则");
+        Require(saved["primary_hit_count"]!.GetValue<int>() == 3 && saved["secondary_hit_count"]!.GetValue<int>() == 3,
+                "单通货保存保留装备共享数量，运行仍通过Required字段固定1/0");
         Snapshot(window, "T11-WPF-Single-default.png");
         var currencies = new[] { "SingleAlterationRadio", "SingleChaosRadio", "SingleCustomRadio" }
             .Select(name => Find<RadioButton>(page, name)).ToArray();
@@ -520,8 +521,9 @@ internal static class AppearanceChecks
         var presets = Find<ComboBox>(page, "PresetCombo");
         PromptChecks.WithResponse(() => presets.SelectedItem = "appearance-check-limit", MessageBoxResult.Yes);
         page.CollectRulesFromUi();
-        Require(craft.Rules.PrimaryHitCount == 1 && craft.Rules.SecondaryHitCount == 0,
-                "单通货载入旧3+3预设后仍固定一命中");
+        Require(craft.Rules.RequiredPrimaryHits == 1 && craft.Rules.RequiredSecondaryHits == 0 &&
+                craft.Rules.PrimaryHitCount == 3 && craft.Rules.SecondaryHitCount == 3,
+                "单通货载入旧3+3预设保留共享数量，判定仍固定一命中");
         var previousTarget = host.Foreground.TargetProcess;
         host.Foreground.TargetProcess = "isolated-test.exe";
         try
