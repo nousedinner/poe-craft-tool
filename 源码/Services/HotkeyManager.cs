@@ -55,6 +55,7 @@ public sealed class HotkeyManager
 
     private HwndSource? _source;
     private nint _hwnd;
+    private HwndSourceHook? _wndProcHook;
     private int _nextId = 0xC001;
     private nint _hookHandle;
     private nint _mouseHookHandle;
@@ -108,9 +109,15 @@ public sealed class HotkeyManager
 
     private void SetupHook(nint hwnd)
     {
+        // 更新启动路径会重复调用 AttachToWindow；同一句柄只挂一次 WndProc，
+        // 否则同一个 WM_HOTKEY 会派发两次，出现启动后立刻停止等假故障。
+        if (_source is not null && _hwnd == hwnd && _wndProcHook is not null) return;
+        if (_source is not null && _wndProcHook is not null)
+            _source.RemoveHook(_wndProcHook);
         _hwnd = hwnd;
         _source = HwndSource.FromHwnd(hwnd);
-        _source?.AddHook(WndProc);
+        _wndProcHook = WndProc;
+        _source?.AddHook(_wndProcHook);
     }
 
     /// <summary>
@@ -132,6 +139,13 @@ public sealed class HotkeyManager
         {
             conflicts.Add("热键管理器尚未附着到主窗口，无法注册");
             return conflicts;
+        }
+        // RegisterAll 只应是“重建整套热键”的入口：残留旧注册会让已停用工具继续响应，
+        // 例如停用洗装/回城后按 F5 仍命中旧处理器。这里先清空，再按清单重新注册。
+        if (_registered.Count > 0)
+        {
+            Diag.Log($"[热键] 注册前发现 {_registered.Count} 项旧注册，先清理");
+            UnregisterAll();
         }
 
         // 1. 语义级重复检测：Ctrl+Alt+F5 与 Alt+Ctrl+F5 也属于同一个热键。
@@ -176,9 +190,12 @@ public sealed class HotkeyManager
                 if (RegisterHotKey(_hwnd, id, parsed.Modifiers | HotkeyParser.MOD_NOREPEAT, parsed.Vk))
                 {
                     _registered[id] = req;
+                    Diag.Log($"[热键] 注册 id=0x{id:X} vk=0x{parsed.Vk:X2} mod=0x{parsed.Modifiers:X} -> {req.DisplayName} ({req.Key})");
                 }
                 else
                 {
+                    var error = Marshal.GetLastWin32Error();
+                    Diag.Log($"[热键] 注册失败 id=0x{id:X} vk=0x{parsed.Vk:X2} -> {req.DisplayName} ({req.Key}), error={error}");
                     conflicts.Add($"热键 '{req.Key}'（{req.DisplayName}）注册失败：可能被其他程序占用");
                 }
             }
@@ -251,7 +268,11 @@ public sealed class HotkeyManager
         }
 
         foreach (var id in _registered.Keys.ToList())
+        {
+            var name = _registered.TryGetValue(id, out var request) ? request.DisplayName : "?";
             UnregisterHotKey(_hwnd, id);
+            Diag.Log($"[热键] 注销 id=0x{id:X} {name}");
+        }
         _registered.Clear();
 
         if (_hookHandle != 0)
@@ -276,6 +297,8 @@ public sealed class HotkeyManager
 
     public List<string> ReRegister(IReadOnlyList<HotkeyRequest> requests)
     {
+        Diag.Log($"[热键] 重注册 {requests.Count} 项: " +
+            string.Join(" | ", requests.Select(request => $"{request.Key}->{request.DisplayName}")));
         UnregisterAll();
         return RegisterAll(requests);
     }
@@ -285,6 +308,7 @@ public sealed class HotkeyManager
     {
         if (msg == WM_HOTKEY && _registered.TryGetValue(wParam.ToInt32(), out var req))
         {
+            Diag.Log($"[热键] 派发 id=0x{wParam.ToInt32():X} -> {req.DisplayName}");
             TryInvoke(req);
             handled = true;
         }
