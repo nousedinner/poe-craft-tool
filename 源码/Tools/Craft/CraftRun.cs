@@ -1128,7 +1128,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     // ── Mode 5：洗地图；达标后补满，任何一次崇高破坏目标都按原策略回滚。──
     private async Task MapAsync(CancellationToken token)
     {
-        var strategy = Request.Rules.MapStrategy;
+        var strategy = Request.Rules.Map.Strategy;
         var strategyLabel = strategy == MapStrategy.AlchScourExalt ? "点金+重铸+崇高" : "混沌+崇高";
         var goal = Request.Rules.CreateGoal();
         var lastGoalLogTime = DateTime.MinValue;

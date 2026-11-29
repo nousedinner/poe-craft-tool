@@ -24,7 +24,7 @@ internal static class CraftMapPageChecks
             Case("第五模式、策略与崇高开关双向同步", () =>
             {
                 Radio(page, "Mode5Radio");
-                Require(tool.Rules.Mode == CraftMode.Map && tool.Rules.GoalGroups.Count == 1,
+                Require(tool.Rules.Mode == CraftMode.Map && tool.Rules.Map.Groups.Count == 1,
                     "选择第五模式须即时创建地图目标组");
                 foreach (var name in new[] { "Mode5Frame", "GoalGroupTabs", "GoalGroupHint", "GoalGroupButtons", "MapPropertySection", "ItemCoordSection" })
                     Require(Find<FrameworkElement>(page, name).Visibility == Visibility.Visible, name + " 应显示");
@@ -32,9 +32,9 @@ internal static class CraftMapPageChecks
                     Require(Find<FrameworkElement>(page, name).Visibility == Visibility.Collapsed, name + " 应隐藏");
                 Require(Find<RadioButton>(page, "MapAlchRadio").IsChecked == true, "默认点金策略");
                 Radio(page, "MapChaosRadio");
-                Require(tool.Rules.MapStrategy == MapStrategy.ChaosExalt, "混沌策略即时同步");
+                Require(tool.Rules.Map.Strategy == MapStrategy.ChaosExalt, "混沌策略即时同步");
                 Radio(page, "MapAlchRadio");
-                Require(tool.Rules.MapStrategy == MapStrategy.AlchScourExalt, "可恢复点金策略");
+                Require(tool.Rules.Map.Strategy == MapStrategy.AlchScourExalt, "可恢复点金策略");
                 var mapExalt = Find<ToggleButton>(page, "MapExaltCheck");
                 var equipmentExalt = Find<ToggleButton>(page, "ExaltCheck");
                 foreach (var enabled in new[] { false, true })
@@ -88,7 +88,7 @@ internal static class CraftMapPageChecks
                 Radio(page, "PrimaryHit1"); Radio(page, "SecondaryHit1");
                 Property(page, "more_currency", "90", "");
                 Click(page, "AddGoalGroupButton");
-                Require(tool.Rules.GoalGroups.Count == 2 && Tags(page, "PrimaryTags").Length == 0 &&
+                Require(tool.Rules.Map.Groups.Count == 2 && Tags(page, "PrimaryTags").Length == 0 &&
                         Tags(page, "SecondaryTags").Length == 0 && PropertyChips(page).Length == 0 &&
                         Find<RadioButton>(page, "PrimaryHit0").IsChecked == true &&
                         Find<RadioButton>(page, "SecondaryHit0").IsChecked == true, "新增空组并切过去");
@@ -97,10 +97,10 @@ internal static class CraftMapPageChecks
                 Affix(page, "Secondary", "共享次词缀");
                 Radio(page, "PrimaryHit2"); Radio(page, "SecondaryHit1");
                 Property(page, "rarity", "90", "140");
-                Require(tool.Rules.GoalGroups[0].PrimaryAffixes.Single().Text == "地图主词缀一" &&
-                        tool.Rules.GoalGroups[0].Properties.Single().Key == "more_currency" &&
-                        tool.Rules.GoalGroups[1].PrimaryAffixes.Count == 2 &&
-                        tool.Rules.GoalGroups[1].Properties.Single().Key == "rarity", "组2编辑不能覆盖组1");
+                Require(tool.Rules.Map.Groups[0].PrimaryAffixes.Single().Text == "地图主词缀一" &&
+                        tool.Rules.Map.Groups[0].Properties.Single().Key == "more_currency" &&
+                        tool.Rules.Map.Groups[1].PrimaryAffixes.Count == 2 &&
+                        tool.Rules.Map.Groups[1].Properties.Single().Key == "rarity", "组2编辑不能覆盖组1");
                 SelectGroup(page, 0);
                 Require(Tags(page, "PrimaryTags").SequenceEqual(["地图主词缀一"]) &&
                         PropertyChips(page).Single().Content as string == "更多通货 ≥ 90" &&
@@ -112,14 +112,14 @@ internal static class CraftMapPageChecks
                         Tags(page, "ExcludeTags").SequenceEqual(["全局排除"]) &&
                         tool.Rules.ExcludeAffixes.Single().Text == "全局排除", "组2及全局排除恢复");
                 Click(page, "ClearPrimaryButton");
-                Require(tool.Rules.GoalGroups[1].PrimaryAffixes.Count == 0 &&
-                        tool.Rules.GoalGroups[0].PrimaryAffixes.Count == 1, "清空只作用当前组");
+                Require(tool.Rules.Map.Groups[1].PrimaryAffixes.Count == 0 &&
+                        tool.Rules.Map.Groups[0].PrimaryAffixes.Count == 1, "清空只作用当前组");
                 Affix(page, "Primary", "地图主词缀二"); Affix(page, "Primary", "地图主词缀三");
                 var lastTag = (StackPanel)((Border)Find<WrapPanel>(page, "PrimaryTags").Children[^1]).Child;
                 lastTag.Children.OfType<TextBlock>().Last().RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
                     { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
-                Require(tool.Rules.GoalGroups[1].PrimaryAffixes.Count == 1 &&
-                        tool.Rules.GoalGroups[0].PrimaryAffixes.Count == 1, "删除词缀只作用当前组");
+                Require(tool.Rules.Map.Groups[1].PrimaryAffixes.Count == 1 &&
+                        tool.Rules.Map.Groups[0].PrimaryAffixes.Count == 1, "删除词缀只作用当前组");
                 Radio(page, "PrimaryHit1");
                 var selected = Find<WrapPanel>(page, "GoalGroupTabs").Children.OfType<Button>().ToArray();
                 Require(selected.Select(button => (string)button.Content).SequenceEqual(["组1", "组2"]) &&
@@ -135,21 +135,21 @@ internal static class CraftMapPageChecks
                 for (var index = 0; index < keys.Length; index++)
                 {
                     Property(page, keys[index], "30.25", "40.5");
-                    var property = tool.Rules.GoalGroups[1].Properties[^1];
+                    var property = tool.Rules.Map.Groups[1].Properties[^1];
                     Require(property.Key == keys[index] && property.Min == 30.25m && property.Max == 40.5m &&
                             PropertyChips(page)[^1].Content as string == labels[index] + " 30.25～40.5", "属性键/数值与chip一致");
-                    var count = tool.Rules.GoalGroups[1].Properties.Count;
+                    var count = tool.Rules.Map.Groups[1].Properties.Count;
                     Click(PropertyChips(page)[^1]);
-                    Require(tool.Rules.GoalGroups[1].Properties.Count == count - 1 &&
-                            tool.Rules.GoalGroups[0].Properties.Count == 1, "点击属性chip仅删除当前组条件");
+                    Require(tool.Rules.Map.Groups[1].Properties.Count == count - 1 &&
+                            tool.Rules.Map.Groups[0].Properties.Count == 1, "点击属性chip仅删除当前组条件");
                 }
                 Property(page, "pack_size", "", "50");
-                Require(tool.Rules.GoalGroups[1].Properties[^1].Min == decimal.MinValue &&
+                Require(tool.Rules.Map.Groups[1].Properties[^1].Min == decimal.MinValue &&
                         PropertyChips(page)[^1].Content as string == "怪物群大小 ≤ 50", "空下限表达不限");
                 var minJson = CraftPreset.FromRules(tool.Rules).ToJson()["goal_groups"]![1]!["properties"]!.AsArray()[^1]!.AsObject();
                 Require(minJson.ContainsKey("min") && minJson["min"] is null, "空下限写为JSON null");
                 Property(page, "more_silk", "20", "20");
-                Require(tool.Rules.GoalGroups[1].Properties[^1].Max == 20, "相等上下限合法");
+                Require(tool.Rules.Map.Groups[1].Properties[^1].Max == 20, "相等上下限合法");
             });
 
             Case("非法属性与键盘粘贴校验不污染规则", () =>
@@ -221,7 +221,7 @@ internal static class CraftMapPageChecks
                             PropertyChips(restored).Single().Content as string == "更多通货 ≥ 90", "地图加载恢复第1组、策略及崇高");
                     // 干净页面通过真实 ComboBox 选择事件加载；不绕过未保存确认。
                     Find<ComboBox>(restored, "PresetCombo").SelectedItem = legacyName;
-                    Require(reloaded.Rules.GoalGroups.Count == 1 && reloaded.Rules.GoalGroups[0].Properties.Count == 0 &&
+                    Require(reloaded.Rules.Map.Groups.Count == 1 && reloaded.Rules.Map.Groups[0].Properties.Count == 0 &&
                             Find<RadioButton>(restored, "MapAlchRadio").IsChecked == true, "地图可载入旧预设并回退点金策略");
                     Find<ComboBox>(restored, "PresetCombo").SelectedItem = presetName;
                     Require(JsonNode.DeepEquals(expected, CraftPreset.FromRules(reloaded.Rules).ToJson()) &&
@@ -229,15 +229,15 @@ internal static class CraftMapPageChecks
                             Find<RadioButton>(restored, "MapChaosRadio").IsChecked == true, "地图预设恢复全部组和策略");
                     SelectGroup(restored, 1);
                     Require(PropertyChips(restored).Any(chip => (string)chip.Content == "怪物群大小 ≤ 50") &&
-                            reloaded.Rules.GoalGroups[1].Properties.Single(property => property.Key == "pack_size").Min == decimal.MinValue,
+                            reloaded.Rules.Map.Groups[1].Properties.Single(property => property.Key == "pack_size").Min == decimal.MinValue,
                         "空下限经存储恢复且chip不显示存储占位数字");
                     restoredWindow.Content = null; Pump();
                     restoredWindow.Content = restored; Pump();
                     Require(Find<WrapPanel>(restored, "GoalGroupTabs").Children.Count == 2 &&
-                            PropertyChips(restored).Length == reloaded.Rules.GoalGroups[1].Properties.Count,
+                            PropertyChips(restored).Length == reloaded.Rules.Map.Groups[1].Properties.Count,
                         "页面重新挂载不能重建tabs或丢掉正在编辑的组");
                     Radio(restored, "Mode1Radio");
-                    Require(reloaded.Rules.GoalGroups.Count == 0, "从存档地图切回装备清空组");
+                    Require(reloaded.Rules.Map.Groups.Count == 0, "从存档地图切回装备清空组");
                     restoredWindow.Close();
                     restoredWindow = null;
                     var equipment = new CraftTool();
@@ -249,7 +249,7 @@ internal static class CraftMapPageChecks
                         restoredWindow = new Window { Content = equipmentPage, Width = 930, Height = 620, ShowActivated = false, ShowInTaskbar = false };
                         restoredWindow.Show(); Pump();
                         Find<ComboBox>(equipmentPage, "PresetCombo").SelectedItem = presetName;
-                        Require(equipment.Rules.Mode == CraftMode.Single && equipment.Rules.GoalGroups.Count == 0 &&
+                        Require(equipment.Rules.Mode == CraftMode.Single && equipment.Rules.Map.Groups.Count == 0 &&
                                 equipment.Rules.PrimaryAffixes.Single().Text == "地图主词缀一" &&
                                 equipment.Rules.CreateGoal().Groups.Single().Properties.Count == 0 &&
                                 Tags(equipmentPage, "ExcludeTags").SequenceEqual(["全局排除"]),
@@ -263,12 +263,12 @@ internal static class CraftMapPageChecks
             Case("删除目标组至少保留一组", () =>
             {
                 Click(page, "AddGoalGroupButton");
-                Require(tool.Rules.GoalGroups.Count == 3 && Tags(page, "PrimaryTags").Length == 0, "新增第3组为空");
+                Require(tool.Rules.Map.Groups.Count == 3 && Tags(page, "PrimaryTags").Length == 0, "新增第3组为空");
                 Click(page, "RemoveGoalGroupButton");
-                Require(tool.Rules.GoalGroups.Count == 2 && Tags(page, "PrimaryTags").Single() == "地图主词缀二", "删除末组后选择相邻组");
+                Require(tool.Rules.Map.Groups.Count == 2 && Tags(page, "PrimaryTags").Single() == "地图主词缀二", "删除末组后选择相邻组");
                 Click(page, "RemoveGoalGroupButton");
                 Click(page, "RemoveGoalGroupButton");
-                Require(tool.Rules.GoalGroups.Count == 1 && !Find<Button>(page, "RemoveGoalGroupButton").IsEnabled &&
+                Require(tool.Rules.Map.Groups.Count == 1 && !Find<Button>(page, "RemoveGoalGroupButton").IsEnabled &&
                         Tags(page, "PrimaryTags").Single() == "地图主词缀一", "只剩一组时禁用删除且代码也守住下限");
             });
 
@@ -277,17 +277,17 @@ internal static class CraftMapPageChecks
             Case("切回装备清除地图条件并恢复单组行为", () =>
             {
                 Radio(page, "Mode1Radio");
-                Require(tool.Rules.GoalGroups.Count == 0 && tool.Rules.CreateGoal().Groups.Single().Properties.Count == 0 &&
+                Require(tool.Rules.Map.Groups.Count == 0 && tool.Rules.CreateGoal().Groups.Single().Properties.Count == 0 &&
                         tool.Rules.RequiredPrimaryHits == 1 && tool.Rules.RequiredSecondaryHits == 0, "地图多组和属性不得进入装备目标");
                 Require(tool.UseExalt && Find<ToggleButton>(page, "ExaltCheck").IsChecked == true &&
                         Find<WrapPanel>(page, "GoalGroupTabs").Visibility == Visibility.Collapsed &&
                         Find<TextBlock>(page, "GoalGroupHint").Visibility == Visibility.Collapsed &&
                         Find<StackPanel>(page, "MapPropertySection").Visibility == Visibility.Collapsed, "地图UI隐藏且装备保持共享崇高选择");
                 Radio(page, "Mode3Radio");
-                Require(Find<StackPanel>(page, "Mode3Frame").Visibility == Visibility.Visible && tool.Rules.GoalGroups.Count == 0,
+                Require(Find<StackPanel>(page, "Mode3Frame").Visibility == Visibility.Visible && tool.Rules.Map.Groups.Count == 0,
                     "原装备模式仍使用单组编辑");
                 Radio(page, "Mode5Radio");
-                Require(tool.Rules.GoalGroups.Count == 1 && tool.Rules.GoalGroups[0].Properties.Count == 0 &&
+                Require(tool.Rules.Map.Groups.Count == 1 && tool.Rules.Map.Groups[0].Properties.Count == 0 &&
                         PropertyChips(page).Length == 0, "再次进地图不复活旧条件");
                 Radio(page, "Mode1Radio");
             });

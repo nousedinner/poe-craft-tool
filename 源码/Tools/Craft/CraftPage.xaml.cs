@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -563,7 +563,7 @@ public partial class CraftPage : UserControl
         _tool.Rules.Mode = CurrentModeFromRadio();
         if (CurrentMode == CraftMode.Map)
         {
-            if (_tool.Rules.GoalGroups.Count == 0) _tool.Rules.GoalGroups.Add(new GoalGroup());
+            if (_tool.Rules.Map.Groups.Count == 0) _tool.Rules.Map.Groups.Add(new GoalGroup());
             _selectedGoalGroup = 0;
             _mapUiReady = true;
             SaveSelectedGoalGroup();
@@ -630,7 +630,7 @@ public partial class CraftPage : UserControl
     private void RefreshGoalGroupTabs()
     {
         GoalGroupTabs.Children.Clear();
-        for (var index = 0; index < _tool.Rules.GoalGroups.Count; index++)
+        for (var index = 0; index < _tool.Rules.Map.Groups.Count; index++)
         {
             var groupIndex = index;
             var tab = new Button
@@ -652,7 +652,7 @@ public partial class CraftPage : UserControl
             };
             GoalGroupTabs.Children.Add(tab);
         }
-        RemoveGoalGroupButton.IsEnabled = _tool.Rules.GoalGroups.Count > 1;
+        RemoveGoalGroupButton.IsEnabled = _tool.Rules.Map.Groups.Count > 1;
     }
 
     private void LoadGoalGroup(int index)
@@ -662,7 +662,7 @@ public partial class CraftPage : UserControl
         try
         {
             _selectedGoalGroup = index;
-            var group = _tool.Rules.GoalGroups[index];
+            var group = _tool.Rules.Map.Groups[index];
             _primaryTags.Clear();
             PrimaryTags.Children.Clear();
             _secondaryTags.Clear();
@@ -686,7 +686,7 @@ public partial class CraftPage : UserControl
     private void SaveSelectedGoalGroup()
     {
         if (!_mapUiReady) return;
-        var group = _tool.Rules.GoalGroups[_selectedGoalGroup];
+        var group = _tool.Rules.Map.Groups[_selectedGoalGroup];
         group.PrimaryAffixes.Clear();
         group.PrimaryAffixes.AddRange(_primaryTags.Select(tag => new AffixRule { Text = tag.Text }));
         group.SecondaryAffixes.Clear();
@@ -705,8 +705,8 @@ public partial class CraftPage : UserControl
     {
         if (!_mapUiReady) return;
         SaveSelectedGoalGroup();
-        _tool.Rules.GoalGroups.Add(new GoalGroup());
-        LoadGoalGroup(_tool.Rules.GoalGroups.Count - 1);
+        _tool.Rules.Map.Groups.Add(new GoalGroup());
+        LoadGoalGroup(_tool.Rules.Map.Groups.Count - 1);
         RefreshGoalGroupTabs();
         _dirty = true;
         SynchronizeEditedRules();
@@ -714,10 +714,10 @@ public partial class CraftPage : UserControl
 
     private void RemoveGoalGroup()
     {
-        if (!_mapUiReady || _tool.Rules.GoalGroups.Count <= 1) return;
+        if (!_mapUiReady || _tool.Rules.Map.Groups.Count <= 1) return;
         SaveSelectedGoalGroup();
-        _tool.Rules.GoalGroups.RemoveAt(_selectedGoalGroup);
-        LoadGoalGroup(Math.Min(_selectedGoalGroup, _tool.Rules.GoalGroups.Count - 1));
+        _tool.Rules.Map.Groups.RemoveAt(_selectedGoalGroup);
+        LoadGoalGroup(Math.Min(_selectedGoalGroup, _tool.Rules.Map.Groups.Count - 1));
         RefreshGoalGroupTabs();
         _dirty = true;
         SynchronizeEditedRules();
@@ -891,10 +891,10 @@ public partial class CraftPage : UserControl
 
             if (CurrentMode == CraftMode.Map)
             {
-                data.ApplyTo(_tool.Rules);
+                data.ApplyTo(_tool.Rules, _tool.Rules.Mode);
                 _selectedGoalGroup = 0;
-                MapAlchRadio.IsChecked = data.MapStrategy == MapStrategy.AlchScourExalt;
-                MapChaosRadio.IsChecked = data.MapStrategy == MapStrategy.ChaosExalt;
+                MapAlchRadio.IsChecked = data.Map.Strategy == MapStrategy.AlchScourExalt;
+                MapChaosRadio.IsChecked = data.Map.Strategy == MapStrategy.ChaosExalt;
                 LoadGoalGroup(0);
                 RefreshGoalGroupTabs();
             }
@@ -1013,14 +1013,14 @@ public partial class CraftPage : UserControl
         _tool.Rules.SingleCurrency = _selectedCurrency;
         if (CurrentMode == CraftMode.Map)
         {
-            if (_tool.Rules.GoalGroups.Count == 0) _tool.Rules.GoalGroups.Add(new GoalGroup());
+            if (_tool.Rules.Map.Groups.Count == 0) _tool.Rules.Map.Groups.Add(new GoalGroup());
             SaveSelectedGoalGroup();
-            _tool.Rules.MapStrategy = MapAlchRadio.IsChecked == true ? MapStrategy.AlchScourExalt : MapStrategy.ChaosExalt;
+            _tool.Rules.Map.Strategy = MapAlchRadio.IsChecked == true ? MapStrategy.AlchScourExalt : MapStrategy.ChaosExalt;
             _tool.UseExalt = MapExaltCheck.IsChecked == true;
         }
         else
         {
-            _tool.Rules.GoalGroups.Clear();
+            _tool.Rules.Map.Groups.Clear();
             _tool.Rules.PrimaryHitCount = CurrentPrimaryHit;
             _tool.Rules.SecondaryHitCount = CurrentSecondaryHit;
             _tool.Rules.PrimaryAffixes.Clear();
@@ -1069,8 +1069,8 @@ public partial class CraftPage : UserControl
             Mode2ScourAlch.IsChecked = _tool.Mode2ScourAlch;
             ExaltCheck.IsChecked = _tool.UseExalt;
             MapExaltCheck.IsChecked = _tool.UseExalt;
-            MapAlchRadio.IsChecked = _tool.Rules.MapStrategy == MapStrategy.AlchScourExalt;
-            MapChaosRadio.IsChecked = _tool.Rules.MapStrategy == MapStrategy.ChaosExalt;
+            MapAlchRadio.IsChecked = _tool.Rules.Map.Strategy == MapStrategy.AlchScourExalt;
+            MapChaosRadio.IsChecked = _tool.Rules.Map.Strategy == MapStrategy.ChaosExalt;
 
             switch (_tool.Rules.Mode)
             {
@@ -1092,7 +1092,7 @@ public partial class CraftPage : UserControl
 
             if (CurrentMode == CraftMode.Map)
             {
-                if (_tool.Rules.GoalGroups.Count == 0) _tool.Rules.GoalGroups.AddRange(_tool.Rules.CreateGoal().Groups);
+                if (_tool.Rules.Map.Groups.Count == 0) _tool.Rules.Map.Groups.AddRange(_tool.Rules.CreateGoal().Groups);
                 _selectedGoalGroup = 0;
                 LoadGoalGroup(0);
                 RefreshGoalGroupTabs();

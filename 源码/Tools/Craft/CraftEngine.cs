@@ -196,7 +196,7 @@ public sealed class CraftEngine
 
         if (rules.Mode == CraftMode.Map)
         {
-            var currencies = rules.MapStrategy == MapStrategy.ChaosExalt
+            var currencies = rules.Map.Strategy == MapStrategy.ChaosExalt
                 ? new[] { Currency.Alchemy, Currency.Chaos }
                 : new[] { Currency.Alchemy, Currency.Scouring };
             foreach (var key in currencies)

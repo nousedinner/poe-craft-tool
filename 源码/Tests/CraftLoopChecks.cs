@@ -310,8 +310,9 @@ internal static class CraftLoopChecks
         var property = new PropertyRequirement { Key = "quantity", Min = -1m, Max = 0m };
         group.Properties.Add(property);
         Require(goal.Validate().Ok, "属性-only 主0次0合法，允许负属性");
-        var propertyOnlyRules = new CraftRules { Mode = CraftMode.Harvest };
-        propertyOnlyRules.GoalGroups.Add(group.CreateSnapshot());
+        var propertyOnlyRules = new CraftRules { Mode = CraftMode.Map };
+        propertyOnlyRules.Map.Groups.Clear();
+        propertyOnlyRules.Map.Groups.Add(group.CreateSnapshot());
         Require(propertyOnlyRules.Validate().Ok, "CraftRules 也必须允许纯属性组");
         property.Key = "tier";
         Require(!goal.Validate().Ok, "不支持的 key 非法");
@@ -335,21 +336,22 @@ internal static class CraftLoopChecks
     public static void GoalSnapshotAndLegacyEditorKeepAnIndependentFirstGroup()
     {
         var rules = Rules();
-        rules.GoalGroups.Add(rules.CreateGoal().Groups[0]);
-        rules.GoalGroups[0].Properties.Add(new PropertyRequirement { Key = "rarity", Min = 90m });
+        rules.Map.Groups.Clear();
+        rules.Map.Groups.Add(rules.CreateGoal().Groups[0]);
+        rules.Map.Groups[0].Properties.Add(new PropertyRequirement { Key = "rarity", Min = 90m });
         var second = new GoalGroup();
         second.Properties.Add(new PropertyRequirement { Key = "quantity", Min = 40m });
-        rules.GoalGroups.Add(second);
+        rules.Map.Groups.Add(second);
         var snapshot = rules.CreateSnapshot();
         rules.PrimaryAffixes.Clear();
         rules.PrimaryAffixes.Add(new AffixRule { Text = "编辑后的主池" });
         rules.PrimaryHitCount = 0;
-        rules.GoalGroups[0].Properties[0].Min = 1m;
+        rules.Map.Groups[0].Properties[0].Min = 1m;
         second.Properties[0].Min = 2m;
-        Require(rules.GoalGroups[0].PrimaryAffixes.Single().Text == "编辑后的主池" &&
-                rules.GoalGroups[0].RequiredPrimaryHits == 0, "旧 UI 字段直接编辑第一组");
+        Require(rules.Map.Groups[0].PrimaryAffixes.Single().Text == "目标甲" &&
+                rules.Map.Groups[0].RequiredPrimaryHits == 1, "装备字段不再代理地图第一组");
         Require(snapshot.PrimaryAffixes.Single().Text == "目标甲" && snapshot.PrimaryHitCount == 1 &&
-                snapshot.GoalGroups[0].Properties[0].Min == 90m && snapshot.GoalGroups[1].Properties[0].Min == 40m,
+                snapshot.Map.Groups[0].Properties[0].Min == 90m && snapshot.Map.Groups[1].Properties[0].Min == 40m,
             "所有组、属性、池、计数深拷贝，不能污染本轮快照");
         snapshot.Mode = CraftMode.Single;
         Require(snapshot.CreateGoal().Groups.All(group => group.RequiredPrimaryHits == 1 && group.RequiredSecondaryHits == 0),
@@ -358,7 +360,7 @@ internal static class CraftLoopChecks
 
     public static void GoalFinalRulesAgreeWithLegacyCountOracle()
     {
-        foreach (var mode in Enum.GetValues<CraftMode>())
+        foreach (var mode in new[] { CraftMode.Single, CraftMode.AltAug, CraftMode.AltAugRegal, CraftMode.Harvest })
         foreach (var primary in Enumerable.Range(0, 4))
         foreach (var secondary in Enumerable.Range(0, 4))
         foreach (var excluded in new[] { false, true })

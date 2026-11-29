@@ -70,8 +70,8 @@ internal static partial class ItemParsingChecks
             """)!.AsObject();
         File.WriteAllText(path, legacy.ToJsonString());
         storage.SaveRules(valid);
-        Require(CraftPreset.FromJson(storage.LoadRules()!).GoalGroups.Count == 2, "属性-only 组与跨组 OR 能读取");
+        Require(CraftPreset.FromJson(storage.LoadRules()!).Map.Groups.Count == 2, "属性-only 组与跨组 OR 能读取");
         storage.SavePreset("分组", valid);
-        Require(CraftPreset.FromJson(storage.LoadPreset("分组")!).GoalGroups.Count == 2, "预设共用同一严格校验");
+        Require(CraftPreset.FromJson(storage.LoadPreset("分组")!).Map.Groups.Count == 2, "预设共用同一严格校验");
     }
 }

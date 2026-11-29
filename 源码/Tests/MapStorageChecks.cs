@@ -14,7 +14,7 @@ internal static class MapStorageChecks
         foreach (var slot in coordinates.Keys)
         foreach (var absent in new[] { false, true })
         {
-            rules.MapStrategy = strategy;
+            rules.Map.Strategy = strategy;
             var missing = new Dictionary<string, Point>(coordinates);
             if (absent) missing.Remove(slot); else missing[slot] = new(0, 0);
             var unused = strategy == MapStrategy.ChaosExalt ? Currency.Scouring : Currency.Chaos;
@@ -30,7 +30,7 @@ internal static class MapStorageChecks
         foreach (var strategy in Enum.GetValues<MapStrategy>())
         foreach (var useExalt in new[] { false, true })
         {
-            var rules = new CraftRules { Mode = CraftMode.Map, MapStrategy = strategy };
+            var rules = new CraftRules { Mode = CraftMode.Map, Map = { Strategy = strategy } };
             var rollback = strategy == MapStrategy.ChaosExalt ? Currency.Chaos : Currency.Scouring;
             var coordinates = new[] { CraftSlot.Item, Currency.Alchemy, rollback }
                 .ToDictionary(key => key, _ => new Point(-10, 20));
@@ -60,7 +60,7 @@ internal static class MapStorageChecks
             Require(JsonNode.DeepEquals(storage.LoadPreset("地图"), json), "预设沿用相同的模式/策略校验");
         }
         storage.SaveRules(new JsonObject { ["mode"] = "map" });
-        Require(CraftPreset.FromJson(storage.LoadRules()!).MapStrategy == MapStrategy.AlchScourExalt,
+        Require(CraftPreset.FromJson(storage.LoadRules()!).Map.Strategy == MapStrategy.AlchScourExalt,
             "旧规则缺 map_strategy 合法且默认点金");
         for (var mode = 1; mode <= 4; mode++)
         {
@@ -72,7 +72,7 @@ internal static class MapStorageChecks
             var rules = new CraftRules { Mode = CraftMode.Map };
             var group = new GoalGroup();
             group.Properties.Add(new PropertyRequirement { Key = "quantity", Min = min, Max = 50.5m });
-            rules.GoalGroups.Add(group);
+            rules.Map.Groups.Add(group);
             var json = CraftPreset.FromRules(rules).ToJson();
             json["mode"] = 5;
             storage.SaveRules(json);
@@ -83,13 +83,13 @@ internal static class MapStorageChecks
                 Require(property.ContainsKey("min") && (min == decimal.MinValue ? property["min"] is null :
                         property["min"]!.GetValueKind() == System.Text.Json.JsonValueKind.Number && property["min"]!.GetValue<decimal>() == min),
                     "规则文件和预设的空下限为JSON null，有下限为数字");
-                Require(CraftPreset.FromJson(loaded).GoalGroups[0].Properties[0].Min == min, "空下限和数字下限读回一致");
+                Require(CraftPreset.FromJson(loaded).Map.Groups[0].Properties[0].Min == min, "空下限和数字下限读回一致");
             }
             json["goal_groups"]![0]!["properties"]![0]!["min"] = decimal.MinValue;
             storage.SaveRules(json);
             storage.SavePreset("地图", json);
             foreach (var loaded in new[] { storage.LoadRules()!, storage.LoadPreset("地图")! })
-                Require(CraftPreset.FromJson(loaded).GoalGroups[0].Properties[0].Min == decimal.MinValue,
+                Require(CraftPreset.FromJson(loaded).Map.Groups[0].Properties[0].Min == decimal.MinValue,
                     "旧规则文件和预设中的decimal最小值仍可读");
         }
     }

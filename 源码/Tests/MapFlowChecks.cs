@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Windows;
 using ShiKe.Tools.Craft;
 
@@ -52,7 +52,7 @@ internal static class MapFlowChecks
     public static void MapAlchFirstExaltBreakRollsBack(string directory)
     {
         var rules = Rules();
-        rules.ExcludeAffixes.Add(new AffixRule { Text = "反射" });
+        rules.Map.ExcludeAffixes.Add(new AffixRule { Text = "反射" });
         Run(directory, "A-首次崇高破坏目标", rules,
             [Map("稀有", 4), Map("稀有", 5, extra: "反射"), Map("普通", 0), Map("稀有", 6)],
             [Currency.Exalted, Currency.Scouring, Currency.Alchemy]);
@@ -100,8 +100,8 @@ internal static class MapFlowChecks
     public static void MapGroupedGoalsAndMissingPropertiesControlFlow(string directory)
     {
         var rules = Rules(MapStrategy.ChaosExalt);
-        rules.GoalGroups.Clear();
-        rules.GoalGroups.AddRange(MapGoalChecks.GroupedGoal().Groups);
+        rules.Map.Groups.Clear();
+        rules.Map.Groups.AddRange(MapGoalChecks.GroupedGoal().Groups);
         Run(directory, "属性组达标", rules, [MapGoalChecks.MapText("稀有", 4)], [], useExalt: false);
         Run(directory, "词缀组达标", rules,
             [MapGoalChecks.MapText("稀有", 4, null, null, affixGoal: true)], [], useExalt: false);
@@ -118,9 +118,9 @@ internal static class MapFlowChecks
         foreach (var strategy in Enum.GetValues<MapStrategy>())
         {
             var rules = Rules(strategy);
-            rules.GoalGroups.Clear();
-            rules.GoalGroups.AddRange(MapGoalChecks.GroupedGoal().Groups);
-            rules.ExcludeAffixes.Add(new AffixRule { Text = "反射" });
+            rules.Map.Groups.Clear();
+            rules.Map.Groups.AddRange(MapGoalChecks.GroupedGoal().Groups);
+            rules.Map.ExcludeAffixes.Add(new AffixRule { Text = "反射" });
             var excluded = MapGoalChecks.MapText("稀有", 4, affixGoal: true, extra: "反射");
             var replies = strategy == MapStrategy.ChaosExalt
                 ? new[] { excluded, Map("稀有", 6) } : new[] { excluded, Map("普通", 0), Map("稀有", 6) };
@@ -180,10 +180,11 @@ internal static class MapFlowChecks
 
     private static CraftRules Rules(MapStrategy strategy = MapStrategy.AlchScourExalt)
     {
-        var rules = new CraftRules { Mode = CraftMode.Map, MapStrategy = strategy };
+        var rules = new CraftRules { Mode = CraftMode.Map, Map = { Strategy = strategy } };
+        rules.Map.Groups.Clear();
         var group = new GoalGroup();
         group.Properties.Add(new PropertyRequirement { Key = "more_currency", Min = 90 });
-        rules.GoalGroups.Add(group);
+        rules.Map.Groups.Add(group);
         return rules;
     }
 
@@ -260,7 +261,7 @@ internal static class MapFlowChecks
                 status.Contains("后:", StringComparison.Ordinal) && status.Contains("目标组:", StringComparison.Ordinal)), "地图状态应包含前后缀数和目标组");
         Console.WriteLine("INFO B1_MAP_TRACE " + JsonSerializer.Serialize(new
         {
-            name, strategy = rules.MapStrategy.ToString(), currencies = expectedCurrencies,
+            name, strategy = rules.Map.Strategy.ToString(), currencies = expectedCurrencies,
             clicks = run.UseCount, selections = environment.Selections.Count, copies,
             environment.ShiftHolds, environment.ShiftReleases, succeeded, result = failure?.Message ?? "匹配成功",
         }));

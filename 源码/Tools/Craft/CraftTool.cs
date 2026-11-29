@@ -86,19 +86,13 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         if (data is null) return;
 
         Rules.Mode = ReadMode(data["mode"]);
-        Rules.MapStrategy = CraftPreset.ReadMapStrategy(data);
 
         if (data["single_currency"] is JsonValue sc)
             Rules.SingleCurrency = sc.GetValue<string>() ?? Currency.Alteration;
 
-        Rules.PrimaryHitCount = ReadInt(data, "primary_hit_count", 1);
-        Rules.SecondaryHitCount = ReadInt(data, "secondary_hit_count", 0);
-
-        ReadAffixes(data, "primary_affixes", Rules.PrimaryAffixes);
-        ReadAffixes(data, "secondary_affixes", Rules.SecondaryAffixes);
-        ReadAffixes(data, "exclude_affixes", Rules.ExcludeAffixes);
-        var preset = data.ContainsKey("goal_groups") ? CraftPreset.FromJson(data) : CraftPreset.FromRules(Rules);
-        preset.ApplyTo(Rules);
+        var preset = CraftPreset.FromJson(data, Diag.Log);
+        preset.ApplyGearTo(Rules);
+        preset.ApplyMapTo(Rules);
     }
 
     private void LoadCoordinates()
@@ -124,25 +118,6 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         _ => CraftMode.Single,
     };
 
-    private static int ReadInt(JsonObject obj, string key, int fallback)
-        => obj[key] is JsonValue v && v.TryGetValue<int>(out var i) ? i : fallback;
-
-    private static void ReadAffixes(JsonObject obj, string key, List<AffixRule> target)
-    {
-        if (obj[key] is not JsonArray arr) return;
-        foreach (var item in arr)
-        {
-            var text = item switch
-            {
-                JsonValue v when v.TryGetValue<string>(out var s) => s,          // 旧版字符串
-                JsonObject o when o["text"] is JsonValue tv && tv.TryGetValue<string>(out var t) => t, // dict 形式
-                _ => null,
-            };
-            if (!string.IsNullOrWhiteSpace(text))
-                target.Add(new AffixRule { Text = text });
-        }
-    }
-
     public FrameworkElement CreatePage() => _page ??= new CraftPage(_host!, this);
 
     // 页面只在首次恢复完成后通知就绪；运行和保存始终读取工具持有的配置，不回读控件。
@@ -166,9 +141,7 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
     {
         var data = _host?.Storage.LoadPreset(name);
         if (data is null) return null;
-        var preset = CraftPreset.FromJson(data);
-        preset.ApplyTo(Rules);
-        return preset;
+        return CraftPreset.FromJson(data, Diag.Log);
     }
 
     public void SavePreset(string name)
@@ -180,7 +153,7 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
     private JsonObject SerializeEditedRules(string operation, string path)
     {
         try { return CraftPreset.FromRules(Rules).ToJson(); }
-        // 多组编辑允许暂时留空；序列化校验也须走现有的可恢复配置错误通道。
+        // 结构错误仍走现有可恢复配置错误通道；未完成的地图目标可以保存。
         catch (InvalidDataException error) { throw new StorageException(operation, path, error); }
     }
 
@@ -273,8 +246,9 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         }
 
         _engine.SetStopKey(HotkeyStop); // 设置停止键 VK（GetAsyncKeyState 轮询用）
+        var useExalt = Rules.Mode == CraftMode.Map ? Rules.Map.UseExalt : UseExalt;
         _engine.Start(Rules, Coordinates, DelayMs, SoundEnabled, PopupEnabled,
-            SelectedSound, ExhaustionThreshold, Mode2ScourAlch, UseExalt);
+            SelectedSound, ExhaustionThreshold, Mode2ScourAlch, useExalt);
         if (_engine.IsRunning && PopupEnabled)
             _host.Notification.Show("▶ 洗词缀 启动");
     }

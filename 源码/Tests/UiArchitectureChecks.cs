@@ -188,7 +188,7 @@ internal static class UiArchitectureChecks
                     goal.Groups[0].Properties.Add(new PropertyRequirement { Key = "quantity", Min = 40m });
                     var alternative = new GoalGroup();
                     alternative.Properties.Add(new PropertyRequirement { Key = "rarity", Min = 90m });
-                    initial.GoalGroups.AddRange([goal.Groups[0], alternative]);
+                    initial.Map.Groups.AddRange([goal.Groups[0], alternative]);
                     var json = CraftPreset.FromRules(initial).ToJson();
                     json["mode"] = 4;
                     host.Storage.SaveRules(json);
@@ -196,7 +196,7 @@ internal static class UiArchitectureChecks
                     tool.Initialize(host);
                     try
                     {
-                        Require(tool.Rules.GoalGroups.Count == 2 && tool.Rules.PrimaryAffixes.Single().Text == "原主池",
+                        Require(tool.Rules.Map.Groups.Count == 2 && tool.Rules.PrimaryAffixes.Single().Text == "原主池",
                             "LoadRules 载入全部组且旧字段指向第一组");
                         tool.SavePreset("完整目标");
                         tool.Rules.PrimaryAffixes.Clear();
@@ -208,15 +208,15 @@ internal static class UiArchitectureChecks
                                 saved["goal_groups"]!.AsArray().Count == 2,
                             "保存同步第一组回退字段，保留第二组与属性");
                         var preset = tool.LoadPreset("完整目标")!;
-                        Require(tool.Rules.PrimaryAffixes.Single().Text == "原主池" && tool.Rules.GoalGroups.Count == 2,
+                        Require(tool.Rules.PrimaryAffixes.Single().Text == "原主池" && tool.Rules.Map.Groups.Count == 2,
                             "不用修改 CraftPage 就能恢复预设中的所有组");
-                        tool.Rules.GoalGroups[1].Properties[0].Min = 1m;
-                        Require(preset.GoalGroups[1].Properties[0].Min == 90m, "预设与工具不共享属性对象");
+                        tool.Rules.Map.Groups[1].Properties[0].Min = 1m;
+                        Require(preset.Map.Groups[1].Properties[0].Min == 90m, "预设与工具不共享属性对象");
                         var reloaded = new CraftTool();
                         reloaded.Initialize(host);
                         try
                         {
-                            Require(reloaded.Rules.GoalGroups[1].Properties[0].Min == 90m &&
+                            Require(reloaded.Rules.Map.Groups[1].Properties[0].Min == 90m &&
                                     reloaded.Rules.PrimaryAffixes.Single().Text == "旧编辑字段修改", "完整规则重新加载保持");
                         }
                         finally { reloaded.OnShutdown(); }
@@ -224,7 +224,7 @@ internal static class UiArchitectureChecks
                             {"primary_affixes":["旧预设"],"primary_hit_count":1,"secondary_hit_count":0}
                             """)!.AsObject());
                         tool.LoadPreset("旧单组");
-                        Require(tool.Rules.GoalGroups.Count == 1 && tool.Rules.GoalGroups[0].Properties.Count == 0 &&
+                        Require(tool.Rules.Map.Groups.Count == 1 && tool.Rules.Map.Groups[0].Properties.Count == 0 &&
                                 tool.Rules.PrimaryAffixes.Single().Text == "旧预设", "切换旧预设清除多组与属性残留");
                     }
                     finally { tool.OnShutdown(); }
@@ -267,19 +267,19 @@ internal static class UiArchitectureChecks
                         tool.Initialize(host);
                         try
                         {
-                            Require(tool.Rules.Mode == CraftMode.Map && tool.Rules.MapStrategy == MapStrategy.ChaosExalt,
+                            Require(tool.Rules.Mode == CraftMode.Map && tool.Rules.Map.Strategy == MapStrategy.ChaosExalt,
                                 "不创建页面也能读取 map/5 与混沌策略，新旧目标格式均适用");
                             tool.SavePreset("混沌地图");
-                            tool.Rules.MapStrategy = MapStrategy.AlchScourExalt;
+                            tool.Rules.Map.Strategy = MapStrategy.AlchScourExalt;
                             tool.SaveRulesToStorage();
                             Require(host.Storage.LoadRules()!["map_strategy"]!.GetValue<string>() == "alch_scour_exalt",
                                 "保存规则必须写入当前地图策略");
                             tool.LoadPreset("混沌地图");
-                            Require(tool.Rules.MapStrategy == MapStrategy.ChaosExalt, "加载预设同步地图策略");
+                            Require(tool.Rules.Map.Strategy == MapStrategy.ChaosExalt, "加载预设同步地图策略");
                             host.Storage.SavePreset("旧地图", new JsonObject
                                 { ["primary_affixes"] = new JsonArray("无常"), ["primary_hit_count"] = 1 });
                             tool.LoadPreset("旧地图");
-                            Require(tool.Rules.MapStrategy == MapStrategy.AlchScourExalt, "旧预设恢复默认点金策略");
+                            Require(tool.Rules.Map.Strategy == MapStrategy.AlchScourExalt, "旧预设恢复默认点金策略");
                         }
                         finally { tool.OnShutdown(); }
                     }
@@ -312,7 +312,7 @@ internal static class UiArchitectureChecks
                     try
                     {
                         tool.MarkEditorReady();
-                        tool.Rules.GoalGroups.Add(new GoalGroup()); // 对应页面的「+ 组」，尚未填写。
+                        tool.Rules.Map.Groups.Add(new GoalGroup()); // 对应页面的「+ 组」，尚未填写。
                         var before = ReadFiles(host.Storage.DataDir);
                         foreach (var save in new Action[] { tool.SaveRulesToStorage, tool.OnDeactivate,
                                      tool.SaveAuxiliaryState, () => tool.SavePreset("地图草稿") })
@@ -326,7 +326,7 @@ internal static class UiArchitectureChecks
                             Require(rejected && SameFiles(before, ReadFiles(host.Storage.DataDir)),
                                 "未完成目标必须作为可恢复配置错误提示，不覆盖规则、预设或设置");
                         }
-                        tool.Rules.GoalGroups.RemoveAt(1);
+                        tool.Rules.Map.Groups.RemoveAt(1);
                         tool.SaveRulesToStorage();
                         tool.SavePreset("地图草稿");
                         Require(host.Storage.LoadRules()!["goal_groups"]!.AsArray().Count == 1,

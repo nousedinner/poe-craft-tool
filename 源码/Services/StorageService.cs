@@ -276,11 +276,7 @@ public sealed class StorageService
 
     private static void ValidateRules(JsonObject root)
     {
-        _ = CraftPreset.ReadMapStrategy(root);
         ValidateIntFields(root, "primary_hit_count", "secondary_hit_count");
-        foreach (var key in new[] { "primary_hit_count", "secondary_hit_count" })
-            if (root[key] is JsonValue hits && hits.TryGetValue<int>(out var count) && count < 0)
-                throw new InvalidDataException($"“{key}”不能为负数");
         if (root.TryGetPropertyValue("single_currency", out var currency) &&
             (currency is not JsonValue cv || !cv.TryGetValue<string>(out _)))
             throw new InvalidDataException("single_currency 必须是通货名称字符串");
@@ -302,22 +298,8 @@ public sealed class StorageService
                 throw new InvalidDataException($"“{key}”中的词缀必须是字符串或含 text 字符串的对象");
             }
         }
-        if (root.ContainsKey("goal_groups"))
-        {
-            var preset = CraftPreset.FromJson(root); // 缺失走旧格式；存在则严格验证组、属性和全局排除。
-            if (root["mode"] is JsonValue modeValue)
-            {
-                var rules = new CraftRules { Mode = modeValue.TryGetValue<int>(out var number) ? (CraftMode)number :
-                    modeValue.GetValue<string>() switch
-                    {
-                        "single" => CraftMode.Single, "alt_aug" => CraftMode.AltAug,
-                        "alt_aug_regal" => CraftMode.AltAugRegal, "map" => CraftMode.Map, _ => CraftMode.Harvest,
-                    } };
-                preset.ApplyTo(rules);
-                var validation = rules.Validate();
-                if (!validation.Ok) throw new InvalidDataException(validation.Message);
-            }
-        }
+        // 仅读取结构，不运行启动语义校验。地图空组、未完成边界及旧装备分组均可作为草稿存取。
+        _ = CraftPreset.FromJson(root);
     }
 
     private static Point ReadCoordinate(string key, JsonNode? value)
