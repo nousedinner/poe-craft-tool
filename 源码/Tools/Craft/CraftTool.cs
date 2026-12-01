@@ -46,6 +46,8 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
     public string SelectedSound { get; set; } = SettingsDefaults.SelectedSound;
     public bool Mode2ScourAlch { get; set; }
     public bool UseExalt { get; set; }
+    internal bool BatchMaps { get; set; }
+    internal bool StashMaps { get; set; }
     private bool _enabled = SettingsDefaults.CraftEnabled;
     public bool IsEnabled => _enabled;
 
@@ -195,6 +197,8 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
             new() { SlotId = CraftSlot.Item, DisplayName = "装备位置" },
             new() { SlotId = CraftSlot.HarvestArea, DisplayName = "工艺区域" },
             new() { SlotId = CraftSlot.HarvestBench, DisplayName = "工艺按钮" },
+            new() { SlotId = CraftSlot.MapBackpackFirst, DisplayName = MapBackpack.FirstLabel },
+            new() { SlotId = CraftSlot.MapBackpackLast, DisplayName = MapBackpack.LastLabel },
         };
         foreach (var key in Currency.All)
             slots.Add(new CoordinateSlot { SlotId = key, DisplayName = $"{Currency.Label(key)}位置" });
@@ -247,10 +251,15 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
 
         _engine.SetStopKey(HotkeyStop); // 设置停止键 VK（GetAsyncKeyState 轮询用）
         var useExalt = Rules.Mode == CraftMode.Map ? Rules.Map.UseExalt : UseExalt;
-        _engine.Start(Rules, Coordinates, DelayMs, SoundEnabled, PopupEnabled,
-            SelectedSound, ExhaustionThreshold, Mode2ScourAlch, useExalt);
+        var batchMaps = Rules.Mode == CraftMode.Map && BatchMaps;
+        if (batchMaps)
+            _engine.StartMapBatch(Rules, Coordinates, DelayMs, SoundEnabled, PopupEnabled,
+                SelectedSound, ExhaustionThreshold, useExalt, StashMaps);
+        else
+            _engine.Start(Rules, Coordinates, DelayMs, SoundEnabled, PopupEnabled,
+                SelectedSound, ExhaustionThreshold, Mode2ScourAlch, useExalt);
         if (_engine.IsRunning && PopupEnabled)
-            _host.Notification.Show("▶ 洗词缀 启动");
+            _host.Notification.Show(batchMaps ? "▶ 整包洗地图 启动" : "▶ 洗词缀 启动");
     }
 
     private void StartFromHotkey()
@@ -340,6 +349,8 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         SelectedSound = GetString(section, "selected_sound", SettingsDefaults.SelectedSound);
         Mode2ScourAlch = GetBool(section, "mode2_scour_alch", false);
         UseExalt = GetBool(section, "use_exalt", false);
+        BatchMaps = GetBool(section, "batch_maps", false);
+        StashMaps = GetBool(section, "stash_maps", false);
         Diag.Log($"[设置] Craft 已加载: delay={DelayMs}, sound={SoundEnabled}, popup={PopupEnabled}, " +
                  $"mode2ScourAlch={Mode2ScourAlch}, useExalt={UseExalt}");
     }
@@ -371,6 +382,8 @@ public sealed partial class CraftTool : ITool, ICoordinateProvider, IEnableableT
         ["selected_sound"] = SelectedSound,
         ["mode2_scour_alch"] = Mode2ScourAlch,
         ["use_exalt"] = UseExalt,
+        ["batch_maps"] = BatchMaps,
+        ["stash_maps"] = StashMaps,
     };
 
     public IReadOnlyList<ConfigurationWarning> GetConfigurationWarnings()

@@ -178,7 +178,7 @@ public sealed class StorageService
         if (root["craft"] is JsonObject craft)
         {
             ValidateIntFields(craft, "delay_ms", "clipboard_unchanged_threshold");
-            ValidateBoolFields(craft, "enabled", "sound_enabled", "popup_enabled", "mode2_scour_alch", "use_exalt");
+            ValidateBoolFields(craft, "enabled", "sound_enabled", "popup_enabled", "mode2_scour_alch", "use_exalt", "batch_maps", "stash_maps");
             ValidateStringFields(craft, "selected_sound");
         }
         if (root["clicker"] is JsonObject clicker)

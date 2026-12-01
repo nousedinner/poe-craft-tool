@@ -8,8 +8,8 @@ internal static class FormalReleaseChecks
     {
         var expected = new Dictionary<string, string>
         {
-            // 地图第三区域改为单池+组容器（属性仅最低值），装备模式布局保持。
-            ["Tools/Craft/CraftPage.xaml"] = "7403238D46FC52E5233CFB01866415C4695C1D743CB60FEDECA7B87EBA7221B6",
+            // 洗地图的坐标栏支持单张／整包范围、背包角点及可选存仓。
+            ["Tools/Craft/CraftPage.xaml"] = "E42C8485D7C9669B93F7816CFFC7609FE4E4389ED27EEF39D3F96491BCDC52DE",
         };
         // 已确认的 XAML 布局和文字保持。架构重构允许 C# 实现变化：
         // 动态布局由 AppearanceChecks 的真实 WPF 检查保护，配置/运行由架构回归保护。

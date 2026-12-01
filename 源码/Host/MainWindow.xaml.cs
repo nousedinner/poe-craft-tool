@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using ShiKe.Services;
 using ShiKe.Services.Help;
+using ShiKe.Services.Updates;
 
 namespace ShiKe.Host;
 
@@ -214,6 +215,16 @@ public partial class MainWindow : Window
     {
         var dialog = new FaqWindow { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         dialog.ShowDialog();
+    }
+
+    private void ReleaseNotesHistoryButton_Click(object sender, RoutedEventArgs e)
+    {
+        try { new ReleaseNotesHistoryWindow(this).ShowDialog(); }
+        catch (Exception error) when (error is InvalidDataException or System.Text.DecoderFallbackException)
+        {
+            Diag.Log($"[历史更新公告] {error.Message}");
+            ThemedMessageBox.Show(this, "无法读取内置的更新公告。", "更新公告", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void FeedbackButton_Click(object sender, RoutedEventArgs e) => OpenBrowser(FeedbackUrl);

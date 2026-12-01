@@ -118,6 +118,12 @@ internal sealed class CraftRunMeasurement
 
     public void RecordBaseline(string text) => _lastText = text;
 
+    internal void EndItem()
+    {
+        FinishStep(null);
+        _lastText = null;
+    }
+
     internal void RecordAffixFailure(string reasonCode, CraftItemSnapshot item,
         string? phase = null, int? consecutiveZeroAffixAlterations = null)
     {

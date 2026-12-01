@@ -59,6 +59,12 @@ var tests = new (string Name, Action Run)[]
     ("B1 崇高空读停止并提示手动取用", () => WithTempDirectory(MapFlowChecks.MapExaltEmptyReadStopsWithManualTakeHint)),
     ("B1 崇高转换被拒停止且不回滚", () => WithTempDirectory(MapFlowChecks.MapExaltRejectedTransitionStopsWithoutRollback)),
     ("B1 地图目标日志保留证据且不逐轮刷屏", () => WithTempDirectory(MapFlowChecks.MapGoalLogsContainEvidenceWithoutLoggingEveryMiss)),
+    ("整包洗地图坐标按行展开并区分单张", MapBatchChecks.BackpackUsesBothCornersAndKeepsSingleDefault),
+    ("整包洗地图逐格复用新快照和本格输入", () => WithTempDirectory(MapBatchChecks.ReadsAndWashesEachSlotInOrder)),
+    ("整包洗地图只存已完成地图并一次提示", () => WithTempDirectory(MapBatchChecks.StashesOnlyCompletedMaps)),
+    ("整包洗地图存仓或通货结果不明即停止", () => WithTempDirectory(MapBatchChecks.StopsWhenTransferOrCurrencyResultIsUnconfirmed)),
+    ("整包洗地图校验启动窗口、存仓前台与剪贴板", () => WithTempDirectory(MapBatchChecks.StopsOnLostForegroundOrBrokenClipboard)),
+    ("整包洗地图最后一格取消不误报且单张不存仓", () => WithTempDirectory(MapBatchChecks.LastSlotCancellationAndSingleModeDoNotStash)),
     ("Phase A 地图解析事实与属性隔离", ItemParsingChecks.MapProfileParsesFactsAndKeepsPropertiesOutOfAffixes),
     ("Phase A 地图英文数值与装备选档边界", ItemParsingChecks.MapEnglishDecimalsAndProfileBoundary),
     ("兼容 简繁英地图字段及通货限制", ItemParsingChecks.LocalizedMapFieldsAndRestrictionsShareFacts),
@@ -99,6 +105,9 @@ var tests = new (string Name, Action Run)[]
     ("仅成功自动更新允许显示说明", ReleaseNotesChecks.DisplayGateRequiresCommittedAutomaticUpdate),
     ("更新说明真实显示后只提示一次", ReleaseNotesChecks.DisplayStatePreventsReentryAndConsumesOnlyRenderedWindow),
     ("更新说明并发请求只允许一个窗口", ReleaseNotesChecks.ConcurrentDisplayRequestsHaveOnlyOneWinner),
+    ("历史更新公告按三段版本号排序并保留正文", ReleaseNotesChecks.HistorySortsNumericallyAndPreservesBody),
+    ("历史更新公告拒绝非法版本、重复版本和无效正文", ReleaseNotesChecks.HistoryRejectsInvalidEntries),
+    ("历史更新公告要求当前版本及一致正文", ReleaseNotesChecks.HistoryRequiresCurrentVersionAndBody),
     ("当前程序包含有效的内置更新说明", () =>
     {
         if (string.IsNullOrWhiteSpace(ShiKe.Services.Updates.ReleaseNotesContent.Read()))

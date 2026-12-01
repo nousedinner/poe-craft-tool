@@ -25,6 +25,8 @@ public static class CraftSlot
     public const string Item = "item";
     public const string HarvestArea = "harvest_area";
     public const string HarvestBench = "harvest_bench";
+    public const string MapBackpackFirst = "map_backpack_first";
+    public const string MapBackpackLast = "map_backpack_last";
 }
 
 /// <summary>通货类型与布局（对齐 Python models.py CurrencyType + config_tab.py all_currencies）。</summary>

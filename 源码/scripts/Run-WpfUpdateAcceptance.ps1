@@ -20,8 +20,10 @@ $expectedReleaseNotes=(Assert-ReleaseNotes (Join-Path $source 'ReleaseNotes.txt'
 $candidateNotes=Join-Path $batch ('ReleaseNotes-'+$next+'.txt')
 foreach($item in @(@($version,$original),@($next,$candidate))){
     $fixtureNotes=Join-Path $batch ('ReleaseNotes-'+$item[0]+'.txt')
+    $fixtureHistory=Join-Path $batch ('ReleaseNotesHistory-'+$item[0]+'.txt')
     [IO.File]::WriteAllText($fixtureNotes,('Version: '+$item[0]+"`n`n"+$expectedReleaseNotes+"`n"),[Text.UTF8Encoding]::new($false))
-    & dotnet publish (Join-Path $source '拾刻.csproj') -c Release -p:PublishProfile=FrameworkDependent ("-p:Version="+$item[0]) ("-p:InformationalVersion="+$item[0]) ("-p:ReleaseNotesFile="+$fixtureNotes) --output $item[1] --nologo
+    Copy-Item -LiteralPath $fixtureNotes -Destination $fixtureHistory
+    & dotnet publish (Join-Path $source '拾刻.csproj') -c Release -p:PublishProfile=FrameworkDependent ("-p:Version="+$item[0]) ("-p:InformationalVersion="+$item[0]) ("-p:ReleaseNotesFile="+$fixtureNotes) ("-p:ReleaseNotesHistoryFile="+$fixtureHistory) --output $item[1] --nologo
     if($LASTEXITCODE -ne 0){throw '正式WPF候选构建失败'}
 }
 $oldExe=Join-Path $original '拾刻.exe'

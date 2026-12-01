@@ -26,7 +26,7 @@ internal static class StopDiagnostics
     internal static string Build { get; } = ReadBuild();
 
     internal static async Task CaptureAsync(ICraftEnvironment environment, CraftRunRequest request, int clickNumber,
-        string? currency, string phase, CraftCurrencyOperation operation, string copySlot, CraftInputWindow window,
+        string? currency, string phase, CraftCurrencyOperation operation, string copySlot, System.Windows.Point itemPoint, CraftInputWindow window,
         CraftItemSnapshot baseline,
         CraftObservationWindow observation, CraftStallStopTrigger segmentStopTrigger, int stopClickNumber,
         string lastReason, Func<string, CraftItemSnapshot> parseItem, CancellationToken token)
@@ -39,7 +39,6 @@ internal static class StopDiagnostics
             var snapshot = ObserveDesktop(environment);
             var leftButtonDown = (GetAsyncKeyState(VkLButton) & 0x8000) != 0;
             var clipboardSequence = environment.ReadClipboardSequenceNumber();
-            var itemPoint = request.Coordinates[copySlot];
             var directory = Path.Combine(environment.DataDirectory, "diag");
             Directory.CreateDirectory(directory);
             var prefix = FormattableString.Invariant($"{snapshot.LocalTime:yyyyMMdd-HHmmss}-{request.Id}-{clickNumber}");

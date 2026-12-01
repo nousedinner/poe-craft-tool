@@ -64,6 +64,10 @@ public partial class CraftPage : UserControl
         RefreshEnabledPresentation();
         ExaltCheck.IsChecked = tool.UseExalt;
         MapExaltCheck.IsChecked = tool.Rules.Map.UseExalt;
+        MapFirstCoordButton.Click += (_, _) => StartRecordSlot(CraftSlot.MapBackpackFirst, MapBackpack.FirstLabel, MapFirstCoordButton);
+        MapLastCoordButton.Click += (_, _) => StartRecordSlot(CraftSlot.MapBackpackLast, MapBackpack.LastLabel, MapLastCoordButton);
+        MapFirstClearButton.Click += (_, _) => ClearSlot(CraftSlot.MapBackpackFirst);
+        MapLastClearButton.Click += (_, _) => ClearSlot(CraftSlot.MapBackpackLast);
         DataObject.AddPastingHandler(MapPropertyMin, MapProperty_Pasting);
         RefreshHotkeyHints(tool.HotkeyStart, tool.HotkeyStop, host.CoordinateHotkey);
 
@@ -82,14 +86,8 @@ public partial class CraftPage : UserControl
             _host.Coordinates.CancelRecording();
             UpdateCoordButton(slot.SlotId, _host.Coordinates.GetCoordinate(slot.SlotId));
         }
-        else if (slot.SlotId == CraftSlot.Item)
-            ItemCoordButton.Content = $"移动鼠标后按 {coordinateHotkey}...";
-        else if (slot.SlotId == CraftSlot.HarvestArea)
-            HarvestAreaCoordButton.Content = $"移动鼠标后按 {coordinateHotkey}...";
-        else if (slot.SlotId == CraftSlot.HarvestBench)
-            BenchCoordButton.Content = $"移动鼠标后按 {coordinateHotkey}...";
-        else if (_cards.TryGetValue(slot.SlotId, out var card))
-            card.CoordButton.Content = $"移动鼠标后按 {coordinateHotkey}...";
+        else if (CoordinateButtons(slot.SlotId) is { } buttons)
+            buttons.Record.Content = $"移动鼠标后按 {coordinateHotkey}...";
     }
 
     internal void RefreshEnabledPresentation()
@@ -253,9 +251,26 @@ public partial class CraftPage : UserControl
         SharedExcludeHint.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
         // 庄园工艺的物品在工艺台界面内，与背包里的装备位置不是同一处，
         // 因此切到该模式时整块「装备坐标」隐藏，改用独立的「工艺区域」。
-        ItemCoordSection.Visibility = harvest ? Visibility.Collapsed : Visibility.Visible;
+        RefreshBackpackVisibility();
         HarvestAreaSection.Visibility = harvest ? Visibility.Visible : Visibility.Collapsed;
         HarvestBenchSection.Visibility = harvest ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RefreshBackpackVisibility()
+    {
+        var map = CurrentMode == CraftMode.Map;
+        var batch = map && _tool.BatchMaps;
+        MapScopeSection.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
+        ItemCoordSection.Visibility = CurrentMode == CraftMode.Harvest || batch ? Visibility.Collapsed : Visibility.Visible;
+        MapBackpackSection.Visibility = batch ? Visibility.Visible : Visibility.Collapsed;
+        MapStashHint.Visibility = _tool.StashMaps ? Visibility.Visible : Visibility.Collapsed;
+        if (_host.Coordinates.ActiveSlot is { } slot &&
+            (batch && slot.SlotId == CraftSlot.Item ||
+             !batch && slot.SlotId is (CraftSlot.MapBackpackFirst or CraftSlot.MapBackpackLast)))
+        {
+            _host.Coordinates.CancelRecording();
+            UpdateCoordButton(slot.SlotId, _tool.Coordinates.TryGetValue(slot.SlotId, out var point) ? point : null);
+        }
     }
 
     private void SingleCurrency_Changed(object sender, RoutedEventArgs e)
@@ -279,6 +294,9 @@ public partial class CraftPage : UserControl
         }
         // 热键可用：清掉上一次的异常提示，页脚回到完全空白（空 TextBlock 不占宽度）。
         CraftExceptionText.Text = string.Empty;
+        if (CurrentMode == CraftMode.Map && _tool.BatchMaps &&
+            _host.Coordinates.ActiveSlot is { SlotId: var previous } && previous != slotId)
+            UpdateCoordButton(previous, _tool.Coordinates.TryGetValue(previous, out var point) ? point : null);
         _host.Coordinates.StartRecording(new CoordinateSlot { SlotId = slotId, DisplayName = displayName });
         btn.Content = $"移动鼠标后按 {_host.CoordinateHotkey}...";
         btn.Background = (Brush)FindResource("AccentSoft");
@@ -298,33 +316,27 @@ public partial class CraftPage : UserControl
     private void UpdateAllCoordButtons()
     {
         var coordinates = _host.Coordinates.GetCoordinates();
-        foreach (var key in _cards.Keys)
+        foreach (var key in CoordinateSlotIds())
             UpdateCoordButton(key, coordinates.TryGetValue(key, out var pt) ? pt : null);
-        UpdateCoordButton(CraftSlot.Item, coordinates.TryGetValue(CraftSlot.Item, out var item) ? item : null);
-        UpdateCoordButton(CraftSlot.HarvestArea,
-            coordinates.TryGetValue(CraftSlot.HarvestArea, out var area) ? area : null);
-        UpdateCoordButton(CraftSlot.HarvestBench,
-            coordinates.TryGetValue(CraftSlot.HarvestBench, out var bench) ? bench : null);
     }
+
+    private IEnumerable<string> CoordinateSlotIds() => _cards.Keys.Concat(
+        [CraftSlot.Item, CraftSlot.HarvestArea, CraftSlot.HarvestBench, CraftSlot.MapBackpackFirst, CraftSlot.MapBackpackLast]);
+
+    private (Button Record, Button Clear)? CoordinateButtons(string slotId) => slotId switch
+    {
+        CraftSlot.Item => (ItemCoordButton, ItemClearButton),
+        CraftSlot.HarvestArea => (HarvestAreaCoordButton, HarvestAreaClearButton),
+        CraftSlot.HarvestBench => (BenchCoordButton, BenchClearButton),
+        CraftSlot.MapBackpackFirst => (MapFirstCoordButton, MapFirstClearButton),
+        CraftSlot.MapBackpackLast => (MapLastCoordButton, MapLastClearButton),
+        _ => _cards.TryGetValue(slotId, out var card) ? (card.CoordButton, card.ClearButton) : null,
+    };
 
     private void UpdateCoordButton(string slotId, Point? pt)
     {
-        if (slotId == CraftSlot.Item)
-        {
-            SetCoordButtonState(ItemCoordButton, ItemClearButton, pt);
-        }
-        else if (slotId == CraftSlot.HarvestArea)
-        {
-            SetCoordButtonState(HarvestAreaCoordButton, HarvestAreaClearButton, pt);
-        }
-        else if (slotId == CraftSlot.HarvestBench)
-        {
-            SetCoordButtonState(BenchCoordButton, BenchClearButton, pt);
-        }
-        else if (_cards.TryGetValue(slotId, out var card))
-        {
-            SetCoordButtonState(card.CoordButton, card.ClearButton, pt);
-        }
+        if (CoordinateButtons(slotId) is { } buttons)
+            SetCoordButtonState(buttons.Record, buttons.Clear, pt);
     }
 
     private void SetCoordButtonState(Button coordBtn, Button clearBtn, Point? pt)
@@ -389,11 +401,7 @@ public partial class CraftPage : UserControl
 
     private void ClearAllCoordsButton_Click(object sender, RoutedEventArgs e)
     {
-        var ids = _cards.Keys
-            .Append(CraftSlot.Item)
-            .Append(CraftSlot.HarvestArea)
-            .Append(CraftSlot.HarvestBench)
-            .ToArray();
+        var ids = CoordinateSlotIds().ToArray();
         _host.Coordinates.ClearCoordinates(ids);
         foreach (var key in ids)
         {
@@ -602,6 +610,20 @@ public partial class CraftPage : UserControl
         if (!IsLoaded || _loadingState || !_mapUiReady || CurrentMode != CraftMode.Map) return;
         _dirty = true;
         SynchronizeEditedRules();
+    }
+
+    private void MapScope_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _loadingState || CurrentMode != CraftMode.Map) return;
+        _tool.BatchMaps = ReferenceEquals(sender, MapBatchRadio);
+        RefreshBackpackVisibility();
+    }
+
+    private void MapStash_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _loadingState || CurrentMode != CraftMode.Map) return;
+        _tool.StashMaps = MapStashCheck.IsChecked == true;
+        RefreshBackpackVisibility();
     }
 
     private CraftMode CurrentModeFromRadio()
@@ -1035,6 +1057,9 @@ public partial class CraftPage : UserControl
             Mode2AltAug.IsChecked = !_tool.Mode2ScourAlch;
             Mode2ScourAlch.IsChecked = _tool.Mode2ScourAlch;
             ExaltCheck.IsChecked = _tool.UseExalt;
+            MapSingleRadio.IsChecked = !_tool.BatchMaps;
+            MapBatchRadio.IsChecked = _tool.BatchMaps;
+            MapStashCheck.IsChecked = _tool.StashMaps;
 
             switch (_tool.Rules.Mode)
             {

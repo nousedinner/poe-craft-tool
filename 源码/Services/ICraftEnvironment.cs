@@ -19,9 +19,10 @@ public interface ICraftEnvironment : IAutomationRuntime
     Task ReleaseShiftAsync(CancellationToken token);
     Task MoveToAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null);
     Task RightClickAsync(int x, int y, CancellationToken token, CraftInputWindow? window = null);
-    Task ShiftClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null);
-    Task ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null);
+    Task ShiftClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null, bool exactPosition = false);
+    Task ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null, bool exactPosition = false);
     Task ClickAtExactAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null);
+    Task ControlClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow window);
     Task<uint> CopyItemTextAsync(int beforeMs, int afterMs, bool withAlt, bool captureClipboardSequence,
         CancellationToken token, CraftInputWindow? window = null);
     bool TryClearClipboard(CancellationToken token);

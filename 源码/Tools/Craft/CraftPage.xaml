@@ -134,6 +134,18 @@
                 <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <TextBlock Text="02  通货与坐标" Style="{StaticResource SectionTitle}"/>
+                        <StackPanel x:Name="MapScopeSection" Visibility="Collapsed" Margin="0,0,0,12">
+                            <TextBlock Text="处理范围" Style="{StaticResource PoolHeading}" Margin="0,0,0,4"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <RadioButton x:Name="MapSingleRadio" Content="单张" GroupName="MapScope" IsChecked="True"
+                                             Style="{StaticResource ModeOptionSwitch}" Checked="MapScope_Changed"
+                                             Padding="8,4" MinHeight="24" FontSize="12" Margin="0,0,4,0"/>
+                                <RadioButton x:Name="MapBatchRadio" Grid.Column="1" Content="整包" GroupName="MapScope"
+                                             Style="{StaticResource ModeOptionSwitch}" Checked="MapScope_Changed"
+                                             Padding="8,4" MinHeight="24" FontSize="12"/>
+                            </Grid>
+                        </StackPanel>
                         <ItemsControl x:Name="CurrencyGrid">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         </ItemsControl>
@@ -146,6 +158,29 @@
                                         <Button x:Name="ItemClearButton" Grid.Column="1" Content="✕" Width="26" Padding="2" Visibility="Collapsed"
                                                 Margin="4,0,0,0" Click="ItemClearButton_Click" Foreground="{StaticResource DangerRed}"/>
                                     </Grid>
+                                </StackPanel>
+                                <StackPanel x:Name="MapBackpackSection" Visibility="Collapsed">
+                                    <TextBlock Text="背包坐标" Style="{StaticResource PoolHeading}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="左上第一格中心" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Button x:Name="MapFirstCoordButton" Content="设定坐标" Style="{StaticResource CardButton}" MinHeight="32"/>
+                                        <Button x:Name="MapFirstClearButton" Grid.Column="1" Content="✕" Width="26" Padding="2" Visibility="Collapsed"
+                                                Margin="4,0,0,0" Foreground="{StaticResource DangerRed}" AutomationProperties.Name="清除背包左上坐标"/>
+                                    </Grid>
+                                    <TextBlock Text="右下最后一格中心" Foreground="{StaticResource TextSecondary}" Margin="0,8,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Button x:Name="MapLastCoordButton" Content="设定坐标" Style="{StaticResource CardButton}" MinHeight="32"/>
+                                        <Button x:Name="MapLastClearButton" Grid.Column="1" Content="✕" Width="26" Padding="2" Visibility="Collapsed"
+                                                Margin="4,0,0,0" Foreground="{StaticResource DangerRed}" AutomationProperties.Name="清除背包右下坐标"/>
+                                    </Grid>
+                                    <ToggleButton x:Name="MapStashCheck" Content="完成后自动存仓" Style="{StaticResource ModeOptionSwitch}"
+                                                  Margin="0,10,0,0" Padding="8,4" MinHeight="24" FontSize="12"
+                                                  Checked="MapStash_Changed" Unchecked="MapStash_Changed"/>
+                                    <TextBlock x:Name="MapStashHint" Text="【必做】关闭仓库的自动偏好！&#10;启动前打开仓库，并留足空间。" FontSize="12"
+                                               Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Visibility="Collapsed"/>
                                 </StackPanel>
                                 <StackPanel x:Name="HarvestAreaSection" Visibility="Collapsed">
                                     <TextBlock Text="工艺区域" Style="{StaticResource PoolHeading}" Margin="0,0,0,10"/>

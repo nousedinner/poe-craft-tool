@@ -85,6 +85,8 @@ internal static class CraftMapPageChecks
                 }
             });
 
+            Case("整包坐标和自动存仓仅在整包范围显示", () => CheckBatchControls(page, tool, host, window));
+
             Case("目标组切换隔离词缀、数量、属性及全局排除", () =>
             {
                 foreach (var pool in new[] { "Primary", "Exclude" }) Click(page, "Clear" + pool + "Button");
@@ -615,6 +617,66 @@ internal static class CraftMapPageChecks
             }
             Require(position.Y >= -1 && position.Y + button.ActualHeight <= viewport.ActualHeight + 1,
                 $"{name} 须完整位于左栏可视区域：top={position.Y:F1}, bottom={position.Y + button.ActualHeight:F1}, viewport={viewport.ActualHeight:F1}");
+        }
+    }
+
+    private static void CheckBatchControls(CraftPage page, CraftTool tool, ToolHost host, Window window)
+    {
+        var gearCoordinate = tool.Coordinates[CraftSlot.Item];
+        var backpack = Find<StackPanel>(page, "MapBackpackSection");
+        var equipment = Find<StackPanel>(page, "ItemCoordSection");
+        var stash = Find<ToggleButton>(page, "MapStashCheck");
+        var scroll = Descendants(Find<Border>(page, "CurrencyPanel")).OfType<ScrollViewer>().Single();
+        scroll.ScrollToTop();
+        Pump();
+        var viewport = Descendants(scroll).OfType<ScrollContentPresenter>().First();
+        Require(Find<RadioButton>(page, "MapSingleRadio").IsChecked == true &&
+                equipment.IsVisible && !backpack.IsVisible && !stash.IsVisible, "旧配置默认单张和装备坐标");
+        CheckVisible(Find<RadioButton>(page, "MapSingleRadio"));
+        CheckVisible(Find<RadioButton>(page, "MapBatchRadio"));
+        Radio(page, "MapBatchRadio");
+        Require(tool.BatchMaps && backpack.IsVisible && !equipment.IsVisible &&
+                stash.IsVisible && stash.IsChecked == false, "整包显示两点录制和默认关闭的存仓开关");
+
+        stash.IsChecked = true;
+        var hint = Find<TextBlock>(page, "MapStashHint");
+        foreach (var control in new FrameworkElement[]
+                 { Find<Button>(page, "MapFirstCoordButton"), Find<Button>(page, "MapLastCoordButton"), stash, hint })
+        {
+            control.BringIntoView();
+            Pump();
+            CheckVisible(control);
+        }
+        Require(tool.StashMaps && hint.Text.Contains("打开仓库", StringComparison.Ordinal), "存仓启用时提示前置条件");
+        AppearanceChecks.Snapshot(window, "地图整包与存仓.png");
+
+        Click(page, "MapFirstCoordButton");
+        Require(host.Coordinates.ActiveSlot?.SlotId == CraftSlot.MapBackpackFirst, "左上按钮使用整包独立槽位");
+        Click(page, "MapLastCoordButton");
+        Require(host.Coordinates.ActiveSlot?.SlotId == CraftSlot.MapBackpackLast, "右下按钮使用整包独立槽位");
+        using var settingsBytes = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(settingsBytes)) tool.SaveSettings(writer);
+        using var settings = JsonDocument.Parse(settingsBytes.ToArray());
+        var restored = new CraftTool();
+        restored.LoadSettings(settings.RootElement);
+        Require(restored.BatchMaps && restored.StashMaps, "整包和存仓应独立于地图预设保存");
+        Radio(page, "MapSingleRadio");
+        Require(!tool.BatchMaps && host.Coordinates.ActiveSlot is null && equipment.IsVisible &&
+                !backpack.IsVisible && tool.Coordinates[CraftSlot.Item] == gearCoordinate,
+            "切回单张时取消隐藏角点的录制并恢复原装备坐标");
+
+        Radio(page, "MapBatchRadio");
+        stash.IsChecked = false;
+        Radio(page, "MapSingleRadio");
+        scroll.ScrollToTop();
+        Pump();
+
+        void CheckVisible(FrameworkElement control)
+        {
+            var topLeft = control.TranslatePoint(new Point(), viewport);
+            Require(control.IsVisible && topLeft.X >= -1 && topLeft.X + control.ActualWidth <= viewport.ActualWidth + 1 &&
+                    topLeft.Y >= -1 && topLeft.Y + control.ActualHeight <= viewport.ActualHeight + 1,
+                control.Name + " 应可访问且布局完整");
         }
     }
 

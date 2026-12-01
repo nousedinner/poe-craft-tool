@@ -355,6 +355,7 @@ internal static class AppearanceChecks
                 (KeyLoopPage)keyLoop.CreatePage(), settings);
             ReleaseNotesWindowChecks.Check(window);
             FaqChecks.Check(window);
+            ReleaseNotesHistoryWindowChecks.Check(window);
             ConfigurationReviewChecks.CheckCraftDelayPage(window);
             CraftMapPageChecks.CheckPages(page, craft, host, window);
             window.WindowState = WindowState.Minimized;

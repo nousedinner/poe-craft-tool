@@ -58,12 +58,14 @@ public sealed class ToolHost : IClickerEnvironment, IKeyLoopEnvironment, ICraftE
         => Input.MoveToAsync(x, y, settleMs, token, window);
     Task ICraftEnvironment.RightClickAsync(int x, int y, CancellationToken token, CraftInputWindow? window)
         => Input.RightClickAsync(x, y, token, window);
-    Task ICraftEnvironment.ShiftClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window)
-        => Input.ShiftClickAsync(x, y, 0, settleMs, token, window);
-    Task ICraftEnvironment.ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window)
-        => Input.ShiftAltClickAsync(x, y, 0, settleMs, token, window);
+    Task ICraftEnvironment.ShiftClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window, bool exactPosition)
+        => Input.ShiftClickAsync(x, y, 0, settleMs, token, window, exactPosition);
+    Task ICraftEnvironment.ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window, bool exactPosition)
+        => Input.ShiftAltClickAsync(x, y, 0, settleMs, token, window, exactPosition);
     Task ICraftEnvironment.ClickAtExactAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window)
         => Input.ClickAtExactAsync(x, y, settleMs, token, window);
+    Task ICraftEnvironment.ControlClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow window)
+        => Input.ControlClickAsync(x, y, settleMs, token, window);
     Task<uint> ICraftEnvironment.CopyItemTextAsync(int beforeMs, int afterMs, bool withAlt, bool captureClipboardSequence,
         CancellationToken token, CraftInputWindow? window)
         => Input.CopyItemTextAsync(beforeMs, afterMs, withAlt, captureClipboardSequence, token, window);

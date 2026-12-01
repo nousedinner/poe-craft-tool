@@ -79,6 +79,53 @@ internal static class ReleaseNotesChecks
             "原始总长度边界包含BOM，必须与发布预检一致");
     }
 
+    public static void HistorySortsNumericallyAndPreservesBody()
+    {
+        var notes = ReleaseNotesFormat.ParseHistory(
+            "\uFEFFVersion: 1.0.2\r\n\r\n第一段\r\n\r\n第二段 🙂\r\n\r\n" +
+            "Version: 1.0.10\r补丁更新\r\rVersion: 1.1.0\n小版本更新\n");
+        Require(notes.Select(note => note.Key.ToString()).SequenceEqual(new[] { "1.1.0", "1.0.10", "1.0.2" }),
+            "应用应按三段数字倒序展示，历史文件的条目顺序不影响列表");
+        Require(notes[2].Value == "第一段\n\n第二段 🙂", "正文应沿用单版公告的规范化规则");
+    }
+
+    public static void HistoryRejectsInvalidEntries()
+    {
+        const string valid = "Version: 1.0.2\n正文\n\n";
+        HistoryFails(() => ReleaseNotesFormat.ParseHistory("前言\n" + valid), "首行");
+        HistoryFails(() => ReleaseNotesFormat.ParseHistory(valid + valid), "v1.0.2 重复");
+        foreach (var header in new[] { "Version: 1.0", "Version: 1.00.3", "Version: 1.0.3.0",
+                     "Version: 1.0.2147483648", "version: 1.0.3", " Version: 1.0.3", "Version 1.0.3", "\uFEFFVersion: 1.0.3" })
+            HistoryFails(() => ReleaseNotesFormat.ParseHistory(valid + header + "\n正文"), "第 2 条的版本标题");
+        foreach (var body in new[] { " \r\n\t", "正文\0后续", "正文\ud800",
+                     new string('字', ReleaseNotesFormat.MaximumBodyCharacters + 1),
+                     string.Concat(Enumerable.Repeat("字\r\n", 6000)) })
+            HistoryFails(() => ReleaseNotesFormat.ParseHistory(valid + "Version: 1.0.3\n" + body), "v1.0.3 的正文");
+    }
+
+    public static void HistoryRequiresCurrentVersionAndBody()
+    {
+        const string current = "Version: 1.0.10\r\n\r\n修复一\r\n修复二\r\n";
+        const string older = "Version: 1.0.9\n旧版说明\n\n";
+        const string currentBody = "修复一\n修复二";
+        ReleaseNotesFormat.ValidateHistory(older + current, "1.0.10", currentBody);
+        HistoryFails(() => ReleaseNotesFormat.ValidateHistory(current + "Version: 1.0.11\n未来说明", "1.0.10", currentBody),
+            "高于程序版本");
+        HistoryFails(() => ReleaseNotesFormat.ValidateHistory(older, "1.0.10", currentBody), "缺少 v1.0.10");
+        HistoryFails(() => ReleaseNotesFormat.ValidateHistory(older + current, "1.0.10", "修复二"), "正文须与");
+    }
+
+    private static void HistoryFails(Action parse, string expectedMessage)
+    {
+        try { parse(); }
+        catch (InvalidDataException error)
+        {
+            Require(error.Message.Contains(expectedMessage, StringComparison.Ordinal), $"历史公告错误提示不符：{error.Message}");
+            return;
+        }
+        throw new InvalidOperationException($"应拒绝无效历史公告：{expectedMessage}");
+    }
+
     private static string Document(string body) => "Version: " + ReleaseNotesContent.CurrentVersion + "\n\n" + body;
 
     public static void DisplayStatePreventsReentryAndConsumesOnlyRenderedWindow()

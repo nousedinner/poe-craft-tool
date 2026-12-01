@@ -165,7 +165,7 @@ public sealed class InputSimulator
     internal async Task<ForegroundWaitResult> WaitForTargetForegroundAsync(CancellationToken token, CraftInputWindow? window)
     {
         token.ThrowIfCancellationRequested();
-        if (window is { Recovery: true })
+        if (window is { StopOnForegroundLoss: true })
         {
             if (!IsTargetForeground(window)) throw new InputSimulationException(CraftInputWindow.LostForegroundMessage);
             return default;
@@ -311,7 +311,7 @@ public sealed class InputSimulator
 
     internal async Task MoveToAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null)
     {
-        if (window is { Recovery: true }) await EnsureForegroundForInputAsync(token, window);
+        if (window is { StopOnForegroundLoss: true }) await EnsureForegroundForInputAsync(token, window);
         token.ThrowIfCancellationRequested();
         Updates.UpdateAcceptanceContext.ForbidNativeOperation("SetCursorPos");
         CheckEmergencyStop();
@@ -345,17 +345,19 @@ public sealed class InputSimulator
     public Task ShiftClickAsync(int x, int y, int delayMs, CancellationToken token)
         => ShiftClickAsync(x, y, delayMs, 30, token);
 
-    internal Task ShiftClickAsync(int x, int y, int delayMs, int settleMs, CancellationToken token, CraftInputWindow? window = null)
+    internal Task ShiftClickAsync(int x, int y, int delayMs, int settleMs, CancellationToken token, CraftInputWindow? window = null,
+        bool exactPosition = false)
     {
-        return SendCraftMouseClickAsync(PrepareCraftClickAsync(x, y, delayMs, settleMs, token, window), token, window);
+        return SendCraftMouseClickAsync(PrepareCraftClickAsync(x, y, delayMs, settleMs, token, window, exactPosition), token, window);
     }
 
     /// <summary>常驻改造/点金并保持 Shift 时，用 Alt 临时点击配对通货；返回前必释放 Alt。</summary>
-    internal async Task ShiftAltClickAsync(int x, int y, int delayMs, int settleMs, CancellationToken token, CraftInputWindow? window = null)
+    internal async Task ShiftAltClickAsync(int x, int y, int delayMs, int settleMs, CancellationToken token, CraftInputWindow? window = null,
+        bool exactPosition = false)
     {
         if (!IsShiftHeld)
             throw InputFailed("准备快捷通货时未保持 Shift", ShiftNotHeldMessage);
-        await PrepareCraftClickAsync(x, y, delayMs, settleMs, token, window);
+        await PrepareCraftClickAsync(x, y, delayMs, settleMs, token, window, exactPosition);
         await EnsureForegroundForInputAsync(token, window);
         if (!IsShiftHeld)
             throw InputFailed("按下快捷通货前未保持 Shift", ShiftNotHeldMessage);
@@ -376,9 +378,10 @@ public sealed class InputSimulator
             }, Task.Delay, token);
     }
 
-    private async Task PrepareCraftClickAsync(int x, int y, int delayMs, int settleMs, CancellationToken token, CraftInputWindow? window)
+    private async Task PrepareCraftClickAsync(int x, int y, int delayMs, int settleMs, CancellationToken token,
+        CraftInputWindow? window, bool exactPosition)
     {
-        await MoveCursorForCraftAsync(x, y, settleMs, jitter: true, token, window);
+        await MoveCursorForCraftAsync(x, y, settleMs, jitter: !exactPosition, token, window);
         await WaitForCraftClickIntervalAsync(delayMs, token);
         CheckEmergencyStop();
     }
@@ -424,6 +427,17 @@ public sealed class InputSimulator
     {
         await MoveCursorForCraftAsync(x, y, settleMs, jitter: false, token, window);
         await SendCraftMouseClickAsync(Task.CompletedTask, token, window);
+    }
+
+    internal async Task ControlClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow window)
+    {
+        await MoveCursorForCraftAsync(x, y, settleMs, jitter: false, token, window);
+        try
+        {
+            PressCraftKey(KeyCode.Control, "存仓时按下 Ctrl", token, window);
+            await SendCraftMouseClickAsync(Task.Delay(CraftAltClick.ModifierSettleMs, token), token, window);
+        }
+        finally { ReleaseKeyOrThrow(KeyCode.Control, "存仓后释放 Ctrl", "Ctrl"); }
     }
 
     /// <summary>普通左键点击（当前位置）。down/up 间不可取消（原子）。</summary>
@@ -526,7 +540,7 @@ public sealed class InputSimulator
 
     private void PressCraftKey(ushort key, string description, CancellationToken token, CraftInputWindow? window, bool copying = false)
     {
-        if (window is { Recovery: true })
+        if (window is { StopOnForegroundLoss: true })
             InputSendBoundary.SendWhenForeground(() => IsTargetForeground(window), CheckEmergencyStop,
                 () => PressKeyOrThrow(key, description, copying), token);
         else

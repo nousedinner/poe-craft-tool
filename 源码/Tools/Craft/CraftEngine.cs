@@ -57,6 +57,17 @@ public sealed class CraftEngine
     public void Start(CraftRules rules, Dictionary<string, Point> coordinates, int delayMs,
         bool soundEnabled, bool popupEnabled, string selectedSound, int exhaustionThreshold,
         bool mode2ScourAlch, bool useExalt)
+        => StartRun(rules, coordinates, delayMs, soundEnabled, popupEnabled, selectedSound, exhaustionThreshold,
+            mode2ScourAlch, useExalt, batchMaps: false, stashMaps: false);
+
+    internal void StartMapBatch(CraftRules rules, Dictionary<string, Point> coordinates, int delayMs,
+        bool soundEnabled, bool popupEnabled, string selectedSound, int exhaustionThreshold, bool useExalt, bool stashMaps)
+        => StartRun(rules, coordinates, delayMs, soundEnabled, popupEnabled, selectedSound, exhaustionThreshold,
+            mode2ScourAlch: false, useExalt, batchMaps: true, stashMaps);
+
+    private void StartRun(CraftRules rules, Dictionary<string, Point> coordinates, int delayMs,
+        bool soundEnabled, bool popupEnabled, string selectedSound, int exhaustionThreshold,
+        bool mode2ScourAlch, bool useExalt, bool batchMaps, bool stashMaps)
     {
         var resetEmergencyStop = false;
         string startMessage;
@@ -75,10 +86,18 @@ public sealed class CraftEngine
                 resetEmergencyStop = true;
             }
 
-            var missing = CheckCoordinates(rules, coordinates, mode2ScourAlch, useExalt);
+            batchMaps &= rules.Mode == CraftMode.Map;
+            var missing = CheckCoordinates(rules, coordinates, mode2ScourAlch, useExalt, batchMaps);
             if (missing is not null)
             {
                 ErrorOccurred?.Invoke($"请先在洗词缀页录制「{missing}」的坐标。");
+                return;
+            }
+
+            var batchWindow = batchMaps ? new CraftInputWindow { PinToFirstTarget = true } : null;
+            if (batchWindow is not null && !_environment.IsTargetForeground(batchWindow))
+            {
+                ErrorOccurred?.Invoke("请先在游戏前台打开背包，再启动整包洗地图。");
                 return;
             }
 
@@ -87,7 +106,7 @@ public sealed class CraftEngine
                 coordinates.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
                 delayMs, soundEnabled, popupEnabled, selectedSound, exhaustionThreshold,
                 mode2ScourAlch, useExalt, _configuredStopKey, emergencyToken,
-                CancellationTokenSource.CreateLinkedTokenSource(emergencyToken));
+                CancellationTokenSource.CreateLinkedTokenSource(emergencyToken), batchWindow, batchMaps && stashMaps);
             _running = true;
             _wakeSignal.Set();
             startMessage = $"[引擎] Start: runId={_runId}, mode={rules.Mode}, delay={delayMs}ms, 坐标数={coordinates.Count}";
@@ -150,7 +169,7 @@ public sealed class CraftEngine
 
     /// <summary>坐标检查（对齐 Python _check_coordinates；Mode2 按子模式正确检查——修复 Python 错位 bug，方案 §6）。</summary>
     internal static string? CheckCoordinates(CraftRules rules, Dictionary<string, Point> coords,
-        bool mode2ScourAlch, bool useExalt)
+        bool mode2ScourAlch, bool useExalt, bool batchMaps = false)
     {
         static bool IsValid(Point c) => c.X != 0 || c.Y != 0;
 
@@ -204,6 +223,12 @@ public sealed class CraftEngine
                     return Currency.Label(key);
             if (useExalt && (!coords.TryGetValue(Currency.Exalted, out var exalt) || !IsValid(exalt)))
                 return "崇高石";
+            if (batchMaps)
+            {
+                if (!coords.TryGetValue(CraftSlot.MapBackpackFirst, out var first)) return MapBackpack.FirstLabel;
+                if (!coords.TryGetValue(CraftSlot.MapBackpackLast, out var last)) return MapBackpack.LastLabel;
+                return new MapBackpack(first, last).IsValid ? null : "背包左上和右下格中心（核对顺序和间距）";
+            }
         }
 
         if (!coords.TryGetValue(CraftSlot.Item, out var item) || !IsValid(item))
@@ -293,6 +318,7 @@ public sealed class CraftEngine
                     var message = ex is CraftRunException or InputSimulationException
                         ? ex.Message
                         : "洗词缀运行失败。请先核对当前物品状态。若问题再次出现，请反馈诊断日志。";
+                    message = run.DescribeFailure(message);
                     run.CompletionReason = message;
                     if (_runId == request.Id)
                     {
@@ -370,13 +396,13 @@ public sealed class CraftEngine
         lock (_gate)
         {
             CheckActive();
-            var message = $"匹配成功！共使用 {run.UseCount} 次通货。";
-            run.CompletionReason = message;
+            var message = run.BatchCompletionMessage ?? $"匹配成功！共使用 {run.UseCount} 次通货。";
             _environment.Log($"[引擎] OnSuccess: {message} " +
                              $"soundEnabled={run.Request.SoundEnabled}, selectedSound={run.Request.SelectedSound}");
             ReportStatus(run, message, force: true);
             // 状态订阅者可能在同一线程停止并排入新运行。
             CheckActive();
+            run.CompletionReason = message;
             if (run.Request.SoundEnabled) _environment.PlayCompletionSound(run.Request.SelectedSound);
             if (run.Request.PopupEnabled) _environment.ShowCompletionNotification(message);
             MatchFound?.Invoke();

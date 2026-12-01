@@ -671,9 +671,11 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     internal Action<string, bool>? AfterSend { get; set; }
     internal Func<ushort, bool>? KeyIsDown { get; set; }
     internal bool KeepCopySequence { get; set; }
+    internal bool CanClearClipboard { get; set; } = true;
     internal Action? BeforeClipboardRead { get; set; }
     internal ConcurrentQueue<string> LogMessages { get; } = new();
     internal List<string> CompletionMessages { get; } = [];
+    internal List<string> CompletionSounds { get; } = [];
     internal List<(bool Shift, bool Alt)> CopyShortcuts { get; } = [];
     internal List<(int Before, int After)> CopyTimings { get; } = [];
     internal List<string> SentActions { get; } = [];
@@ -688,6 +690,8 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     internal List<bool> SequenceChecks { get; } = [];
     internal List<int> Selections { get; } = [];
     internal List<(int Selected, bool Paired)> Clicks { get; } = [];
+    internal List<(int X, int Y, bool Exact)> ClickTargets { get; } = [];
+    internal List<(int X, int Y)> StashTargets { get; } = [];
     internal int ShiftHolds { get; private set; }
     internal int ShiftReleases { get; private set; }
 
@@ -705,7 +709,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     public void ResetEmergencyStop() { }
     public void ResetCraftClickInterval() { }
     public void Log(string message) => LogMessages.Enqueue(message);
-    public void PlayCompletionSound(string name) { }
+    public void PlayCompletionSound(string name) => CompletionSounds.Add(name);
     public void ShowCompletionNotification(string message) => CompletionMessages.Add(message);
     public async Task<ForegroundWaitResult> WaitForTargetForegroundAsync(CancellationToken token,
         CraftInputWindow? window = null)
@@ -722,7 +726,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
     public Task MoveToAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null)
     {
         token.ThrowIfCancellationRequested();
-        if (window is { Recovery: true } && !CheckForeground(window))
+        if (window is { StopOnForegroundLoss: true } && !CheckForeground(window))
             throw new InputSimulationException(CraftInputWindow.LostForegroundMessage);
         CopyPositions.Add((x, y));
         CopyMovementWaits.Add(settleMs);
@@ -766,16 +770,23 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         MouseReleases++;
     }
 
-    public Task ShiftClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null)
-        => ClickAsync(window, token, () => RecordClick(paired: false));
+    public Task ShiftClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null, bool exactPosition = false)
+        => ClickAsync(window, token, () => RecordClick(x, y, exactPosition, paired: false));
 
-    public Task ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null)
+    public Task ShiftAltClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow? window = null, bool exactPosition = false)
         => CraftAltClick.RunAsync(
             () => InputSendBoundary.SendWhenForeground(() => CheckForeground(window), () => { },
                 () => { AltHolds++; TraceActions.Add("alt-down"); }, token),
             () => { AltReleases++; TraceActions.Add("alt-up"); },
-            clickToken => ClickAsync(window, clickToken, () => RecordClick(paired: true)),
+            clickToken => ClickAsync(window, clickToken, () => RecordClick(x, y, exactPosition, paired: true)),
             (_, _) => Task.CompletedTask, token);
+
+    public Task ControlClickAsync(int x, int y, int settleMs, CancellationToken token, CraftInputWindow window)
+        => SendAsync("stash", window, token, () =>
+        {
+            if (IsShiftHeld) throw new InvalidOperationException("存仓前必须松开 Shift");
+            StashTargets.Add((x, y));
+        });
 
     private async Task ClickAsync(CraftInputWindow? window, CancellationToken token, Action click)
     {
@@ -788,10 +799,11 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
         MouseReleases++;
     }
 
-    private void RecordClick(bool paired)
+    private void RecordClick(int x, int y, bool exactPosition, bool paired)
     {
         if (!IsShiftHeld) throw new InvalidOperationException("通货点击前必须保持 Shift");
         Clicks.Add((_selected, paired));
+        ClickTargets.Add((x, y, exactPosition));
     }
 
     private Task SendAsync(string action, CraftInputWindow? window, CancellationToken token, Action send,
@@ -809,6 +821,7 @@ internal sealed class CraftTestEnvironment(string dataDirectory) : ICraftEnviron
 
     public bool TryClearClipboard(CancellationToken token)
     {
+        if (!CanClearClipboard) return false;
         _clipboard = null;
         _sequence++;
         return true;

@@ -21,7 +21,7 @@
                 <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource AccentBrush}"/></Trigger>
             </Style.Triggers>
         </Style>
-        <!-- 底部「使用说明 / 问题反馈」：胶囊按钮，一实心一描边，等宽以保证视觉对齐。 -->
+        <!-- 底栏使用等宽胶囊按钮。 -->
         <Style x:Key="FooterPrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Width" Value="104"/>
             <Setter Property="Height" Value="28"/>
@@ -149,14 +149,19 @@
         <Border Grid.Row="3" Background="{StaticResource AccentSoft}" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,1,0,0">
             <!-- 2026-11-13 决策：底栏只保留「锁定状态」一行——未锁定时给出引导，锁定后显示已锁定: X；
                  状态圆点、「已使用 N 次」与工具运行状态不再常驻（游戏在前台时本窗口被遮住，看不到）；
-                 「使用说明／问题反馈」保持 v1.0.57 的胶囊按钮样式与文案不变。 -->
+                 链接与帮助入口沿用胶囊按钮样式。 -->
             <Grid Margin="20,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
                 <TextBlock x:Name="StatusText" Text="就绪" Foreground="{StaticResource TextSecondary}" FontSize="12"
                            TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                 <Button Grid.Column="1" Content="使用说明" Style="{StaticResource FooterPrimaryButton}" Click="GuideButton_Click"/>
                 <Button x:Name="FaqButton" Grid.Column="2" Content="常见问题" Style="{StaticResource FooterSecondaryButton}" Click="FaqButton_Click"/>
-                <Button Grid.Column="3" Content="问题反馈" Style="{StaticResource FooterSecondaryButton}" Click="FeedbackButton_Click"/>
+                <Button x:Name="ReleaseNotesHistoryButton" Grid.Column="3" Content="更新公告" Style="{StaticResource FooterSecondaryButton}" Click="ReleaseNotesHistoryButton_Click"/>
+                <Button Grid.Column="4" Content="问题反馈" Style="{StaticResource FooterSecondaryButton}" Click="FeedbackButton_Click"/>
             </Grid>
         </Border>
     </Grid>

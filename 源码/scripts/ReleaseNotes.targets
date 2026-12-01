@@ -48,4 +48,15 @@
       <Output TaskParameter="BoundDescription" PropertyName="Description" />
     </ValidateBoundReleaseNotes>
   </Target>
+
+  <!-- 直接编译共享源码，保留 C# 原文。 -->
+  <UsingTask TaskName="ShiKe.Services.Updates.ValidateReleaseNotesHistory" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)..\Services\Updates\ReleaseNotesFormat.cs" />
+    </Task>
+  </UsingTask>
+  <Target Name="ValidateReleaseNotesHistoryBeforeBuild" BeforeTargets="PrepareForBuild;PrepareForPublish"
+          DependsOnTargets="ValidateReleaseNotesBeforeBuild">
+    <ValidateReleaseNotesHistory HistoryFile="$(ReleaseNotesHistoryFile)" NotesFile="$(ReleaseNotesFile)" ExpectedVersion="$(Version)" />
+  </Target>
 </Project>
