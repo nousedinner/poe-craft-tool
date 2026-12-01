@@ -110,16 +110,65 @@ internal static partial class ItemParsingChecks
             Require(!map.MatchLines.Contains(classLine) &&
                     !map.MatchCandidates.Any(candidate => candidate.SearchText.Contains(classLine, StringComparison.Ordinal)),
                 "大小写不同的地图类别行均不得进入匹配语料");
-            Require(new CraftItemSnapshot(mapText).IsCorrupted, "快照仍须扫描原文中的英文腐化标记");
+            Require(new CraftItemSnapshot(mapText).IsCorrupted, "快照使用同一份英文腐化事实");
         }
         foreach (var classLine in new[] { "物品类别: 手套", "Item Class: Gloves", "物品类别: 地图片段" })
         {
             var gear = AffixEngine.ParseItem(text.Replace("物品类别: 地图", classLine, StringComparison.Ordinal));
-            Require(gear.ItemClass == "" && gear.Properties.Count == 0 && gear.Tier is null &&
-                    !gear.IsCorrupted && !gear.IsUnidentified && gear.PrefixCount == 0 && gear.SuffixCount == 0 &&
+            Require(gear.ItemClass == classLine[(classLine.IndexOf(':') + 1)..].Trim() && !gear.IsMap &&
+                    gear.Properties.Count == 0 && gear.Tier is null &&
+                    gear.IsCorrupted && gear.IsUnidentified && gear.PrefixCount == 1 && gear.SuffixCount == 1 &&
                     gear.AllowedCurrencies is null && gear.MatchLines.Contains("More Currency: +92%"),
-                "只允许明确的中英文地图类别启用地图档；装备语料保持");
+                "装备和地图共享类别、状态及前后缀识别，地图专用属性仍按类别提取");
         }
+    }
+
+    public static void LocalizedMapFieldsAndRestrictionsShareFacts()
+    {
+        // 繁体字段来自 Awakened PoE Trade-zh-TW 的 cmn-Hant/map-rare-01 样本。
+        (string ClassLine, string RarityLine, string Tier, string Quantity, string Rarity, string Pack,
+            string Currency, string Maps, string Silk, string Unidentified, string Corrupted, string Restriction)[] formats =
+        {
+            ("物品类别: 地图", "稀有度: 稀有", "地图阶级: 16",
+                "物品数量", "物品稀有度", "怪物群大小", "更多通货", "更多地图", "更多丝线",
+                "未鉴定", "已污染", "只能使用混沌石、瓦尔宝珠、雾魇宝珠和钉子修改"),
+            ("物品種類：地圖", "稀有度: 稀有", "地圖階級：16",
+                "物品數量", "物品稀有度", "怪物群大小", "更多通貨", "更多地圖", "更多絲線", "未鑑定", "已汙染",
+                "只能使用混沌石、瓦爾寶珠、迷霧寶珠和釘子修改"),
+            ("Item Class: Maps", "Rarity: Rare", "Map Tier: 16",
+                "Item Quantity", "Item Rarity", "Monster Pack Size", "More Currency", "More Maps", "More Silk",
+                "Unidentified", "Corrupted", "Modifiable only with Chaos Orbs, Vaal Orbs, Delirium Orbs and Chisels"),
+        };
+        foreach (var language in formats)
+        {
+            var text = $"{language.ClassLine}\r\n{language.RarityLine}\r\n区域名\r\n---\r\n\r\n{language.Tier}\r\n" +
+                       $"{language.Quantity}：+84% (augmented)\r\n{language.Rarity}: −2.5%\r\n{language.Pack}: +62%\r\n" +
+                       $"{language.Currency}: +47%\r\n{language.Maps}: +35%\r\n{language.Silk}: +20%\r\n-----\r\n" +
+                       $"{{ 固定詞綴 }}\r\n\r\n固定词缀哨兵\r\n{language.Corrupted}\r\n----------\r\n" +
+                       "{▲ 前綴詞綴 \"地图词缀\" }\r\n狼\r\n{ ▽ Suffix Modifier \"Test\" }\r\n熊\r\n---\r\n" +
+                       $"{language.Restriction}\r\n{language.Unidentified}";
+            var parsed = AffixEngine.ParseItem(text);
+            Require(parsed.IsMap && parsed.IsCorrupted && parsed.IsUnidentified && parsed.Tier == 16,
+                $"{language.ClassLine} 类别、阶级、腐化和鉴定");
+            Require(parsed.UnreadableMapProperty is null && parsed.Properties.Count == 6,
+                $"{language.ClassLine} 应完整读取六种已有地图属性");
+            Equal(84m, parsed.Properties["quantity"], "掉落数量");
+            Equal(-2.5m, parsed.Properties["rarity"], "稀有度负数");
+            Equal(62m, parsed.Properties["pack_size"], "怪物群大小");
+            Equal(47m, parsed.Properties["more_currency"], "额外通货");
+            Equal(35m, parsed.Properties["more_maps"], "额外地图");
+            Equal(20m, parsed.Properties["more_silk"], "额外丝线");
+            Require(parsed.AllowedCurrencies is { } allowed &&
+                    allowed.SetEquals(new[] { Currency.Chaos, "vaal", "deli", "chisel" }), "梦魇通货许可");
+            Require(parsed.PrefixCount == 1 && parsed.SuffixCount == 1 && parsed.ExplicitAffixCount == 2,
+                "地图使用共同的显式词缀分类");
+            Require(!parsed.MatchLines.Contains("固定词缀哨兵") && !parsed.MatchLines.Contains(language.Restriction) &&
+                    !parsed.MatchLines.Any(line => line.StartsWith(language.Quantity, StringComparison.Ordinal)),
+                "固定词缀、通货权限及地图属性不得进入地图匹配语料");
+        }
+
+        var gear = AffixEngine.ParseItem("物品種類：手套\n稀有度: 稀有\n測試手套\n---\n物品種類: 地圖\n物品數量: +10%");
+        Require(!gear.IsMap && gear.Properties.Count == 0, "正文中的地图类别形状不会改变物品类别");
     }
 
     public static void MapRealSamplesParseExpectedFacts()

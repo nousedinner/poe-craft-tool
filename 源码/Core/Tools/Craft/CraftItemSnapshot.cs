@@ -9,19 +9,7 @@ internal sealed class CraftItemSnapshot
     public string Text { get; }
     public ItemParseResult Parsed { get; }
     public CraftItemState State => new(Parsed.Rarity, Parsed.ExplicitAffixCount);
-    internal bool IsCorrupted
-    {
-        get
-        {
-            foreach (var line in NormalizedText.AsSpan().EnumerateLines())
-            {
-                var marker = line.Trim();
-                if (marker.SequenceEqual("已污染") || marker.Equals("Corrupted", StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            return false;
-        }
-    }
+    internal bool IsCorrupted => Parsed.IsCorrupted;
     private string NormalizedText { get; }
 
     public CraftItemSnapshot(string text)

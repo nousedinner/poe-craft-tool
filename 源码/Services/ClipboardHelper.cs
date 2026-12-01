@@ -1,5 +1,5 @@
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
+using ShiKe.Tools.Craft;
 
 namespace ShiKe.Services;
 
@@ -11,7 +11,6 @@ namespace ShiKe.Services;
 public static class ClipboardHelper
 {
     private const uint CF_UNICODETEXT = 13;
-    private static readonly Regex ChineseItemHeader = new(@"^物品(?:[类類][别別]|種類)\s*[:：]");
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool OpenClipboard(nint hWndNewOwner);
@@ -141,9 +140,5 @@ public static class ClipboardHelper
 
     /// <summary>仅接受 PoE 简繁中文或英文物品类别字段头，防止把其他应用文本送进词缀判定。</summary>
     public static bool IsItemText(string text)
-    {
-        var value = text.TrimStart();
-        return ChineseItemHeader.IsMatch(value) ||
-               value.StartsWith("Item Class:", StringComparison.OrdinalIgnoreCase);
-    }
+        => AffixEngine.HasItemClassHeader(text);
 }

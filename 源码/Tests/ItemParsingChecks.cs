@@ -104,6 +104,34 @@ internal static partial class ItemParsingChecks
         }
     }
 
+    public static void AllItemClassesShareAffixParsingAcrossLanguages()
+    {
+        (string Field, string Rarity, string[] Classes, string Prefix, string Suffix)[] languages =
+        {
+            ("物品类别:", "稀 有 度：稀有", ["头盔", "珠宝", "地图"],
+                "{ ▲ 前缀词缀 \"共同词缀\" }", "{▽ 破碎的 后缀属性 \"占位\" }"),
+            ("物品種類：", "稀有度: 稀有", new[] { "頭盔", "珠寶", "地圖" },
+                "｛▲ 前綴詞綴「共同詞綴」 ｝", "{破裂的 ▽ 後綴詞綴 \"占位\" }"),
+            ("item class ：", "rarity：Rare", new[] { "Helmets", "Jewels", "Maps" },
+                "{▲ Prefix Modifier \"Suffix\" }", "{ Fractured ▽ Suffix Modifier \"Prefix\" }"),
+        };
+        foreach (var language in languages)
+        foreach (var itemClass in language.Classes)
+        {
+            var text = $"\uFEFF{language.Field} {itemClass}\r\n{language.Rarity}\r\n普通物品名\r\n---\r\n" +
+                       $"{language.Prefix}\r\n+80 独立词缀正文\r\n{language.Suffix}\r\n+20 独立词缀占位";
+            Require(ClipboardHelper.IsItemText(text) && AffixEngine.HasAffixHeaderLine(text), $"复制门禁必须识别 {itemClass}");
+            var item = AffixEngine.ParseItem(text);
+            Equal(ItemRarity.Rare, item.Rarity, $"{itemClass} 稀有度");
+            Equal(1, item.PrefixCount, $"{itemClass} 前缀数量");
+            Equal(1, item.SuffixCount, $"{itemClass} 后缀数量");
+            Equal(2, item.ExplicitAffixCount, $"{itemClass} 显式词缀数量");
+            Equal(2, item.RecognizedExplicitHeaderCount, $"{itemClass} 词缀头证据");
+            Require(item.IsFractured, $"{itemClass} 的破碎词缀计入真实词缀位");
+            Equal(1, AffixEngine.CheckAffixes(item, Rules("独立词缀正文")).PrimaryHits, $"{itemClass} 共享目标匹配");
+        }
+    }
+
     public static void OtherHeadersAreNotCounted()
     {
         const string text = """
@@ -116,6 +144,12 @@ internal static partial class ItemParsingChecks
             { 固定屬性 "後綴" (階層: 1) — 寶石 }
             +10 最大生命
             { 前綴說明 "測試" — 寶石 }
+            +10 最大生命
+            { { 前缀词缀 "损坏的属性头" }
+            +10 最大生命
+            { Implicit Modifier "Prefix Modifier" }
+            +10 最大生命
+            { Enchant Modifier "Suffix Modifier" }
             +10 最大生命
             """;
         Equal(0, AffixEngine.ParseItem(text).ExplicitAffixCount,

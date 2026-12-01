@@ -7,86 +7,90 @@ namespace ShiKe.Tools.Craft;
 
 public static partial class AffixEngine
 {
-    private static readonly Regex MapClassLine = new(@"^(?:物品类别\s*[:：]\s*地图|Item Class\s*[:：]\s*Maps)$",
-        RegexOptions.IgnoreCase);
-    private static readonly Regex MapPropertyLine = new(
-        @"^(异界掉落|Item Quantity|物品稀有度|Item Rarity|怪物群大小|Monster Pack Size|更多通货|More Currency|更多地图|More Maps|更多丝线|More Silk)\s*[:：]\s*(.*)$",
-        RegexOptions.IgnoreCase);
-    private static readonly Regex MapNumber = new(@"[+\-−]?\d+(?:\.\d+)?");
-    private static readonly Regex MapTier = new(@"(?:地图[（(]\s*(\d+)\s*阶[）)]|(?:Map Tier|地图阶级)\s*[:：]\s*(\d+))",
-        RegexOptions.IgnoreCase);
-    private static readonly Regex MapBaseHeader = new(@"^\{\s*(?:(?:腐化)?基底[属屬]性|(?:Corrupted\s+)?Implicit Modifier)\b",
-        RegexOptions.IgnoreCase);
+    private static readonly FrozenDictionary<string, string> MapPropertyKeys =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["异界掉落"] = "quantity", ["異界掉落"] = "quantity", ["物品数量"] = "quantity",
+            ["物品數量"] = "quantity", ["Item Quantity"] = "quantity",
+            ["物品稀有度"] = "rarity", ["Item Rarity"] = "rarity",
+            ["怪物群大小"] = "pack_size", ["Monster Pack Size"] = "pack_size",
+            ["更多通货"] = "more_currency", ["更多通貨"] = "more_currency", ["More Currency"] = "more_currency",
+            ["更多地图"] = "more_maps", ["更多地圖"] = "more_maps", ["More Maps"] = "more_maps",
+            ["更多丝线"] = "more_silk", ["更多絲線"] = "more_silk", ["More Silk"] = "more_silk",
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    private static readonly Regex MapNumber = new(@"^[+\-−]?\d+(?:\.\d+)?(?=[%％\s]|$)");
+    private const string MapTierLabel = @"(?:Map Tier|地[图圖](?:[阶階][级級]|等[级級]))";
+    private static readonly Regex MapTier = new(
+        @"^(?:地[图圖][（(]\s*(\d+)\s*[阶階][）)]|" + MapTierLabel + @"\s*[:：]\s*(\d+))$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex MapBaseHeader = new(
+        @"^[{｛]\s*(?:(?:腐化)?(?:基底[属屬]性|固定[词詞][缀綴])|(?:Corrupted\s+)?Implicit Modifier)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex MapMetadataLine = new(
-        @"^(?:(?:怪物等级|Monster Level|地图阶级|Map Tier)\s*[:：]|地图[（(]\s*\d+\s*阶[）)]$|梦魇地图$|在私人地图装置中使用)",
-        RegexOptions.IgnoreCase);
+        @"^(?:(?:怪物等[级級]|Monster Level|地[图圖][区區]域|Map Area|更多[圣聖]甲[虫蟲]|More Scarabs|" +
+        MapTierLabel + @")\s*[:：]|在私人地[图圖][装裝]置中使用|Travel to (?:a|this) Map by using)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex MapCurrencyRestriction = new(
+        @"^(?:(?:只[能可]|[仅僅][能可])(?:使)?用.+(?:修改|改造)[.。]?$|(?:Modifiable only with|Can only be modified with)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly (string Key, Regex Name)[] MapCurrencyNames =
+    [
+        (Currency.Chaos, new(@"混沌石|\bChaos Orbs?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+        ("vaal", new(@"瓦[尔爾](?:宝珠|寶珠|石)|\bVaal Orbs?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+        ("deli", new(@"[雾霧][魇魘](?:宝珠|寶珠)|譫妄玉|迷霧寶珠|\bDelirium Orbs?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+        ("chisel", new(@"[钉釘]子|製[图圖]釘|\bChisels?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+    ];
 
-    private static ItemParseResult ParseMap(string text)
+    private static string[] ExtractMapFields(string[] lines, ItemParseResult result)
     {
         var properties = new Dictionary<string, decimal>(StringComparer.Ordinal);
         var filtered = new List<string>();
-        int? tier = null;
-        var corrupted = false;
-        var unidentified = false;
         HashSet<string>? allowed = null;
         var inBaseBlock = false;
-        foreach (var rawLine in text.Split('\n'))
+        var nightmare = false;
+        foreach (var rawLine in lines)
         {
             var line = rawLine.Trim();
-            var isCorruptedLine = line is "已腐化" or "已污染" || line.Equals("Corrupted", StringComparison.OrdinalIgnoreCase);
-            var isUnidentifiedLine = line == "未鉴定" || line.Equals("Unidentified", StringComparison.OrdinalIgnoreCase);
-            corrupted |= isCorruptedLine;
-            unidentified |= isUnidentifiedLine;
+            if (ReadStatusMarker(line, result)) continue;
             var tierMatch = MapTier.Match(line);
-            if (tierMatch.Success && int.TryParse(tierMatch.Groups[1].Success
-                    ? tierMatch.Groups[1].Value : tierMatch.Groups[2].Value, out var parsedTier)) tier = parsedTier;
-            var property = MapPropertyLine.Match(line);
-            if (property.Success)
+            if (tierMatch.Success)
             {
-                var key = property.Groups[1].Value.ToLowerInvariant() switch
-                {
-                    "异界掉落" or "item quantity" => "quantity",
-                    "物品稀有度" or "item rarity" => "rarity",
-                    "怪物群大小" or "monster pack size" => "pack_size",
-                    "更多通货" or "more currency" => "more_currency",
-                    "更多地图" or "more maps" => "more_maps",
-                    _ => "more_silk",
-                };
-                var number = MapNumber.Match(property.Groups[2].Value);
+                if (int.TryParse(tierMatch.Groups[1].Success
+                        ? tierMatch.Groups[1].Value : tierMatch.Groups[2].Value, out var tier)) result.Tier = tier;
+                continue;
+            }
+            var colon = line.AsSpan().IndexOfAny(':', '：');
+            if (colon >= 0 && MapPropertyKeys.TryGetValue(line[..colon].TrimEnd(), out var key))
+            {
+                var number = MapNumber.Match(line[(colon + 1)..].TrimStart());
                 if (number.Success && decimal.TryParse(number.Value.Replace('−', '-'),
                         NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture,
                         out var value)) properties[key] = value;
-                // 即使数值损坏，属性行也不进入词缀语料。
+                else result.UnreadableMapProperty ??= line[..colon].TrimEnd();
                 continue;
             }
-            if (line.StartsWith("只能使用", StringComparison.Ordinal) && line.EndsWith("修改", StringComparison.Ordinal))
+            if (line is "梦魇地图" or "夢魘地圖" || line.Equals("Nightmare Map", StringComparison.OrdinalIgnoreCase))
             {
-                allowed = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var (name, key) in new[] { ("混沌石", Currency.Chaos), ("瓦尔宝珠", "vaal"),
-                             ("雾魇宝珠", "deli"), ("钉子", "chisel") })
-                    if (line.Contains(name, StringComparison.Ordinal)) allowed.Add(key);
+                nightmare = true;
                 continue;
             }
-            // 先提取地图事实，再移除地图专用元数据；装备档的过滤与匹配保持原样。
-            if (isCorruptedLine || isUnidentifiedLine || MapClassLine.IsMatch(line) || MapMetadataLine.IsMatch(line))
+            if (MapCurrencyRestriction.IsMatch(line))
+            {
+                var listed = MapCurrencyNames.Where(currency => currency.Name.IsMatch(line))
+                    .Select(currency => currency.Key);
+                if (allowed is null) allowed = new HashSet<string>(listed, StringComparer.Ordinal);
+                else allowed.IntersectWith(listed);
                 continue;
-            if (line.Length == 0 || line.StartsWith("--------", StringComparison.Ordinal) || line.StartsWith('{'))
-                inBaseBlock = MapBaseHeader.IsMatch(line);
+            }
+            if (MapMetadataLine.IsMatch(line)) continue;
+            if (IsSectionSeparator(line)) inBaseBlock = false;
+            else if (StartsAffixHeader(line)) inBaseBlock = MapBaseHeader.IsMatch(line);
             if (!inBaseBlock) filtered.Add(rawLine);
         }
 
-        var result = ParseEquipment(string.Join('\n', filtered));
-        result.ItemClass = "地图";
         result.Properties = new ReadOnlyDictionary<string, decimal>(properties);
-        result.Tier = tier;
-        result.IsCorrupted = corrupted;
-        result.IsUnidentified = unidentified;
-        result.AllowedCurrencies = allowed?.ToFrozenSet(StringComparer.Ordinal);
-        foreach (var affix in result.ExplicitAffixes)
-        {
-            if (Regex.IsMatch(affix.Header, @"^\{\s*(?:破碎的\s+|Fractured\s+)?(?:前[缀綴]|Prefix\b)", RegexOptions.IgnoreCase)) result.PrefixCount++;
-            else if (Regex.IsMatch(affix.Header, @"^\{\s*(?:破碎的\s+|Fractured\s+)?(?:[后後][缀綴]|Suffix\b)", RegexOptions.IgnoreCase)) result.SuffixCount++;
-        }
-        return result;
+        result.AllowedCurrencies = allowed?.ToFrozenSet(StringComparer.Ordinal) ??
+                                   (nightmare ? FrozenSet<string>.Empty : null);
+        return filtered.ToArray();
     }
 }

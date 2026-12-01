@@ -144,6 +144,7 @@ public enum ItemRarity
 /// </summary>
 public sealed class ItemParseResult
 {
+    internal const string MapClass = "地图";
     private int _headerLineCount;
     private int _recognizedExplicitHeaderCount;
 
@@ -151,6 +152,7 @@ public sealed class ItemParseResult
     /// <summary>名称行（稀有度之后第一段的第一行）；通货即道具名，装备即装备名。</summary>
     public string ItemName { get; set; } = "";
     public string ItemClass { get; set; } = "";
+    internal bool IsMap => ItemClass == MapClass;
     public IReadOnlyDictionary<string, decimal> Properties { get; set; } =
         new System.Collections.ObjectModel.ReadOnlyDictionary<string, decimal>(new Dictionary<string, decimal>());
     public int? Tier { get; set; }
@@ -158,6 +160,7 @@ public sealed class ItemParseResult
     public bool IsUnidentified { get; set; }
     /// <summary>null 表示不限制；空集合表示没有识别出可用通货。</summary>
     public IReadOnlySet<string>? AllowedCurrencies { get; set; }
+    internal string? UnreadableMapProperty { get; set; }
     public int PrefixCount { get; set; }
     public int SuffixCount { get; set; }
     public List<string> MatchLines { get; } = [];

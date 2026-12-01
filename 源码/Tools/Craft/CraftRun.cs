@@ -243,7 +243,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                          $"total={stopwatch.ElapsedMilliseconds}ms, attempts={attempts}, budget={timeoutMs}ms");
         if (!isBaseline) Measurement.SyncFailed();
         throw isBaseline
-            ? new CraftRunException("无法读取物品信息。请检查录制坐标、复制快捷键冲突及运行权限。")
+            ? new CraftRunException(Request.Rules.Mode == CraftMode.Map
+                ? "未读到地图的物品信息。请核对地图坐标、复制快捷键和运行权限。"
+                : "无法读取物品信息。请检查录制坐标、复制快捷键冲突及运行权限。")
             : CreateRuntimeCopyFailure(slot);
     }
 
@@ -293,8 +295,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                     var after = observed.State;
                     var check = CraftStateSync.CheckTransition(step.Operation, before, after, changed, observed.Parsed);
                     var badHeader = IsAffixHeaderIssue(check.Reason);
-                    var corrupted = changed && observed.IsCorrupted;
-                    if (check.Accepted && !corrupted &&
+                    var mapError = Request.Rules.Mode == CraftMode.Map ? GetMapReadError(observed.Parsed) : null;
+                    var incompatible = mapError ?? (changed && observed.IsCorrupted ? "读到已污染物品" : null);
+                    if (check.Accepted && incompatible is null &&
                         (!badHeader || CanProceedWithoutExplicitAffixHeaders(step.Operation, observed, changed)))
                     {
                         if (badHeader)
@@ -317,13 +320,15 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                         stopTrigger = CraftWindowStopTrigger.LegalUnchanged;
                         break;
                     }
-                    if (corrupted)
+                    if (incompatible is not null)
                     {
                         rejectedItem = observed;
                         transitionFailure = null;
-                        lastReason = "读到已污染物品";
+                        lastReason = incompatible;
                         stopTrigger = CraftWindowStopTrigger.IncompatibleItem;
                         acceptedWithoutHeaders = null;
+                        if (mapError is not null && alternatePending && !observed.IsCorrupted && !observed.Parsed.IsUnidentified)
+                            continue;
                         break;
                     }
                     if (badHeader)
@@ -476,7 +481,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
                     segmentStop = CraftStallStopTrigger.RecheckFailed;
                     _environment.Log($"[同步] {step.Label} 补点前复查失败: outcome=IncompatibleItem, reasonCode={issue.Code}, " +
                                      $"attempts=0, elapsed=0ms, reason={issue.Message}");
-                    throw CreateRecoveryItemFailure(step, baseline, issue.Code);
+                    throw CreateRecoveryItemFailure(step, baseline, issue.Code, issue.Message);
                 }
 
                 if (unchangedWindows == CraftStateSync.ReselectAtWindow)
@@ -628,7 +633,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             var check = CraftStateSync.CheckTransition(step.Operation, baseline.State, result.Item.State, textChanged: true);
             return CreateTransitionFailure(baseline, step, check, result.Item, isRecheck: true);
         }
-        return CreateRecoveryItemFailure(step, result.Item, result.ReasonCode);
+        return CreateRecoveryItemFailure(step, result.Item, result.ReasonCode, result.Issue);
     }
 
     private void RequireRecoveryForeground(CraftInputWindow window, CancellationToken token)
@@ -639,8 +644,10 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         token.ThrowIfCancellationRequested();
     }
 
-    private static (string Code, string Message)? RecoveryItemIssue(CraftStep step, CraftItemSnapshot item, bool beforeClick)
+    private (string Code, string Message)? RecoveryItemIssue(CraftStep step, CraftItemSnapshot item, bool beforeClick)
     {
+        if (Request.Rules.Mode == CraftMode.Map && GetMapReadError(item.Parsed) is { } mapError)
+            return ("MapReadError", mapError);
         if (item.IsCorrupted) return ("Corrupted", "当前物品已污染");
         var validRarity = step.Currency switch
         {
@@ -667,8 +674,13 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         return DescribeCurrencyApplicability(currency, item.State.Rarity);
     }
 
-    private static CraftRunException CreateRecoveryItemFailure(CraftStep step, CraftItemSnapshot item, string? reasonCode)
-        => new(reasonCode == "Corrupted" ? CorruptedItemMessage : DescribeCurrencyApplicability(step.Currency!, item.State.Rarity));
+    private static CraftRunException CreateRecoveryItemFailure(CraftStep step, CraftItemSnapshot item, string? reasonCode, string? reason)
+        => new(reasonCode switch
+        {
+            "MapReadError" when reason is not null => reason,
+            "Corrupted" => CorruptedItemMessage,
+            _ => DescribeCurrencyApplicability(step.Currency!, item.State.Rarity),
+        });
 
     private static string DescribeCurrencyApplicability(string currency, ItemRarity rarity)
     {
@@ -685,8 +697,10 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         return $"{Currency.Label(currency)}仅适用于{condition}。{actual}";
     }
 
-    private static CraftRunException CreateRuntimeCopyFailure(string slot)
+    private CraftRunException CreateRuntimeCopyFailure(string slot)
     {
+        if (Request.Rules.Mode == CraftMode.Map)
+            return new("物品读取失败。未读到新复制的地图文本，请核对地图坐标及复制快捷键。");
         var location = slot == CraftSlot.HarvestArea ? "工艺区域" : "物品位置";
         return new($"物品读取失败。请检查{location}及复制快捷键冲突。");
     }
@@ -698,6 +712,9 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
             return CreateRuntimeCopyFailure(step.CopySlot);
         if (window.Same == 1 && window.Different == 0)
             return new CraftRunException("点击后只读到 1 份有效物品文本，内容与点击前相同，无法确认结果。请检查复制快捷键是否冲突。");
+        if (Request.Rules.Mode == CraftMode.Map && observation.RejectedItem is { } map &&
+            GetMapReadError(map.Parsed) is { } mapError)
+            return new CraftRunException(mapError);
         if (observation.RejectedItem is { IsCorrupted: true })
             return new CraftRunException(CorruptedItemMessage);
         if (observation.TransitionFailure is { } failure)
@@ -1110,6 +1127,27 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
     private static bool CanUseMapCurrency(CraftItemSnapshot item, string currency)
         => item.Parsed.AllowedCurrencies is null || item.Parsed.AllowedCurrencies.Contains(currency);
 
+    private static string? GetMapReadError(ItemParseResult parsed)
+    {
+        if (!parsed.IsMap)
+            return parsed.ItemClass.Length == 0
+                ? "读到了物品文本，但无法识别地图类别。请在地图上复制高级物品信息，并检查客户端文本补丁。"
+                : $"读到的物品类别为「{parsed.ItemClass}」。请放入地图并核对录制坐标。";
+        if (parsed.IsCorrupted) return "地图已腐化，无法修改";
+        if (parsed.IsUnidentified) return "请先鉴定地图";
+        if (parsed.Rarity == ItemRarity.Unknown)
+            return "已读取地图，但无法识别地图稀有度。洗地图仅适用于普通及稀有地图，请重新复制地图的高级物品信息。";
+        if (parsed.Rarity is not (ItemRarity.Normal or ItemRarity.Rare))
+            return "洗地图仅适用于普通及稀有地图，请先核对地图稀有度。";
+        if (parsed.UnreadableMapProperty is { } property)
+            return $"已读取地图，但无法识别「{property}」的数值。请检查客户端文本补丁，重新复制地图信息。";
+        if (parsed.AllowedCurrencies is { Count: 0 })
+            return "已读取地图，但无法确认可用通货。请重新复制完整地图信息，并核对地图的通货限制。";
+        if (parsed.Rarity == ItemRarity.Rare && parsed.ExplicitAffixCount == 0)
+            return "已读取稀有地图，但无法识别显式词缀。请手动复制高级物品信息，并核对复制快捷键和客户端文本补丁。";
+        return null;
+    }
+
     // ── Mode 5：洗地图；达标后补满，任何一次崇高破坏目标都按原策略回滚。──
     private async Task MapAsync(CancellationToken token)
     {
@@ -1120,11 +1158,7 @@ internal sealed class CraftRun(ICraftEnvironment environment, CraftRunRequest re
         ReportStatus($"启动洗地图模式（{strategyLabel}），正在检查地图…", force: true);
         var item = await CopyBaselineWithRetryAsync("洗地图", token);
         var parsed = item.Parsed;
-        if (parsed.ItemClass != "地图") throw new CraftRunException("请放入地图");
-        if (parsed.IsCorrupted) throw new CraftRunException("地图已腐化，无法修改");
-        if (parsed.IsUnidentified) throw new CraftRunException("请先鉴定地图");
-        if (parsed.Rarity is not (ItemRarity.Normal or ItemRarity.Rare))
-            throw new CraftRunException("洗地图仅适用于普通及稀有地图，请先核对地图稀有度。");
+        if (GetMapReadError(parsed) is { } mapError) throw new CraftRunException(mapError);
         if ((strategy == MapStrategy.AlchScourExalt || parsed.Rarity == ItemRarity.Normal) &&
             !CanUseMapCurrency(item, Currency.Alchemy))
             throw new CraftRunException("该地图只能使用混沌石修改，请切换策略");

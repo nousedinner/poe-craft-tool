@@ -21,7 +21,6 @@ public static partial class AffixEngine
     {
         // 简繁中文。只兼容元数据字段的字形，匹配正文保持原文，不自动转换用户规则。
         @"^稀\s*有\s*度",
-        @"^物品(?:[类類][别別]|種類)",
         @"^物品等[级級]",
         @"^需求",
         @"^等[级級]",
@@ -37,7 +36,7 @@ public static partial class AffixEngine
         // 通货/可堆叠道具的堆叠数量是元数据，不是物品属性。
         @"^堆[叠疊][数數]量",
         // 英文
-        @"^Rarity", @"^Item Class", @"^Item Level", @"^Requirements", @"^Level",
+        @"^Rarity", @"^Item Level", @"^Requirements", @"^Level",
         @"^Sockets", @"^Quality", @"^Physical Damage", @"^Elemental Damage",
         @"^Fire Damage", @"^Cold Damage", @"^Lightning Damage",
         @"^Critical Strike Chance", @"^Attacks per Second",
@@ -45,16 +44,23 @@ public static partial class AffixEngine
     }.Select(pattern => pattern + @"\s*[:：]")
      // 需求分节可以独占一行；英文旧格式的 Requires / Vendor 值可以直接跟在空格后。
      .Concat(new[] { @"^需求$", @"^Requires(?:\s|[:：]|$)", @"^Vendor(?:\s|[:：]|$)" })
-     .Select(pattern => new Regex(pattern))
+     .Select(pattern => new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
      .ToArray();
 
     // 首次解析时保存固定表达式，避免35条过滤规则反复挤出静态Regex缓存。
     private static readonly Regex ChineseRarity = new(@"^稀\s*有\s*度\s*[:：]\s*(\S+)");
-    private static readonly Regex EnglishRarity = new(@"^Rarity\s*:\s*(\S+)", RegexOptions.IgnoreCase);
-    private const string ChineseAffixKind = @"(?:前[缀綴]|[后後][缀綴])(?:[属屬]性)?(?=\s|[""“])";
-    private static readonly Regex ChineseExplicitHeader = new(@"^\{\s*" + ChineseAffixKind);
-    private static readonly Regex ChineseFracturedHeader = new(@"^\{\s*破碎的\s+" + ChineseAffixKind);
-    private static readonly Regex EnglishFracturedHeader = new(@"^\{\s*Fractured\s+(?:Prefix|Suffix)\s+Modifier\b", RegexOptions.IgnoreCase);
+    private static readonly Regex EnglishRarity = new(@"^Rarity\s*[:：]\s*(\S+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex ItemClassField = new(
+        @"^[^\S\r\n]*(?:物品(?:[类類][别別]|[种種][类類])|Item[^\S\r\n]+Class)[^\S\r\n]*[:：]([^\r\n]*)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private const string AffixDecoration = @"[\s▲▽]*";
+    private const string ChineseAffixEnding = @"(?:[属屬]性|[词詞][缀綴])?";
+    private static readonly Regex ExplicitAffixHeader = new(
+        @"^[{｛]" + AffixDecoration + @"(?:(?<fractured>破碎的|破裂的|Fractured)\s+" + AffixDecoration + @")?" +
+        @"(?:(?<prefix>前[缀綴]" + ChineseAffixEnding + @"|Prefix\s+Modifier)|" +
+        @"[后後][缀綴]" + ChineseAffixEnding + @"|Suffix\s+Modifier)" +
+        @"(?=[\s""“＂「『}｝])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// 解析物品文本为双视图：MatchLines 用于宽松匹配；ExplicitAffixes 用于真实词缀计数。
@@ -62,9 +68,23 @@ public static partial class AffixEngine
     /// 破碎词缀占用真实词缀位是解析层的固有事实，不提供调用方开关。
     /// </summary>
     public static ItemParseResult ParseItem(string clipboardText)
-        => clipboardText.Split('\n').Any(line => MapClassLine.IsMatch(line.Trim()))
-            ? ParseMap(clipboardText)
-            : ParseEquipment(clipboardText);
+    {
+        var text = TrimItemStart(clipboardText);
+        var itemClass = ItemClassField.Match(text).Groups[1].Value.Trim();
+        var result = new ItemParseResult
+        {
+            ItemClass = itemClass is "地图" or "地圖" || itemClass.Equals("Maps", StringComparison.OrdinalIgnoreCase)
+                ? ItemParseResult.MapClass
+                : itemClass,
+        };
+        var lines = text.Split('\n');
+        if (result.IsMap) lines = ExtractMapFields(lines, result);
+        return ParseAffixes(lines, result);
+    }
+
+    internal static bool HasItemClassHeader(string clipboardText) => ItemClassField.IsMatch(TrimItemStart(clipboardText));
+
+    private static string TrimItemStart(string text) => text.TrimStart().TrimStart('\uFEFF').TrimStart();
 
     // 复制组合选择只检查属性头是否存在，完整解析留到比较物品文本之后。
     internal static bool HasAffixHeaderLine(string clipboardText)
@@ -72,18 +92,13 @@ public static partial class AffixEngine
         var text = clipboardText.AsSpan();
         foreach (var line in text.Split('\n'))
         {
-            if (text[line].TrimStart().StartsWith("{", StringComparison.Ordinal)) return true;
+            if (StartsAffixHeader(text[line].TrimStart())) return true;
         }
         return false;
     }
 
-    // 装备解析主体保持 2f363e2 原样；地图先选档，不能改变装备过滤或候选分配。
-    private static ItemParseResult ParseEquipment(string clipboardText)
+    private static ItemParseResult ParseAffixes(string[] rawLines, ItemParseResult result)
     {
-        var result = new ItemParseResult();
-        var rawLines = clipboardText.Split('\n');
-        var matchLinesByIndex = new Dictionary<int, string>();
-
         var rarityLineIndex = -1;
         for (var i = 0; i < rawLines.Length; i++)
         {
@@ -113,42 +128,42 @@ public static partial class AffixEngine
             return result;
         }
 
-        // 匹配视图：保留装备名、基础类型、显式词缀头及描述；过滤元数据和说明注释。
+        var matchLinesByIndex = new Dictionary<int, string>();
         for (var i = 0; i < rawLines.Length; i++)
         {
             var line = rawLines[i].Trim();
-            if (line.Length == 0) continue;
-            if (line.StartsWith("--------")) continue;   // 分段符
-            if (IsSkipped(line)) continue;               // 元数据行
-            if (IsParentheticalNote(line)) continue;      // 机制说明，不是物品词缀
-            result.IsFractured |= line == "分裂之物" || line.Equals("Fractured Item", StringComparison.OrdinalIgnoreCase);
+            if (line.Length == 0 || IsSectionSeparator(line)) continue;
+
+            if (!result.IsMap) ReadStatusMarker(line, result);
+            if (IsSkipped(line) || IsParentheticalNote(line)) continue;
+
             result.MatchLines.Add(line);
             matchLinesByIndex[i] = line;
         }
 
-        // 计数视图：只按明确的前缀/后缀属性头计数，基础词缀/隐式词缀不计入通货规则的 1/2 条判断。
+        // 同一词缀头的分类同时供计数、匹配和通货判定使用。
         var explicitLineIndices = new HashSet<int>();
         var explicitCandidatesByStartIndex = new Dictionary<int, ItemMatchCandidate>();
         for (var i = 0; i < rawLines.Length; i++)
         {
             var header = rawLines[i].Trim();
-            if (!header.StartsWith('{')) continue;
-            var fracturedChinese = ChineseFracturedHeader.IsMatch(header);
-            var recognized = fracturedChinese || IsExplicitAffixHeader(header);
-            result.RecordHeaderLine(recognized);
-            if (!recognized) continue;
-            result.IsFractured |= fracturedChinese || EnglishFracturedHeader.IsMatch(header);
+            if (!StartsAffixHeader(header)) continue;
+            var match = ExplicitAffixHeader.Match(header);
+            result.RecordHeaderLine(match.Success);
+            if (!match.Success) continue;
+            if (match.Groups["prefix"].Success) result.PrefixCount++;
+            else result.SuffixCount++;
+            result.IsFractured |= match.Groups["fractured"].Success;
 
             var affix = new ParsedItemAffix { Header = header };
             explicitLineIndices.Add(i);
             for (var j = i + 1; j < rawLines.Length; j++)
             {
                 var description = rawLines[j].Trim();
-                if (description.Length == 0 || description.StartsWith("--------") || description.StartsWith('{'))
+                if (description.Length == 0 || IsSectionSeparator(description) || StartsAffixHeader(description))
                     break;
-                if (IsSkipped(description) || IsParentheticalNote(description))
-                    continue;
-                affix.DescriptionLines.Add(description);
+                if (!matchLinesByIndex.TryGetValue(j, out var matchedDescription)) continue;
+                affix.DescriptionLines.Add(matchedDescription);
                 explicitLineIndices.Add(j);
             }
             result.ExplicitAffixes.Add(affix);
@@ -194,7 +209,7 @@ public static partial class AffixEngine
         {
             var line = rawLines[i].Trim();
             if (line.Length == 0) continue;
-            if (line.StartsWith("--------")) return "";
+            if (IsSectionSeparator(line)) return "";
             return line;
         }
         return "";
@@ -230,15 +245,18 @@ public static partial class AffixEngine
         };
     }
 
-    private static bool IsExplicitAffixHeader(string line)
+    private static bool StartsAffixHeader(ReadOnlySpan<char> line) => !line.IsEmpty && line[0] is '{' or '｛';
+
+    private static bool IsSectionSeparator(ReadOnlySpan<char> line) => line.Length >= 3 && !line.ContainsAnyExcept('-');
+
+    private static bool ReadStatusMarker(string line, ItemParseResult result)
     {
-        // 前/后缀类型必须紧跟左花括号；繁体描述可以没有“屬性”。
-        // 階層只是头里的附加信息，不要求它出现，也不把基底/附魔头里的前后缀名字误计数。
-        var chinese = ChineseExplicitHeader.IsMatch(line);
-        var english = line.Contains("Modifier", StringComparison.OrdinalIgnoreCase) &&
-                      (line.Contains("Prefix", StringComparison.OrdinalIgnoreCase) ||
-                       line.Contains("Suffix", StringComparison.OrdinalIgnoreCase));
-        return chinese || english;
+        var corrupted = line is "已污染" or "已汙染" or "已腐化" || line.Equals("Corrupted", StringComparison.OrdinalIgnoreCase);
+        var unidentified = line is "未鉴定" or "未鑑定" || line.Equals("Unidentified", StringComparison.OrdinalIgnoreCase);
+        result.IsCorrupted |= corrupted;
+        result.IsUnidentified |= unidentified;
+        result.IsFractured |= line is "分裂之物" or "破裂物品" || line.Equals("Fractured Item", StringComparison.OrdinalIgnoreCase);
+        return corrupted || unidentified;
     }
 
     private static bool IsParentheticalNote(string line)
@@ -247,6 +265,7 @@ public static partial class AffixEngine
 
     private static bool IsSkipped(string line)
     {
+        if (ItemClassField.IsMatch(line)) return true;
         foreach (var pattern in SkipPatterns)
         {
             if (pattern.IsMatch(line)) return true;

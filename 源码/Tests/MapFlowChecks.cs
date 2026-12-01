@@ -40,6 +40,31 @@ internal static class MapFlowChecks
             error: "该地图只能使用混沌石修改，请切换策略", expectedFallbackReads: [0]);
     }
 
+    public static void MapReadFailuresExplainTheFieldAndStopFurtherInput(string directory)
+    {
+        var map = Map("稀有", 4);
+        Run(directory, "地图类别字段缺失", Rules(), [map.Replace("物品类别: 地图", "物品类别:")], [],
+            error: "无法识别地图类别");
+        Run(directory, "地图词缀头缺失", Rules(), [Map("稀有", 0)], [],
+            error: "无法识别显式词缀", expectedFallbackReads: [0]);
+        Run(directory, "地图属性数值损坏", Rules(), [Map("稀有", 4, extra: "物品數量：未知")], [],
+            error: "无法识别「物品數量」的数值");
+        Run(directory, "地图通货限制损坏", Rules(), [Map("稀有", 4, extra: "Modifiable only with unknown currency")], [],
+            error: "无法确认可用通货");
+        Run(directory, "洗图途中读到装备", Rules(MapStrategy.ChaosExalt),
+            [Map("稀有", 4, 80), map.Replace("物品类别: 地图", "物品種類: 手套")], [Currency.Chaos],
+            error: "读到的物品类别为「手套」");
+    }
+
+    public static void TraditionalDecoratedFullMapUsesSharedAffixCounts(string directory)
+    {
+        var fullMap = Map("稀有", 6).Replace("物品类别: 地图", "物品種類：地圖", StringComparison.Ordinal)
+            .Replace("更多通货", "更多通貨", StringComparison.Ordinal)
+            .Replace("前缀属性", "▲ 前綴詞綴", StringComparison.Ordinal)
+            .Replace("后缀属性", "▽ 後綴詞綴", StringComparison.Ordinal);
+        Run(directory, "繁体带符号满词缀地图", Rules(), [fullMap], []);
+    }
+
     public static void MapAlchWhiteFillsTwoExalts(string directory)
         => Run(directory, "A-白图补满", Rules(),
             [Map("普通", 0), Map("稀有", 4), Map("稀有", 5), Map("稀有", 6)],
