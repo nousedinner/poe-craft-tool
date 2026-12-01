@@ -86,6 +86,23 @@ public sealed class ToolHost : IClickerEnvironment, IKeyLoopEnvironment, ICraftE
     /// <summary>背景流动速度；由 SettingsTool 从 host.gradient_speed 恢复。</summary>
     public int GradientSpeed { get; internal set; } = SettingsDefaults.GradientSpeed;
 
+    internal AdminStartupSettings AdminStartup { get; set; }
+
+    internal void SaveAdminStartup(AdminStartupSettings settings)
+    {
+        if (settings == AdminStartup) return;
+        Storage.UpdateSettings(root =>
+        {
+            if (root["host"] is not JsonObject section)
+            {
+                section = new JsonObject();
+                root["host"] = section;
+            }
+            AdminLaunchPolicy.WriteSettings(section, settings);
+        });
+        AdminStartup = settings;
+    }
+
     /// <summary>只更新外观字段；保存成功后再修改内存，避免失败时丢失原状态。</summary>
     internal void SaveGradientSpeed(int speed)
     {

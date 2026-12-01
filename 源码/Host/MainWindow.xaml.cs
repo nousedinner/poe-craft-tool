@@ -1,8 +1,6 @@
 ﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.ComponentModel;
-using System.Diagnostics;
 using ShiKe.Services;
 using ShiKe.Services.Help;
 
@@ -58,34 +56,30 @@ public partial class MainWindow : Window
     {
         if (_elevationOffered || !_offerElevation) return;
         _elevationOffered = true;
-        var elevation = AdminLaunchPolicy.Query();
-        if (!AdminLaunchPolicy.ShouldPrompt(elevation, AdminLaunchPolicy.IsPromptShown(_host.Storage),
-                updateHandoff: false, startupProfile: false)) return;
-        AdminLaunchPolicy.MarkPromptShown(_host.Storage);
+        SaveAdminChoice(alwaysRequestElevation: false);
         var result = ThemedMessageBox.Show(this,
             "拾刻当前不是以管理员身份运行。\n\n" +
             "如果游戏也以管理员身份运行，拾刻可能读不到物品或发不出按键。\n\n" +
-            "点击「确定」将以管理员身份重新启动（随后会出现 Windows 提权确认）；点击「取消」按当前权限继续。",
+            "点击「确定」后，Windows 会请求提权。确认成功后，拾刻会记住你的选择，之后双击时直接请求管理员权限。" +
+            "可在设置中关闭。点击「取消」按当前权限继续。",
             "运行权限", MessageBoxButton.OKCancel, MessageBoxImage.Information, MessageBoxResult.Cancel);
         if (result != MessageBoxResult.OK) return;
-        try
+        if (AdminLaunchPolicy.RelaunchAsAdministrator() is { } message)
         {
-            using var self = Process.GetCurrentProcess();
-            Process.Start(AdminLaunchPolicy.BuildRelaunch(Environment.ProcessPath!, self.Id,
-                self.StartTime.ToUniversalTime().Ticks));
-        }
-        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
-        {
-            StatusText.Text = "已取消提权，继续以普通权限运行";
+            Diag.Log($"[启动] {message}");
+            ReportElevationStatus(message);
             return;
         }
-        catch (Exception error)
-        {
-            ThemedMessageBox.Show(this, "无法以管理员身份重新启动：" + error.Message, "运行权限",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
+        SaveAdminChoice(alwaysRequestElevation: true);
         Application.Current.Shutdown();
+    }
+
+    internal void ReportElevationStatus(string message) => StatusText.Text = message;
+
+    private void SaveAdminChoice(bool alwaysRequestElevation)
+    {
+        try { _host.SaveAdminStartup(new(PromptShown: true, AlwaysRequestElevation: alwaysRequestElevation)); }
+        catch (StorageException error) { Diag.Log($"[启动] 无法保存管理员启动设置: {error.Message}"); }
     }
 
     private void GradientSpeed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> args)

@@ -292,22 +292,36 @@ public sealed class SettingsTool : ITool, IEditableHotkeyProvider, IPassiveTool
         ToolSettingsPersistence.SaveSections(_host!.Storage, [this]);
     }
 
-    private JsonObject CreateHostSection() => new()
+    internal bool AlwaysRequestElevation => _host?.AdminStartup.AlwaysRequestElevation == true;
+
+    internal void SetAlwaysRequestElevation(bool enabled)
     {
-        ["target_process"] = _host?.Foreground.TargetProcess ?? string.Empty,
-        ["auto_detect_poe"] = _host?.AutoDetectPoe ?? SettingsDefaults.AutoDetectPoe,
-        ["gradient_speed"] = _host?.GradientSpeed ?? SettingsDefaults.GradientSpeed,
-        ["hotkeys"] = new JsonObject
+        var host = _host ?? throw new InvalidOperationException("SettingsTool 尚未初始化");
+        host.SaveAdminStartup(new(PromptShown: true, AlwaysRequestElevation: enabled));
+    }
+
+    private JsonObject CreateHostSection()
+    {
+        var section = new JsonObject
         {
-            ["start"] = _craft.HotkeyStart,
-            ["stop"] = _craft.HotkeyStop,
-            ["coordinate"] = _host?.CoordinateHotkey ?? SettingsDefaults.HotkeySetCoord,
-        },
-    };
+            ["target_process"] = _host?.Foreground.TargetProcess ?? string.Empty,
+            ["auto_detect_poe"] = _host?.AutoDetectPoe ?? SettingsDefaults.AutoDetectPoe,
+            ["gradient_speed"] = _host?.GradientSpeed ?? SettingsDefaults.GradientSpeed,
+            ["hotkeys"] = new JsonObject
+            {
+                ["start"] = _craft.HotkeyStart,
+                ["stop"] = _craft.HotkeyStop,
+                ["coordinate"] = _host?.CoordinateHotkey ?? SettingsDefaults.HotkeySetCoord,
+            },
+        };
+        AdminLaunchPolicy.WriteSettings(section, _host?.AdminStartup ?? default);
+        return section;
+    }
 
     public void LoadSettings(JsonElement section)
     {
         if (_host is null) return;
+        _host.AdminStartup = AdminLaunchPolicy.ReadSettings(section);
         _host.GradientSpeed = section.TryGetProperty("gradient_speed", out var speed) &&
             speed.ValueKind == JsonValueKind.Number && speed.TryGetInt32(out var value) && value is >= 0 and <= 5
             ? value : SettingsDefaults.GradientSpeed;

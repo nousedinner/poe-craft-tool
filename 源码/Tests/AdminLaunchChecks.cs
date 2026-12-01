@@ -1,22 +1,29 @@
+using System.Text.Json;
 using ShiKe.Host;
 using ShiKe.Services;
+using ShiKe.Tools.Clicker;
+using ShiKe.Tools.Craft;
+using ShiKe.Tools.Hideout;
+using ShiKe.Tools.KeyLoop;
+using ShiKe.Tools.Settings;
 
 internal static class AdminLaunchChecks
 {
     public static void PolicyMatrixAndHandoff()
     {
-        Require(AdminLaunchPolicy.ShouldPrompt(StartupElevation.StandardUser, promptShown: false,
-            updateHandoff: false, startupProfile: false), "普通权限首次启动应提示一次");
-        Require(!AdminLaunchPolicy.ShouldPrompt(StartupElevation.Administrator, false, false, false),
-            "管理员身份不提示");
-        Require(!AdminLaunchPolicy.ShouldPrompt(StartupElevation.Unknown, false, false, false),
-            "权限未知时不主动提权");
-        Require(!AdminLaunchPolicy.ShouldPrompt(StartupElevation.StandardUser, true, false, false),
-            "已提示过不再重复");
-        Require(!AdminLaunchPolicy.ShouldPrompt(StartupElevation.StandardUser, false, true, false),
-            "更新交接启动不提示");
-        Require(!AdminLaunchPolicy.ShouldPrompt(StartupElevation.StandardUser, false, false, true),
-            "隔离启动不提示");
+        var accepted = new AdminStartupSettings(PromptShown: true, AlwaysRequestElevation: true);
+        Require(AdminLaunchPolicy.GetStartupAction(StartupElevation.StandardUser, default, ordinaryStartup: true) ==
+                AdminStartupAction.Offer, "普通权限首次启动应提示一次");
+        Require(AdminLaunchPolicy.GetStartupAction(StartupElevation.StandardUser, new(true, false), ordinaryStartup: true) ==
+                AdminStartupAction.None, "只记录已提示的旧用户不能推定为同意提权");
+        Require(AdminLaunchPolicy.GetStartupAction(StartupElevation.StandardUser, accepted, ordinaryStartup: true) ==
+                AdminStartupAction.Relaunch, "同意后普通启动应直接请求提权");
+        Require(AdminLaunchPolicy.GetStartupAction(StartupElevation.Administrator, accepted, ordinaryStartup: true) ==
+                AdminStartupAction.None, "管理员实例不重复提权");
+        Require(AdminLaunchPolicy.GetStartupAction(StartupElevation.Unknown, accepted, ordinaryStartup: true) ==
+                AdminStartupAction.None, "权限未知时不主动提权");
+        Require(AdminLaunchPolicy.GetStartupAction(StartupElevation.StandardUser, accepted, ordinaryStartup: false) ==
+                AdminStartupAction.None, "更新、诊断及提权交接启动均不重复提权");
 
         const int processId = 4321;
         const long ticks = 638000000000000000;
@@ -39,13 +46,51 @@ internal static class AdminLaunchChecks
     public static void PromptStatePersistsOnce(string directory)
     {
         var storage = new StorageService(directory);
-        Require(!AdminLaunchPolicy.IsPromptShown(storage), "默认状态应为未提示");
-        AdminLaunchPolicy.MarkPromptShown(storage);
-        Require(AdminLaunchPolicy.IsPromptShown(storage), "提示后必须能读回已提示状态");
-        Require(storage.LoadSettings()["host"]?["admin_prompt_shown"]?.GetValue<bool>() == true,
-            "提示状态应写入 settings.json 的 host 段");
-        var reopened = new StorageService(directory);
-        Require(AdminLaunchPolicy.IsPromptShown(reopened), "重新启动读取同一配置仍为已提示");
+        var registry = new ToolRegistry();
+        var tool = new SettingsTool(new CraftTool(), new ClickerTool(), new KeyLoopTool(), new HideoutTool());
+        registry.Register(tool);
+        var host = new ToolHost(registry, storage);
+        try
+        {
+            tool.Initialize(host);
+            Require(host.AdminStartup == default, "首次默认状态");
+            host.Foreground.TargetProcess = "configuration-test.exe";
+            host.SaveAdminStartup(new(true, false));
+            ToolSettingsPersistence.SaveSections(storage, [tool]);
+            Require(ReadFromDisk() == new AdminStartupSettings(true, false), "退出保存不能丢失已提示状态");
+
+            host.SaveAdminStartup(new(true, true));
+            ToolSettingsPersistence.SaveSections(storage, [tool]);
+            Require(ReadFromDisk() == new AdminStartupSettings(true, true), "退出保存必须保留同意记录");
+            Require(storage.LoadSettings()["host"]?["target_process"]?.GetValue<string>() == "configuration-test.exe",
+                "提权偏好不能覆盖其他宿主设置");
+
+            tool.LoadSettings(JsonSerializer.SerializeToElement(storage.LoadSettings()["host"]));
+            Require(tool.AlwaysRequestElevation, "重新开机可读回提权偏好");
+            storage.ReadOnlyForUpdateValidation = true;
+            try
+            {
+                tool.SetAlwaysRequestElevation(false);
+                throw new InvalidOperationException("只读阶段不应保存管理员启动偏好");
+            }
+            catch (StorageException) { }
+            Require(tool.AlwaysRequestElevation && ReadFromDisk().AlwaysRequestElevation, "保存失败应保留此前偏好");
+            storage.ReadOnlyForUpdateValidation = false;
+
+            tool.SetAlwaysRequestElevation(false);
+            ToolSettingsPersistence.SaveSections(storage, [tool]);
+            Require(ReadFromDisk() == new AdminStartupSettings(true, false), "关闭后保持普通启动");
+        }
+        finally
+        {
+            host.Foreground.Dispose();
+            host.Network.Dispose();
+            host.Sound.Dispose();
+            host.Notification.Dispose();
+        }
+
+        AdminStartupSettings ReadFromDisk()
+            => AdminLaunchPolicy.ReadSettings(JsonSerializer.SerializeToElement(new StorageService(directory).LoadSettings()["host"]));
     }
 
     private static void Require(bool condition, string message)

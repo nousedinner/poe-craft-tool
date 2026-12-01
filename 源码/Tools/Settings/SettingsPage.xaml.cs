@@ -126,6 +126,7 @@ public partial class SettingsPage : UserControl
             }
 
             AutoDetectCheck.IsChecked = draft.AutoDetectPoe;
+            AdminStartupCheck.IsChecked = _tool.AlwaysRequestElevation;
             CraftSoundCheck.IsChecked = draft.CraftSoundEnabled;
             CraftPopupCheck.IsChecked = draft.CraftPopupEnabled;
             ClickerNotificationCheck.IsChecked = draft.ClickerNotificationsEnabled;
@@ -364,6 +365,23 @@ public partial class SettingsPage : UserControl
         {
             RefreshFromTool(refreshLists: false);
             ShowFailureDialog(result.Message);
+        }
+    }
+
+    private void AdminStartup_Click(object sender, RoutedEventArgs e)
+    {
+        CancelCapture();
+        var enabled = AdminStartupCheck.IsChecked == true;
+        try
+        {
+            _tool.SetAlwaysRequestElevation(enabled);
+            ShowResult(enabled ? "下次启动将请求管理员权限" : "已关闭自动提权", success: true);
+        }
+        catch (StorageException error)
+        {
+            AdminStartupCheck.IsChecked = _tool.AlwaysRequestElevation;
+            ShowResult(error.Message, success: false);
+            ShowFailureDialog(error.Message);
         }
     }
 

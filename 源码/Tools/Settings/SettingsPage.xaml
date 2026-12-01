@@ -51,6 +51,13 @@
                                     <ToggleButton x:Name="AutoDetectCheck" Grid.Column="1" Style="{StaticResource ModernSwitchStyle}" VerticalAlignment="Center"
                                                   Checked="RealtimeSetting_Changed" Unchecked="RealtimeSetting_Changed"/>
                                 </Grid>
+                                <Grid Height="32">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="以管理员身份启动" Style="{StaticResource SettingLabel}"/>
+                                    <ToggleButton x:Name="AdminStartupCheck" Grid.Column="1" Style="{StaticResource ModernSwitchStyle}" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="以管理员身份启动" Click="AdminStartup_Click"
+                                                  ToolTip="以后双击拾刻时直接向 Windows 请求管理员权限"/>
+                                </Grid>
                         <Border BorderBrush="{StaticResource CardBorder}" BorderThickness="0,1,0,0" Padding="0,16,0,0" Margin="0,14,0,0">
                             <StackPanel>
                                 <TextBlock Text="声音与通知" Style="{StaticResource SectionTitle}"/>

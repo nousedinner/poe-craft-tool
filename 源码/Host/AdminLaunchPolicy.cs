@@ -1,10 +1,16 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Security.Principal;
-using ShiKe.Services;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ShiKe.Host;
 
 internal enum StartupElevation { Administrator, StandardUser, Unknown }
+
+internal enum AdminStartupAction { None, Offer, Relaunch }
+
+internal readonly record struct AdminStartupSettings(bool PromptShown, bool AlwaysRequestElevation);
 
 internal readonly record struct ElevationHandoff(int ProcessId, long StartTimeUtcTicks);
 
@@ -13,6 +19,7 @@ internal static class AdminLaunchPolicy
 {
     internal const string RestartArgument = "--elevated-restart";
     private const string PromptKey = "admin_prompt_shown";
+    private const string AutoLaunchKey = "admin_launch_enabled";
 
     internal static StartupElevation Query()
     {
@@ -30,34 +37,24 @@ internal static class AdminLaunchPolicy
         }
     }
 
-    internal static bool ShouldPrompt(StartupElevation elevation, bool promptShown, bool updateHandoff, bool startupProfile)
-        => elevation == StartupElevation.StandardUser && !promptShown && !updateHandoff && !startupProfile;
-
-    internal static bool IsPromptShown(StorageService storage)
+    internal static AdminStartupAction GetStartupAction(StartupElevation elevation, AdminStartupSettings settings,
+        bool ordinaryStartup)
     {
-        try { return storage.LoadSettings()["host"]?[PromptKey]?.GetValue<bool>() == true; }
-        catch (Exception) { return false; }
+        if (!ordinaryStartup || elevation != StartupElevation.StandardUser) return AdminStartupAction.None;
+        if (settings.AlwaysRequestElevation) return AdminStartupAction.Relaunch;
+        return settings.PromptShown ? AdminStartupAction.None : AdminStartupAction.Offer;
     }
 
-    internal static void MarkPromptShown(StorageService storage)
+    internal static AdminStartupSettings ReadSettings(JsonElement section) => new(
+        ReadFlag(section, PromptKey), ReadFlag(section, AutoLaunchKey));
+
+    private static bool ReadFlag(JsonElement section, string key) => section.ValueKind == JsonValueKind.Object &&
+        section.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
+
+    internal static void WriteSettings(JsonObject section, AdminStartupSettings settings)
     {
-        try
-        {
-            storage.UpdateSettings(root =>
-            {
-                if (root["host"] is not System.Text.Json.Nodes.JsonObject host)
-                {
-                    host = new System.Text.Json.Nodes.JsonObject();
-                    root["host"] = host;
-                }
-                host[PromptKey] = true;
-            });
-        }
-        catch (Exception error)
-        {
-            // 写入失败只影响下次是否再提示，不能挡住本次启动。
-            Diag.Log($"[启动] 无法保存权限提示状态: {error.Message}");
-        }
+        section[PromptKey] = settings.PromptShown;
+        section[AutoLaunchKey] = settings.AlwaysRequestElevation;
     }
 
     internal static ProcessStartInfo BuildRelaunch(string executablePath, int processId, long startTimeUtcTicks)
@@ -66,6 +63,26 @@ internal static class AdminLaunchPolicy
         start.ArgumentList.Add(RestartArgument);
         start.ArgumentList.Add($"{processId}:{startTimeUtcTicks}");
         return start;
+    }
+
+    /// <summary>启动成功时由调用方释放旧实例，失败时当前实例可按普通权限继续。</summary>
+    internal static string? RelaunchAsAdministrator()
+    {
+        try
+        {
+            using var self = Process.GetCurrentProcess();
+            using var elevated = Process.Start(BuildRelaunch(Environment.ProcessPath!, self.Id,
+                self.StartTime.ToUniversalTime().Ticks));
+            return elevated is null ? "无法以管理员身份重新启动。已按当前权限继续运行。" : null;
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            return "已取消提权，继续以普通权限运行";
+        }
+        catch (Exception error)
+        {
+            return $"无法以管理员身份重新启动。已按当前权限继续运行。{error.Message}";
+        }
     }
 
     internal static bool TryReadHandoff(string[] args, out ElevationHandoff handoff)

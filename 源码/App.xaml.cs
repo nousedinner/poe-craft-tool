@@ -70,7 +70,8 @@ public partial class App : Application
         _startup.Mark("进入启动函数");
 
         // 提权重启：新实例先等旧实例退出，再抢单实例锁，避免父进程仍持锁导致误判“已在运行”。
-        if (AdminLaunchPolicy.TryReadHandoff(e.Args, out var elevationHandoff))
+        var isElevationHandoff = AdminLaunchPolicy.TryReadHandoff(e.Args, out var elevationHandoff);
+        if (isElevationHandoff)
             AdminLaunchPolicy.WaitForPreviousExit(elevationHandoff, TimeSpan.FromSeconds(5));
 
         if (!TryAcquireSingleInstance())
@@ -147,8 +148,25 @@ public partial class App : Application
         }
         MarkStartup("工具初始化与设置加载完成");
 
+        var ordinaryStartup = _updateStartup is null && _updateAcceptance is null &&
+                              !_startupProfile && !_startupLifecycleCheck && !isElevationHandoff;
+        var adminAction = ordinaryStartup
+            ? AdminLaunchPolicy.GetStartupAction(AdminLaunchPolicy.Query(), _host.AdminStartup, ordinaryStartup)
+            : AdminStartupAction.None;
+        string? elevationMessage = null;
+        if (adminAction == AdminStartupAction.Relaunch)
+        {
+            elevationMessage = AdminLaunchPolicy.RelaunchAsAdministrator();
+            if (elevationMessage is null)
+            {
+                Shutdown();
+                return;
+            }
+            Diag.Log($"[启动] {elevationMessage}");
+        }
+
         _mainWindow = new MainWindow(registry, _host,
-            offerElevation: _updateAcceptance is null && !_startupProfile);
+            offerElevation: adminAction == AdminStartupAction.Offer);
         if (_updateStartup is { IsRollback: false } || _updateAcceptance is not null) _mainWindow.IsEnabled = false;
         _mainWindow.ContentRendered += OnMainWindowFirstRender;
         if (_startupProfile || _updateAcceptance is not null) _mainWindow.ShowActivated = false;
@@ -176,6 +194,7 @@ public partial class App : Application
             return;
         }
         _mainWindow.Show();
+        if (elevationMessage is not null) _mainWindow.ReportElevationStatus(elevationMessage);
         MarkStartup("Show 返回");
 
         // 热键统一注册（需要窗口句柄）
