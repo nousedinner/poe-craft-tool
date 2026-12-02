@@ -55,8 +55,10 @@ public static partial class AffixEngine
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private const string AffixDecoration = @"[\s▲▽]*";
     private const string ChineseAffixEnding = @"(?:[属屬]性|[词詞][缀綴])?";
+    // 「仅限稀有」是前后缀类型前的修饰标记，带此标记的词缀仍占正常词缀位。
     private static readonly Regex ExplicitAffixHeader = new(
-        @"^[{｛]" + AffixDecoration + @"(?:(?<fractured>破碎的|破裂的|Fractured)\s+" + AffixDecoration + @")?" +
+        @"^[{｛]" + AffixDecoration +
+        @"(?:(?:(?<fractured>破碎的|破裂的|Fractured)|[仅僅]限稀有)\s+" + AffixDecoration + @")?" +
         @"(?:(?<prefix>前[缀綴]" + ChineseAffixEnding + @"|Prefix\s+Modifier)|" +
         @"[后後][缀綴]" + ChineseAffixEnding + @"|Suffix\s+Modifier)" +
         @"(?=[\s""“＂「『}｝])",

@@ -118,6 +118,31 @@ internal static class MapBatchChecks
             "存仓应与整包完成共用一次提示");
     }
 
+    internal static void FullRareOnlyMapsStashWithoutExaltAndContinue(string directory)
+    {
+        var first = ItemParsingChecks.ReadMapFixtureText("rare-only-t16-three");
+        var second = ItemParsingChecks.ReadMapFixtureText("rare-only-t16-zarokh");
+        var environment = new CraftTestEnvironment(directory);
+        environment.CopyReply = (_, _) =>
+        {
+            var point = environment.CopyPositions[^1];
+            if (environment.StashTargets.Contains(point)) return null;
+            if (point == Cells[32]) return first;
+            return point == Cells[33] ? second : NonMap;
+        };
+        var rules = new CraftRules { Mode = CraftMode.Map };
+        rules.Map.Groups[0].Properties.Add(new PropertyRequirement { Key = "more_maps", Min = 35 });
+
+        var reason = Run(environment, stashMaps: true, useExalt: true, rules: rules);
+        Require(reason.StartsWith("整包遍历完成", StringComparison.Ordinal) &&
+                reason.Contains("存仓复查通过 2 张", StringComparison.Ordinal),
+            $"已满词缀地图应完成整包并存仓，实际：{reason}");
+        Require(environment.Selections.Count == 0 && environment.Clicks.Count == 0 &&
+                environment.StashTargets.SequenceEqual(Cells.Skip(32).Take(2)) &&
+                environment.CopyPositions.Distinct().SequenceEqual(Cells),
+            "两张地图不应尝试崇高，存仓后应继续读取后续格");
+    }
+
     internal static void StopsWhenTransferOrCurrencyResultIsUnconfirmed(string directory)
     {
         foreach (var reply in new[] { ReadyMap, "非物品的新剪贴板内容" })
@@ -195,7 +220,7 @@ internal static class MapBatchChecks
     }
 
     private static string Run(CraftTestEnvironment environment, bool stashMaps, bool batchMaps = true,
-        Action? runClaimed = null, Action<CraftEngine>? wire = null, bool useExalt = false)
+        Action? runClaimed = null, Action<CraftEngine>? wire = null, bool useExalt = false, CraftRules? rules = null)
     {
         var engine = new CraftEngine(environment, null, environment.ReleaseAllKeysAsync, runClaimed: runClaimed);
         var stopped = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -204,10 +229,11 @@ internal static class MapBatchChecks
         try
         {
             var coordinates = new Dictionary<string, Point>(Coordinates) { [CraftSlot.Item] = new(100, 200) };
+            rules ??= Rules();
             if (batchMaps)
-                engine.StartMapBatch(Rules(), coordinates, 10, true, true, "fixture", 10, useExalt, stashMaps);
+                engine.StartMapBatch(rules, coordinates, 10, true, true, "fixture", 10, useExalt, stashMaps);
             else
-                engine.Start(Rules(), coordinates, 10, true, true, "fixture", 10, false, useExalt);
+                engine.Start(rules, coordinates, 10, true, true, "fixture", 10, false, useExalt);
             return stopped.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
         }
         finally { Require(engine.Shutdown(TimeSpan.FromSeconds(2)), "整包引擎应能完成清理"); }

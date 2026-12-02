@@ -95,6 +95,18 @@ internal static class MapFlowChecks
             Run(directory, "满6条-" + strategy, Rules(strategy), [Map("稀有", 6)], []);
     }
 
+    public static void MapExaltConfirmsAnAddedRareOnlySuffix(string directory)
+    {
+        var sixAffixes = ItemParsingChecks.ReadMapFixtureText("rare-only-t16-ghorr");
+        var suffixStart = sixAffixes.IndexOf("{ 仅限稀有", StringComparison.Ordinal);
+        var nextSection = sixAffixes.IndexOf("--------", suffixStart, StringComparison.Ordinal);
+        var fiveAffixes = sixAffixes.Remove(suffixStart, nextSection - suffixStart);
+
+        foreach (var strategy in Enum.GetValues<MapStrategy>())
+            Run(directory, "新增特殊后缀-" + strategy, Rules(strategy, "more_maps", 35),
+                [fiveAffixes, sixAffixes], [Currency.Exalted], expectedCopies: 2);
+    }
+
     public static void MapUseExaltFalseCompletesAtFourAffixes(string directory)
     {
         foreach (var strategy in Enum.GetValues<MapStrategy>())
@@ -251,12 +263,13 @@ internal static class MapFlowChecks
             "仅记录首个缺口和最终命中，保留策略、命中组、各组缺口、属性实际值及前后缀");
     }
 
-    private static CraftRules Rules(MapStrategy strategy = MapStrategy.AlchScourExalt)
+    private static CraftRules Rules(MapStrategy strategy = MapStrategy.AlchScourExalt,
+        string property = "more_currency", decimal minimum = 90)
     {
         var rules = new CraftRules { Mode = CraftMode.Map, Map = { Strategy = strategy } };
         rules.Map.Groups.Clear();
         var group = new GoalGroup();
-        group.Properties.Add(new PropertyRequirement { Key = "more_currency", Min = 90 });
+        group.Properties.Add(new PropertyRequirement { Key = property, Min = minimum });
         rules.Map.Groups.Add(group);
         return rules;
     }

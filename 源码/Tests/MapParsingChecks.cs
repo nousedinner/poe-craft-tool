@@ -174,7 +174,7 @@ internal static partial class ItemParsingChecks
     public static void MapRealSamplesParseExpectedFacts()
     {
         var samples = ReadCraftFixture("maps")["cases"]!.AsArray();
-        Equal(6, samples.Count, "必须验收全部六份真实地图原文");
+        Equal(10, samples.Count, "必须验收全部十份真实地图原文");
         foreach (var sample in samples)
         {
             var id = sample!["id"]!.GetValue<string>();
@@ -201,6 +201,27 @@ internal static partial class ItemParsingChecks
                     $"{id} 限制通货须恰为混沌石、瓦尔宝珠、雾魇宝珠和钉子");
             else Require(parsed.AllowedCurrencies is null, $"{id} 不应限制通货");
             Console.WriteLine($"INFO 地图真实样本 {id}：属性、前后缀、腐化、未鉴定、通货和阶级全部符合夹具");
+        }
+    }
+
+    internal static string ReadMapFixtureText(string id)
+        => ReadCraftFixture("maps")["cases"]!.AsArray()
+            .Single(sample => sample!["id"]!.GetValue<string>() == id)!["text"]!.GetValue<string>();
+
+    public static void RareOnlyMapSuffixMatchesAsOneAffix()
+    {
+        var simple = ReadMapFixtureText("rare-only-t16-ghorr");
+        var traditionalHeader = simple.Replace("{ 仅限稀有 后缀属性", "{ ▽ 僅限稀有 後綴屬性", StringComparison.Ordinal);
+        foreach (var text in new[] { simple, traditionalHeader })
+        {
+            var parsed = AffixEngine.ParseItem(text);
+            var rules = Rules("咕尔之");
+            rules.PrimaryAffixes.Add(new AffixRule { Text = "咕尔唤魂者" });
+            Equal(1, AffixEngine.CheckAffixes(parsed, rules).PrimaryHits, "特殊后缀的名称和正文应共享同一个命中");
+            Equal(3, parsed.SuffixCount, "简繁体特殊后缀均应占用后缀位");
+            Require(!parsed.IsFractured, "仅限稀有标记不能算作破碎");
+            rules.ExcludeAffixes.Add(new AffixRule { Text = "咕尔唤魂者" });
+            Require(AffixEngine.CheckAffixes(parsed, rules).HasExclude, "特殊后缀仍参与排除词缀");
         }
     }
 
