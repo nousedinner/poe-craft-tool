@@ -24,6 +24,7 @@ public enum CraftTransitionReason
     MissingAdvancedAffixHeaders,
     NoRecognizedExplicitAffixHeaders,
     AffixCountMismatch,
+    FracturedAffixMismatch,
 }
 
 /// <summary>通货转换校验结果与观测证据。改造和蜕变通过时也可带有词缀头证据。</summary>
@@ -79,7 +80,8 @@ public static class CraftStateSync
     /// <summary>符合条件的破碎蓝装使用改造石后，两次有效复制相同即可判定词缀。</summary>
     internal static bool CanAcceptUnchangedAlteration(CraftMode mode, CraftCurrencyOperation operation,
         CraftItemSnapshot item)
-        => mode is CraftMode.Single or CraftMode.AltAug && operation == CraftCurrencyOperation.Alteration &&
+        => mode is CraftMode.Single or CraftMode.AltAug or CraftMode.AltAugRegal &&
+           operation == CraftCurrencyOperation.Alteration &&
            item.State is { Rarity: ItemRarity.Magic, ExplicitAffixCount: 1 or 2 } &&
            item.Parsed.IsFractured && !item.IsCorrupted;
 
@@ -89,10 +91,22 @@ public static class CraftStateSync
     /// </summary>
     public static CraftTransitionCheck CheckTransition(CraftCurrencyOperation operation,
         CraftItemState before, CraftItemState after, bool textChanged, ItemParseResult? observed = null)
+        => CheckTransition(operation, before, after, textChanged, observed, fracturedBefore: null);
+
+    internal static CraftTransitionCheck CheckTransition(CraftMode mode, CraftCurrencyOperation operation,
+        CraftItemSnapshot before, CraftItemSnapshot after, bool textChanged)
+        => CheckTransition(operation, before.State, after.State, textChanged, after.Parsed,
+            mode == CraftMode.AltAugRegal && before.Parsed.IsFractured ? before.Parsed : null);
+
+    private static CraftTransitionCheck CheckTransition(CraftCurrencyOperation operation,
+        CraftItemState before, CraftItemState after, bool textChanged, ItemParseResult? observed,
+        ItemParseResult? fracturedBefore)
     {
+        var fracturedScouring = operation == CraftCurrencyOperation.Scouring && fracturedBefore is not null;
         var expectedRarity = operation switch
         {
             CraftCurrencyOperation.Alteration or CraftCurrencyOperation.Augmentation or CraftCurrencyOperation.Transmutation => ItemRarity.Magic,
+            CraftCurrencyOperation.Scouring when fracturedScouring => ItemRarity.Magic,
             CraftCurrencyOperation.Scouring => ItemRarity.Normal,
             CraftCurrencyOperation.Alchemy or CraftCurrencyOperation.Regal or CraftCurrencyOperation.Exalted => ItemRarity.Rare,
             _ => ItemRarity.Unknown,
@@ -107,12 +121,17 @@ public static class CraftStateSync
             operation is CraftCurrencyOperation.Alteration or CraftCurrencyOperation.Augmentation or CraftCurrencyOperation.Transmutation)
             headerIssue = CraftDecisions.GetAffixHeaderIssue(observed);
 
-        if (!MatchesBeforeRarity(operation, before.Rarity) || !afterRarityMatches)
+        var beforeRarityMatches = fracturedScouring ? before.Rarity == ItemRarity.Rare : MatchesBeforeRarity(operation, before.Rarity);
+        if (!beforeRarityMatches || !afterRarityMatches)
             return Result(false, headerIssue != CraftTransitionReason.None ? headerIssue : CraftTransitionReason.RarityMismatch);
+
+        if (fracturedBefore is not null && (observed is null || !HasSameFracturedAffixes(fracturedBefore, observed)))
+            return Result(false, CraftTransitionReason.FracturedAffixMismatch);
 
         var countMatches = operation switch
         {
             CraftCurrencyOperation.Augmentation => before.ExplicitAffixCount == 1 && after.ExplicitAffixCount == 2,
+            CraftCurrencyOperation.Scouring when fracturedScouring => observed!.ExplicitAffixes.All(affix => affix.IsFractured),
             CraftCurrencyOperation.Scouring => after.ExplicitAffixCount == 0,
             CraftCurrencyOperation.Alchemy => after.ExplicitAffixCount > 0,
             CraftCurrencyOperation.Regal or CraftCurrencyOperation.Exalted =>
@@ -126,6 +145,15 @@ public static class CraftStateSync
         CraftTransitionCheck Result(bool accepted, CraftTransitionReason reason)
             => new(accepted, reason, expectedRarity, after.Rarity,
                 observed?.HeaderLineCount ?? 0, observed?.RecognizedExplicitHeaderCount ?? 0);
+    }
+
+    private static bool HasSameFracturedAffixes(ItemParseResult before, ItemParseResult after)
+    {
+        var expected = FracturedTexts(before).ToArray();
+        return expected.Length > 0 && expected.SequenceEqual(FracturedTexts(after), StringComparer.Ordinal);
+
+        static IEnumerable<string> FracturedTexts(ItemParseResult item)
+            => item.ExplicitAffixes.Where(affix => affix.IsFractured).Select(affix => affix.SearchText).Order(StringComparer.Ordinal);
     }
 
     internal static string NormalizeItemText(string text)

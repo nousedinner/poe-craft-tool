@@ -46,7 +46,7 @@ internal static class StopDiagnostics
             pendingScreenshot = TrySaveScreen(path + ".png", snapshot.Cursor, environment);
 
             var (recheck, recheckDetails) = await RecheckAsync(environment, window, (int)itemPoint.X, (int)itemPoint.Y,
-                baseline, operation, parseItem, token);
+                request.Rules.Mode, baseline, operation, parseItem, token);
             var report = new
             {
                 schemaVersion = 1, kind = Kind, build = Build, runId = request.Id,
@@ -85,7 +85,7 @@ internal static class StopDiagnostics
     }
 
     private static async Task<(string Status, object? Details)> RecheckAsync(ICraftEnvironment environment,
-        CraftInputWindow window, int x, int y, CraftItemSnapshot baseline, CraftCurrencyOperation operation,
+        CraftInputWindow window, int x, int y, CraftMode mode, CraftItemSnapshot baseline, CraftCurrencyOperation operation,
         Func<string, CraftItemSnapshot> parseItem, CancellationToken token)
     {
         DesktopSnapshot? snapshot = null;
@@ -111,7 +111,7 @@ internal static class StopDiagnostics
             var changed = baseline.HasChangedTo(text);
             var observed = ClipboardHelper.IsItemText(text) ? parseItem(text) : null;
             CraftTransitionCheck? transition = observed is null ? null :
-                CraftStateSync.CheckTransition(operation, baseline.State, observed.State, changed, observed.Parsed);
+                CraftStateSync.CheckTransition(mode, operation, baseline, observed, changed);
             var details = new
             {
                 snapshot, sequenceBeforeCopy, sequenceAfterCopy, textLength = text.Length,

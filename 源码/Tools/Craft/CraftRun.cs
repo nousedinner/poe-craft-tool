@@ -301,7 +301,7 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
                     }
                     var observed = changed ? CreateItemSnapshot(candidate) : baseline;
                     var after = observed.State;
-                    var check = CraftStateSync.CheckTransition(step.Operation, before, after, changed, observed.Parsed);
+                    var check = CraftStateSync.CheckTransition(Request.Rules.Mode, step.Operation, baseline, observed, changed);
                     var badHeader = IsAffixHeaderIssue(check.Reason);
                     var mapError = Request.Rules.Mode == CraftMode.Map ? GetMapReadError(observed.Parsed) : null;
                     var incompatible = mapError ?? (changed && observed.IsCorrupted ? "读到已污染物品" : null);
@@ -614,7 +614,7 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
             var item = changed ? CreateItemSnapshot(candidate) : baseline;
             if (RecoveryItemIssue(step, item, beforeClick: !changed) is { } issue)
                 return new(item, changed, issue.Message, issue.Code);
-            var check = CraftStateSync.CheckTransition(step.Operation, baseline.State, item.State, changed, item.Parsed);
+            var check = CraftStateSync.CheckTransition(Request.Rules.Mode, step.Operation, baseline, item, changed);
             var headerIssue = check.Reason;
             if (step.Currency is not (null or Currency.Custom) && item.Parsed.Rarity is ItemRarity.Magic or ItemRarity.Rare)
                 headerIssue = CraftDecisions.GetAffixHeaderIssue(item.Parsed);
@@ -640,7 +640,7 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
         // 复查本身已拒绝这份文本。变化后的稀有度提示使用该通货的转换期望。
         if (result is { Changed: true, ReasonCode: "RarityMismatch" } && step.Operation != CraftCurrencyOperation.AnyChange)
         {
-            var check = CraftStateSync.CheckTransition(step.Operation, baseline.State, result.Item.State, textChanged: true);
+            var check = CraftStateSync.CheckTransition(Request.Rules.Mode, step.Operation, baseline, result.Item, textChanged: true);
             return CreateTransitionFailure(baseline, step, check, result.Item, isRecheck: true);
         }
         return CreateRecoveryItemFailure(step, result.Item, result.ReasonCode, result.Issue);
@@ -760,12 +760,15 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
         }
         if (check.Reason == CraftTransitionReason.RarityMismatch)
             return new CraftRunException($"{label}后应读到{RarityLabel(check.ExpectedRarity)}物品，实际为{RarityLabel(check.ActualRarity)}。请核对物品与通货。");
+        if (check.Reason == CraftTransitionReason.FracturedAffixMismatch)
+            return new CraftRunException($"{label}后无法确认原有的破碎词缀。请核对装备位置和完整词缀文本。");
         if (check.Reason == CraftTransitionReason.AffixCountMismatch)
         {
             var expected = step.Operation switch
             {
                 CraftCurrencyOperation.Augmentation => "从 1 条增至 2 条",
                 CraftCurrencyOperation.Regal or CraftCurrencyOperation.Exalted => "增加 1 条",
+                CraftCurrencyOperation.Scouring when check.ExpectedRarity == ItemRarity.Magic => "只保留原有的破碎词缀",
                 CraftCurrencyOperation.Scouring => "为 0 条",
                 CraftCurrencyOperation.Alchemy => "非 0 条",
                 _ => null,
@@ -1374,13 +1377,25 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
 
         var initialItem = item.Parsed;
         var startDecision = CraftDecisions.BeforeMode3(initialItem.Rarity);
-        _environment.Log($"[引擎] Mode3 初始预检: rarity={initialItem.Rarity}, decision={startDecision}, " +
-                         $"affixes={initialItem.ExplicitAffixCount}");
         if (startDecision == FlowRoute.Stop)
             throw new CraftRunException("改造＋增幅＋富豪仅适用于普通、魔法及稀有物品。");
-        if (startDecision == FlowRoute.Next(Currency.Scouring))
+
+        if (initialItem.IsFractured)
         {
-            ReportStatus("当前为魔法/稀有物品，先重铸为普通物品...", force: true);
+            if (CraftDecisions.GetMode3FracturedItemIssue(initialItem, Request.Rules.ExcludeAffixes) is { } issue)
+                throw new CraftRunException(issue);
+        }
+        else if (!CraftEngine.HasCoordinate(Request.Coordinates, Currency.Transmutation))
+            throw new CraftRunException("请先在洗词缀页录制「蜕变石」的坐标。");
+
+        var needsScouring = initialItem.IsFractured
+            ? initialItem.Rarity == ItemRarity.Rare : startDecision == FlowRoute.Next(Currency.Scouring);
+        _environment.Log($"[引擎] Mode3 初始预检: rarity={initialItem.Rarity}, fractured={initialItem.IsFractured}, " +
+                         $"scouring={needsScouring}, affixes={initialItem.ExplicitAffixCount}");
+        if (needsScouring)
+        {
+            ReportStatus(initialItem.IsFractured ? "当前为稀有破碎装备，先重铸为魔法物品..."
+                : "当前为魔法/稀有物品，先重铸为普通物品...", force: true);
             item = await UseMode3CurrencyOnceAsync(Currency.Scouring, CraftCurrencyOperation.Scouring, item, token,
                 label: "重铸石（启动预处理）");
         }
@@ -1389,23 +1404,28 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
         {
             token.ThrowIfCancellationRequested();
             await AwaitForegroundAsync(token);
-            item = await UseMode3CurrencyOnceAsync(Currency.Transmutation, CraftCurrencyOperation.Transmutation, item, token);
+            var stage = "魔法阶段";
+            if (item.Parsed.Rarity == ItemRarity.Normal)
+            {
+                item = await UseMode3CurrencyOnceAsync(Currency.Transmutation, CraftCurrencyOperation.Transmutation, item, token);
+                stage = "蜕变后";
+            }
 
-            // 蜕变直出的词缀先判定，再决定改造、增幅或富豪。
-            var (transmutation, affixCount) = CheckItem(item);
+            // 先判定现有蓝装或蜕变结果，再决定改造、增幅或富豪。
+            var (magic, affixCount) = CheckItem(item);
             if (affixCount > 2)
-                throw new CraftRunException($"蜕变后识别到 {affixCount} 条显式词缀，超出本玩法支持的 2 条。请悬停物品按 Ctrl+C 反馈完整文本。");
-            MatchCount = transmutation.TotalHits;
-            var decision = CraftDecisions.AfterTransmutation(affixCount, MatchCount, threshold, transmutation.HasExclude);
-            _environment.Log($"[引擎] Mode3 蜕变后判定: affixes={affixCount}, hits={MatchCount}, " +
-                             $"exclude={transmutation.HasExclude}, threshold={threshold}, decision={decision}");
+                throw new CraftRunException($"{stage}识别到 {affixCount} 条显式词缀，超出本玩法支持的 2 条。请悬停物品按 Ctrl+C 反馈完整文本。");
+            MatchCount = magic.TotalHits;
+            var decision = CraftDecisions.AfterAlteration(affixCount, MatchCount, threshold, magic.HasExclude);
+            _environment.Log($"[引擎] Mode3 {stage}判定: affixes={affixCount}, hits={MatchCount}, " +
+                             $"exclude={magic.HasExclude}, threshold={threshold}, decision={decision}");
             ReportStatus(decision switch
             {
-                var nextRoute when nextRoute == FlowRoute.Next(Currency.Regal) => $"#{UseCount} 蜕变后命中{MatchCount}，进入富豪...",
-                var nextRoute when nextRoute == FlowRoute.Next(Currency.Augmentation) => $"#{UseCount} 蜕变后单词缀命中，进入增幅...",
-                _ when affixCount == 0 => $"#{UseCount} 已蜕变为魔法，识别到 0 条显式词缀，开始改造...",
-                _ when transmutation.HasExclude => $"#{UseCount} 蜕变后命中排除，进入改造...",
-                _ => $"#{UseCount} 蜕变后未达阈值，进入改造...",
+                var nextRoute when nextRoute == FlowRoute.Next(Currency.Regal) => $"#{UseCount} {stage}命中{MatchCount}，进入富豪...",
+                var nextRoute when nextRoute == FlowRoute.Next(Currency.Augmentation) => $"#{UseCount} {stage}单词缀命中，进入增幅...",
+                _ when affixCount == 0 => $"#{UseCount} {stage}识别到 0 条显式词缀，开始改造...",
+                _ when magic.HasExclude => $"#{UseCount} {stage}命中排除，进入改造...",
+                _ => $"#{UseCount} {stage}未达阈值，进入改造...",
             }, force: true);
 
             while (true)

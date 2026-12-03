@@ -155,9 +155,8 @@ public static partial class AffixEngine
             if (!match.Success) continue;
             if (match.Groups["prefix"].Success) result.PrefixCount++;
             else result.SuffixCount++;
-            result.IsFractured |= match.Groups["fractured"].Success;
-
-            var affix = new ParsedItemAffix { Header = header };
+            var affix = new ParsedItemAffix { Header = header, IsFractured = match.Groups["fractured"].Success };
+            result.IsFractured |= affix.IsFractured;
             explicitLineIndices.Add(i);
             for (var j = i + 1; j < rawLines.Length; j++)
             {

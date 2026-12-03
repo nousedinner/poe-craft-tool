@@ -6,13 +6,13 @@ namespace ShiKe.Services;
 internal sealed record DiagnosticLogOptions(int QueueCapacity = 1024, int BatchSize = 128, int BatchDelayMs = 25,
     int EnqueueWaitMs = 100);
 internal sealed record DiagnosticLogSnapshot(long AcceptedLines, long WrittenLines, long FailedLines, long FailedOperations,
-    long LateLines, long AbandonedLines, int PendingLines, long WriteOperations, long Truncations,
+    long LateLines, long AbandonedLines, int PendingLines, long WriteOperations, long Rotations,
     bool Stopped, string? LastError, long DroppedLines, long DroppedCommands);
 
 internal interface IDiagnosticLogFiles
 {
-    void Append(string path, string text);
-    bool TrimIfOversized(string path, long maximumBytes, string replacement);
+    bool Append(string path, string text);
+    bool RotateIfOversized(string path, string replacement);
 }
 
 /// <summary>
@@ -21,6 +21,7 @@ internal interface IDiagnosticLogFiles
 /// </summary>
 internal sealed class BufferedDiagnosticLog
 {
+    private const int MaxFileBytes = 512 * 1024;
     private sealed record Entry(long Sequence, string? Line);
     private readonly object _gate = new();
     private readonly Queue<Entry> _queue = new();
@@ -31,7 +32,7 @@ internal sealed class BufferedDiagnosticLog
     private readonly Thread _writer;
     private bool _closing, _abandon, _stopped, _urgent, _lastWriteFailed;
     private long _lastSequence, _completedSequence, _acceptedLines, _writtenLines, _failedLines;
-    private long _lateLines, _abandonedLines, _unreportedFailedLines, _writeOperations, _truncations;
+    private long _lateLines, _abandonedLines, _unreportedFailedLines, _writeOperations, _rotations;
     private long _failedOperations, _unreportedFailedOperations;
     private long _droppedLines, _droppedCommands, _unreportedDroppedLines, _unreportedDroppedCommands;
     private long _lastDropReportTimestamp;
@@ -113,7 +114,7 @@ internal sealed class BufferedDiagnosticLog
     {
         lock (_gate)
             return new(_acceptedLines, _writtenLines, _failedLines, _failedOperations, _lateLines, _abandonedLines,
-                _pendingLines, _writeOperations, _truncations, _stopped, _lastError, _droppedLines, _droppedCommands);
+                _pendingLines, _writeOperations, _rotations, _stopped, _lastError, _droppedLines, _droppedCommands);
     }
 
     /// <summary>历史失败/超时丢弃查看快照；成功只表示此前已接收队列处理完且最近写入成功。</summary>
@@ -194,12 +195,12 @@ internal sealed class BufferedDiagnosticLog
 
                 var lineCount = batch.Count(entry => entry.Line is not null);
                 Exception? failure = null;
-                var truncated = false;
+                var rotated = false;
                 try
                 {
                     if (batch[0].Line is null)
-                        truncated = _files.TrimIfOversized(_path, 512 * 1024,
-                            $"[{DateTime.Now}] === 日志已截断 ==={Environment.NewLine}");
+                        rotated = _files.RotateIfOversized(_path,
+                            $"[{DateTime.Now}] === 日志已轮转 ==={Environment.NewLine}");
                     else
                     {
                         var text = new StringBuilder();
@@ -208,7 +209,7 @@ internal sealed class BufferedDiagnosticLog
                         if (previousDroppedLines > 0 || previousDroppedCommands > 0)
                             text.AppendLine($"[{DateTime.Now:HH:mm:ss.fff}] [日志] 队列曾持续满额；有 {previousDroppedLines} 条消息、{previousDroppedCommands} 次清理请求未接收。");
                         foreach (var entry in batch) text.Append(entry.Line).Append(Environment.NewLine);
-                        _files.Append(_path, text.ToString());
+                        rotated = _files.Append(_path, text.ToString());
                     }
                 }
                 catch (Exception error) { failure = error; }
@@ -229,7 +230,7 @@ internal sealed class BufferedDiagnosticLog
                             _unreportedDroppedLines -= previousDroppedLines;
                             _unreportedDroppedCommands -= previousDroppedCommands;
                         }
-                        if (truncated) _truncations++;
+                        if (rotated) _rotations++;
                     }
                     else
                     {
@@ -264,11 +265,30 @@ internal sealed class BufferedDiagnosticLog
     private sealed class DiagnosticLogFiles : IDiagnosticLogFiles
     {
         private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        public void Append(string path, string text)
+        public bool Append(string path, string text)
         {
             var bytes = Utf8.GetBytes(text);
+            var contents = bytes.Length <= MaxFileBytes ? bytes.AsSpan() : StartAtLogLine(bytes.AsSpan(^MaxFileBytes));
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+            using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+            var rotated = stream.Length + contents.Length > MaxFileBytes;
+            if (rotated) Rotate(path, stream);
+            AppendBytes(stream, contents);
+            return rotated;
+        }
+
+        public bool RotateIfOversized(string path, string replacement)
+        {
+            if (!File.Exists(path) || new FileInfo(path).Length <= MaxFileBytes) return false;
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            if (stream.Length <= MaxFileBytes) return false;
+            Rotate(path, stream);
+            AppendBytes(stream, Utf8.GetBytes(replacement));
+            return true;
+        }
+
+        private static void AppendBytes(FileStream stream, ReadOnlySpan<byte> bytes)
+        {
             var originalLength = stream.Length;
             stream.Position = originalLength;
             try { stream.Write(bytes); stream.Flush(); }
@@ -279,11 +299,49 @@ internal sealed class BufferedDiagnosticLog
                 throw;
             }
         }
-        public bool TrimIfOversized(string path, long maximumBytes, string replacement)
+
+        private static void Rotate(string path, FileStream stream)
         {
-            if (!File.Exists(path) || new FileInfo(path).Length <= maximumBytes) return false;
-            File.WriteAllText(path, replacement, Utf8);
-            return true;
+            var length = (int)Math.Min(stream.Length, MaxFileBytes);
+            var start = stream.Length - length;
+            var startsAtLine = start == 0;
+            if (start > 0)
+            {
+                stream.Position = start - 1;
+                startsAtLine = stream.ReadByte() == '\n';
+            }
+            stream.Position = start;
+            var tail = new byte[length];
+            stream.ReadExactly(tail);
+
+            var archive = path + ".1";
+            var temporary = archive + $".{Guid.NewGuid():N}.tmp";
+            try
+            {
+                using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+                {
+                    target.Write(startsAtLine ? tail.AsSpan() : StartAtLogLine(tail));
+                    target.Flush();
+                }
+                File.Move(temporary, archive, overwrite: true);
+                stream.SetLength(0);
+            }
+            finally
+            {
+                try { File.Delete(temporary); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+        }
+
+        private static Span<byte> StartAtLogLine(Span<byte> tail)
+        {
+            var newline = tail.IndexOf((byte)'\n');
+            if (newline >= 0 && newline < tail.Length - 1) return tail[(newline + 1)..];
+
+            // 单行本身已超过上限时保留末尾，跳过截断位置的 UTF-8 续字节。
+            var start = 0;
+            while (start < tail.Length && (tail[start] & 0xC0) == 0x80) start++;
+            return tail[start..];
         }
     }
 }

@@ -1,4 +1,5 @@
 ﻿using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using ShiKe.Services;
@@ -17,8 +18,8 @@ public partial class MainWindow : Window
     private readonly bool _offerElevation;
     private bool _elevationOffered;
     private readonly Dictionary<string, FrameworkElement> _pages = [];
+    private readonly Dictionary<AdItem, Button> _adButtons = [];
     private ITool? _currentTool;
-    private string? _bottomAdUrl;
     private bool _restoringGradientSpeed;
 
     public MainWindow(ToolRegistry registry, ToolHost host, bool offerElevation = false)
@@ -43,7 +44,7 @@ public partial class MainWindow : Window
         ToolList.ItemsSource = registry.Tools;
         ToolList.DisplayMemberPath = nameof(ITool.Name);
         ToolList.SelectedIndex = 0; // 默认选中第一个抽屉
-        BottomAdButton.Click += BottomAdButton_Click;
+        BottomAdButton.Click += AdButton_Click;
     }
 
     private static string GetStartupTitle() => AdminLaunchPolicy.Query() switch
@@ -138,58 +139,74 @@ public partial class MainWindow : Window
 
     // ── 广告 ──
 
-    /// <summary>
-    /// 应用广告数据（对齐 Python _update_ads）：
-    /// 内容下方横幅：全部 top 广告（多条），无则"广告位招租"占位。
-    /// 横幅右侧：第一条 bottom 广告。服务端字段和链接行为保持。
-    /// 注：服务器 style 是 Qt CSS，WPF 不兼容，统一用默认链接样式。
-    /// </summary>
-    public void ApplyAds(List<AdItem> ads)
+    /// <summary>先显示文字，返回可下载图片的已展示条目。</summary>
+    public IReadOnlyList<AdItem> ApplyAds(List<AdItem> ads)
     {
+        _adButtons.Clear();
         TopAdPanel.Children.Clear();
 
-        var topAds = ads.Where(a => a.Location == "top" && a.Type == "text" && !string.IsNullOrWhiteSpace(a.Text)).ToList();
-        if (topAds.Count == 0)
+        var visibleAds = ads.Where(ad => ad.Type == "text" && !string.IsNullOrWhiteSpace(ad.Text)).ToList();
+        foreach (var ad in visibleAds.Where(ad => ad.Location == "top"))
         {
-            TopAdPanel.Children.Add(MakeAdPlaceholder());
+            var button = new Button
+            {
+                Style = (Style)FindResource("LinkButton"),
+                MaxWidth = 500,
+                Margin = new Thickness(0, 0, 16, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            SetAdText(button, ad);
+            button.Click += AdButton_Click;
+            TopAdPanel.Children.Add(button);
+        }
+        if (TopAdPanel.Children.Count == 0) TopAdPanel.Children.Add(MakeAdPlaceholder());
+
+        if (visibleAds.FirstOrDefault(ad => ad.Location == "bottom") is { } bottomAd)
+        {
+            SetAdText(BottomAdButton, bottomAd);
+            BottomAdButton.Visibility = Visibility.Visible;
         }
         else
         {
-            foreach (var ad in topAds)
-            {
-                if (ad.Type != "text")
-                    continue;
-                var btn = new Button
-                {
-                    Content = ad.Text,
-                    Style = (Style)FindResource("LinkButton"),
-                    FontSize = 12,
-                    MaxWidth = 500,
-                    Margin = new Thickness(0, 0, 16, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                if (!string.IsNullOrEmpty(ad.Link))
-                {
-                    var url = ad.Link;
-                    btn.Click += (_, _) => OpenBrowser(url);
-                }
-                TopAdPanel.Children.Add(btn);
-            }
+            BottomAdButton.Content = null;
+            BottomAdButton.Tag = null;
+            BottomAdButton.Visibility = Visibility.Collapsed;
         }
 
-        var bottomAd = ads.FirstOrDefault(a => a.Location == "bottom" && a.Type == "text" && !string.IsNullOrWhiteSpace(a.Text));
-        if (bottomAd is { Type: "text" })
+        return _adButtons.Keys.Where(ad => ad.ImageUrl is not null).ToArray();
+    }
+
+    private void SetAdText(Button button, AdItem ad)
+    {
+        var text = new TextBlock { Text = ad.Text, TextTrimming = TextTrimming.CharacterEllipsis };
+        if (ad.TextStyle is { } style)
         {
-            BottomAdButton.Content = bottomAd.Text;
-            BottomAdButton.Visibility = Visibility.Visible;
-            _bottomAdUrl = string.IsNullOrWhiteSpace(bottomAd.Link) ? null : bottomAd.Link;
+            if (style.FontFamily is { } name && Fonts.SystemFontFamilies.FirstOrDefault(font =>
+                    font.Source.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                    font.FamilyNames.Values.Any(localName => localName.Equals(name, StringComparison.OrdinalIgnoreCase))) is { } family)
+                text.FontFamily = family;
+            if (style.FontSize is { } size) text.FontSize = size;
+            if (style.Color is { } rgb)
+                text.Foreground = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+            if (style.Bold) text.FontWeight = FontWeights.Bold;
+            if (style.Italic) text.FontStyle = FontStyles.Italic;
+            if (style.Underline) text.TextDecorations = TextDecorations.Underline;
         }
-        else
-        {
-            BottomAdButton.Content = "广告位招租";
-            BottomAdButton.Visibility = Visibility.Collapsed;
-            _bottomAdUrl = null;
-        }
+        button.Content = text;
+        button.ToolTip = ad.Text;
+        button.Tag = ad.Link;
+        button.IsTabStop = !string.IsNullOrWhiteSpace(ad.Link);
+        AutomationProperties.SetName(button, ad.Text);
+        _adButtons[ad] = button;
+    }
+
+    internal void ApplyAdImage(AdItem ad, ImageSource source)
+    {
+        if (!_adButtons.TryGetValue(ad, out var button)) return;
+        button.Content = new Image { Source = source, MaxHeight = 36, Stretch = Stretch.Uniform };
+        var alt = string.IsNullOrWhiteSpace(ad.ImageAlt) ? ad.Text : ad.ImageAlt;
+        button.ToolTip = alt;
+        AutomationProperties.SetName(button, alt);
     }
 
     private Border MakeAdPlaceholder() => new()
@@ -202,9 +219,9 @@ public partial class MainWindow : Window
         Child = new TextBlock { Text = "广告位招租", Foreground = (Brush)FindResource("TextSecondary"), FontSize = 12 },
     };
 
-    private void BottomAdButton_Click(object sender, RoutedEventArgs e)
+    private void AdButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_bottomAdUrl is not null) OpenBrowser(_bottomAdUrl);
+        if (sender is Button { Tag: string url } && !string.IsNullOrWhiteSpace(url)) OpenBrowser(url);
     }
 
     // ── 链接 ──

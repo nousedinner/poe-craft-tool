@@ -15,8 +15,9 @@ internal static class FaqChecks
                                          section.Body.Contains("Ctrl+Shift+C", StringComparison.Ordinal)),
             "必须说明 AMD/其他软件快捷键冲突及手动复制验证");
         Require(sections.Any(section => section.Body.Contains("破碎", StringComparison.Ordinal) &&
-                                         section.Body.Contains("改造＋增幅＋富豪", StringComparison.Ordinal)),
-            "必须注明破碎装备暂不支持模式 3");
+                                         section.Body.Contains("改造＋增幅＋富豪", StringComparison.Ordinal) &&
+                                         section.Body.Contains("重铸为魔法", StringComparison.Ordinal)),
+            "必须说明破碎装备的模式 3 回蓝流程");
         Require(sections.Any(section => section.Body.Contains("补丁", StringComparison.Ordinal)),
             "必须说明第三方文本补丁的影响");
         Require(sections.Any(section => section.Body.Contains("可能原因", StringComparison.Ordinal)),

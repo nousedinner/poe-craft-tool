@@ -203,6 +203,46 @@ internal static class CraftRunChecks
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    public static void ReportsKeepNewestAndRetryLockedFiles(string root)
+    {
+        var directory = Path.Combine(root, "craft-runs");
+        Directory.CreateDirectory(directory);
+        var oldReports = Enumerable.Range(1, 12)
+            .Select(index => Path.Combine(directory, $"run-20000101-0000{index:00}-000-{index:x32}.json")).ToArray();
+        foreach (var path in oldReports) File.WriteAllText(path, "{}");
+        var note = Path.Combine(directory, "run-personal-note.json");
+        File.WriteAllText(note, "手工保留的内容");
+        var measurement = new CraftRunMeasurement();
+        var summary = measurement.Stop("取消");
+        var invalidContext = new List<object>();
+        invalidContext.Add(invalidContext);
+        Require(measurement.SaveReport(summary, invalidContext, root).Path is null && oldReports.All(File.Exists),
+            "新报告写入失败前不得清理历史");
+
+        using (File.Open(oldReports[0], FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var saved = measurement.SaveReport(summary, new { }, root);
+            Require(saved.Path is not null && saved.Text.Contains("下次保存时重试", StringComparison.Ordinal) &&
+                    File.Exists(oldReports[0]) && !File.Exists(oldReports[1]) && !File.Exists(oldReports[2]) &&
+                    oldReports.Skip(3).All(File.Exists), "优先保留最近十份，单个文件占用时仍清理其他超限报告");
+        }
+
+        Parallel.For(0, 12, index =>
+        {
+            var run = new CraftRunMeasurement();
+            var saved = run.SaveReport(run.Stop("完成"), new { index }, root);
+            Require(!saved.Text.Contains("报告未保存", StringComparison.Ordinal), saved.Text);
+        });
+        var retained = Directory.GetFiles(directory).Where(path => path != note).ToArray();
+        Require(retained.Length == 10 && retained.All(path => path.EndsWith(".json", StringComparison.Ordinal)) &&
+                !File.Exists(oldReports[0]) && File.ReadAllText(note) == "手工保留的内容", "重试和并发写入后只保留十份生成报告");
+        foreach (var path in retained)
+        {
+            using var report = JsonDocument.Parse(File.ReadAllText(path));
+            Require(report.RootElement.GetProperty("context").TryGetProperty("index", out _), "留下的并发报告须完整");
+        }
+    }
+
     private static void Equal(double expected, double actual, string message)
         => Require(Math.Abs(expected - actual) < 0.00001, $"{message}: expected={expected}, actual={actual}");
     private static void Require(bool condition, string message)

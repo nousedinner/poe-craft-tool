@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace ShiKe.Tools.Craft;
 
@@ -42,6 +43,10 @@ internal sealed class CraftStallSegment(int firstClickNumber)
 /// </summary>
 internal sealed class CraftRunMeasurement
 {
+    private const int RetainedReports = 10;
+    private static readonly object ReportFilesGate = new();
+    private static readonly Regex ReportName = new(@"\Arun-(?<started>[0-9]{8}-[0-9]{6}-[0-9]{3})-[0-9a-f]{32}\.json\z",
+        RegexOptions.CultureInvariant);
     private const int SampleLimit = 10000;
     private const int TraceLimit = 30;
     private readonly Func<double> _clock;
@@ -280,15 +285,65 @@ internal sealed class CraftRunMeasurement
             message += $"无变化窗{summary.UnchangedWindows}个，最长连续{summary.LongestUnchangedWindowStreak}个，已发送补点{summary.SupplementClicksSent}次。";
         try
         {
-            var directory = System.IO.Path.Combine(dataDirectory, "craft-runs");
-            Directory.CreateDirectory(directory);
-            var path = System.IO.Path.Combine(directory, $"run-{_startedUtc:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.json");
-            File.WriteAllText(path, SerializeReport(summary, context));
-            return new(message, path);
+            var directory = Path.Combine(dataDirectory, "craft-runs");
+            var name = FormattableString.Invariant($"run-{_startedUtc:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}.json");
+            var path = Path.Combine(directory, name);
+            var contents = SerializeReport(summary, context);
+            lock (ReportFilesGate)
+            {
+                Directory.CreateDirectory(directory);
+                WriteReport(path, contents);
+                if (PruneReports(directory) is { } problem)
+                    message += $" 清理旧报告失败，下次保存时重试：{problem}";
+                return new(message, File.Exists(path) ? path : null);
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or JsonException)
         {
             return new(message + $" 报告未保存：{error.Message}", null);
         }
+    }
+
+    private static void WriteReport(string path, string contents)
+    {
+        var temporary = path + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, contents);
+            File.Move(temporary, path);
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static string? PruneReports(string directory)
+    {
+        string? problem = null;
+        try
+        {
+            var olderReports = Directory.EnumerateFiles(directory, "run-*.json")
+                .Select(path => (Path: path, Name: ReportName.Match(Path.GetFileName(path))))
+                .Where(report => report.Name.Success)
+                .OrderByDescending(report => report.Name.Groups["started"].Value, StringComparer.Ordinal)
+                .ThenByDescending(report => File.GetLastWriteTimeUtc(report.Path))
+                .ThenByDescending(report => report.Path, StringComparer.Ordinal)
+                .Skip(RetainedReports);
+            foreach (var report in olderReports)
+            {
+                try { File.Delete(report.Path); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    problem ??= error.Message;
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            problem ??= error.Message;
+        }
+        return problem;
     }
 }

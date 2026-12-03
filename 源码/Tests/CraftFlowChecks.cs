@@ -606,7 +606,7 @@ internal static partial class CraftFlowChecks
 
     private static string Run(CraftRules rules, CraftTestEnvironment environment, bool useExalt = false,
         bool expectSuccess = true, int exhaustionThreshold = 10, int? expectedUseCount = null, Action? onError = null,
-        bool mode2ScourAlch = false, Action<CraftEngine>? configure = null)
+        bool mode2ScourAlch = false, Action<CraftEngine>? configure = null, Dictionary<string, Point>? coordinates = null)
     {
         var engine = new CraftEngine(environment);
         var stopped = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -620,7 +620,7 @@ internal static partial class CraftFlowChecks
         try
         {
             configure?.Invoke(engine);
-            engine.Start(rules, Coordinates, 10, false, false, "", exhaustionThreshold, mode2ScourAlch, useExalt);
+            engine.Start(rules, coordinates ?? Coordinates, 10, false, false, "", exhaustionThreshold, mode2ScourAlch, useExalt);
             Await(stopped.Task);
             Require(error is null || error == stopped.Task.Result, $"弹窗与结束状态应使用同一句提示。实际：{error} / {stopped.Task.Result}");
             if (expectedUseCount is { } count)

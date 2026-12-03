@@ -113,25 +113,31 @@ internal static class DiagnosticPerformanceChecks
             finally { files.Release.Set(); log.Shutdown(Limit); }
         });
 
-    public static void ClearCommandUsesOriginalThresholdAndOrderedBarrier()
+    public static void WriteRotatesAtThresholdAndKeepsOnlyPreviousLog()
         => InDirectory(directory =>
         {
+            const int limit = 512 * 1024;
             var path = Path.Combine(directory, "debug.log");
-            File.WriteAllText(path, new string('x', 512 * 1024), new UTF8Encoding(false));
+            var archive = path + ".1";
+            var utf8 = new UTF8Encoding(false, true);
+            File.WriteAllText(path, new string('x', limit), utf8);
             var log = new BufferedDiagnosticLog(path, new(16, 8, 0));
             try
             {
                 log.ClearOldLog();
-                Require(log.Flush(Limit) && new FileInfo(path).Length == 512 * 1024,
-                    "恰好 512KiB 不能提前截断");
-                log.WriteLine("先写入，随后应被截断");
-                log.ClearOldLog();
-                log.WriteLine("截断后的中文🙂");
-                Require(log.Flush(Limit), "清空屏障及后续日志必须完成");
-                var lines = File.ReadAllLines(path, new UTF8Encoding(false, true));
-                Require(lines.Length == 2 && lines[0].Contains("=== 日志已截断 ===", StringComparison.Ordinal) &&
-                        lines[1] == "截断后的中文🙂" && log.Snapshot().Truncations == 1,
-                    "截断必须位于正确的日志顺序位置");
+                Require(log.Flush(Limit) && new FileInfo(path).Length == limit && !File.Exists(archive),
+                    "启动检查应保留恰好 512KiB 的文件");
+                log.WriteLine("第一次轮转后的中文🙂");
+                Require(log.Flush(Limit) && new FileInfo(archive).Length == limit &&
+                        File.ReadAllLines(path, utf8).SequenceEqual(["第一次轮转后的中文🙂"]),
+                    "追加前应轮转，首条新日志留在当前文件");
+
+                log.WriteLine(new string('界', 200_000) + "最新🙂");
+                Require(log.Flush(Limit) && new FileInfo(path).Length <= limit &&
+                        File.ReadAllText(path, utf8).EndsWith("最新🙂" + Environment.NewLine, StringComparison.Ordinal) &&
+                        File.ReadAllLines(archive, utf8).SequenceEqual(["第一次轮转后的中文🙂"]) &&
+                        Directory.GetFiles(directory).Length == 2 && log.Snapshot().Rotations == 2,
+                    "限制单个超大批次，保留有效 UTF-8，上一份由最近一次轮转替换");
             }
             finally { log.Shutdown(Limit); }
         });
@@ -175,18 +181,20 @@ internal static class DiagnosticPerformanceChecks
                 using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 {
                     log.ClearOldLog();
-                    Require(!log.Flush(Limit), "占用中的日志无法截断时必须报告失败");
+                    Require(!log.Flush(Limit), "占用中的日志无法轮转时必须报告失败");
                 }
                 File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
                 log.ClearOldLog();
                 Require(!log.Flush(Limit) && log.Snapshot().FailedOperations == 2,
-                    "只读/占用截断失败均须计数且不终止写入线程");
+                    "只读或占用导致轮转失败须计数且不终止写入线程");
                 File.SetAttributes(path, FileAttributes.Normal);
                 log.ClearOldLog();
                 log.WriteLine("正常恢复");
-                Require(log.Flush(Limit) && log.Snapshot().Truncations == 1 &&
-                        File.ReadAllText(path).Contains("正常恢复", StringComparison.Ordinal),
-                    "解除只读后清空及后续日志必须恢复");
+                Require(log.Flush(Limit) && log.Snapshot().Rotations == 1 &&
+                        File.ReadAllText(path).Contains("日志已轮转", StringComparison.Ordinal) &&
+                        File.ReadAllText(path).Contains("正常恢复", StringComparison.Ordinal) &&
+                        new FileInfo(path + ".1").Length == 512 * 1024,
+                    "解除只读后应保存有界的旧日志尾部并恢复写入");
             }
             finally
             {
@@ -311,13 +319,14 @@ internal static class DiagnosticPerformanceChecks
         internal readonly ManualResetEventSlim Entered = new();
         internal readonly ManualResetEventSlim Release = new();
         internal readonly StringBuilder Text = new();
-        public void Append(string path, string text)
+        public bool Append(string path, string text)
         {
             Entered.Set();
             if (!Release.Wait(Limit)) throw new IOException("fixture write timeout");
             Text.Append(text);
+            return false;
         }
-        public bool TrimIfOversized(string path, long maximumBytes, string replacement) => false;
+        public bool RotateIfOversized(string path, string replacement) => false;
     }
 
     private static void InDirectory(Action<string> check)

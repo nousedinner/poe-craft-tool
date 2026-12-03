@@ -15,8 +15,8 @@ internal readonly record struct MapBackpack(Point First, Point Last)
 
     internal Point CellAt(int index)
     {
-        var row = index / Columns;
-        var column = index % Columns;
+        var row = index % Rows;
+        var column = index / Rows;
         return new(
             Math.Round(First.X + (Last.X - First.X) * column / (Columns - 1)),
             Math.Round(First.Y + (Last.Y - First.Y) * row / (Rows - 1)));

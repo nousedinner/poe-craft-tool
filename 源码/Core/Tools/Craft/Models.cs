@@ -107,6 +107,7 @@ public sealed class AffixRule
 public sealed class ParsedItemAffix
 {
     public required string Header { get; init; }
+    internal bool IsFractured { get; init; }
     public List<string> DescriptionLines { get; } = [];
 
     public string SearchText => DescriptionLines.Count == 0
@@ -209,10 +210,25 @@ public static class CraftDecisions
     public static bool ShouldCaptureMode3Miss(int explicitAffixCount, int hits, int threshold, bool hasExclude)
         => !hasExclude && explicitAffixCount >= 2 && hits < threshold;
 
-    /// <summary>Mode 3 每次启动都先确认底材状态；蓝/黄装先重铸，其他未知状态拒绝盲点。</summary>
+    /// <summary>Mode 3 普通底材启动预处理；蓝/黄装先重铸，其他未知状态拒绝盲点。</summary>
     public static FlowRoute BeforeMode3(ItemRarity rarity)
         => FlowPolicies.RarityPrep(rarity, ItemRarity.Normal, canUsePrep: true,
             next: FlowRoute.Next(Currency.Transmutation));
+
+    internal static string? GetMode3FracturedItemIssue(ItemParseResult item, IReadOnlyList<AffixRule> exclusions)
+    {
+        if (item.IsUnidentified || item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare))
+            return "模式 3 的破碎装备须为已鉴定的魔法或稀有物品。";
+
+        var fractured = item.ExplicitAffixes.Where(affix => affix.IsFractured).ToArray();
+        if (fractured.Length == 0)
+            return "读到破碎装备，但无法确认锁定的词缀。请复制带词缀标题的完整物品信息。";
+        if (fractured.Length > 2)
+            return "破碎词缀超过魔法装备可容纳的两条，模式 3 无法开始。";
+
+        var excluded = exclusions.FirstOrDefault(rule => fractured.Any(affix => rule.Matches(affix.SearchText)));
+        return excluded is null ? null : $"破碎词缀命中排除「{excluded.Text}」。请调整排除规则或更换装备。";
+    }
 
     /// <summary>
     /// 蜕变后必须先检查新生成的魔法词缀，再决定直接富豪、增幅或进入改造循环。
@@ -222,7 +238,7 @@ public static class CraftDecisions
         int explicitAffixCount, int hits, int threshold, bool hasExclude)
         => AfterAlteration(explicitAffixCount, hits, threshold, hasExclude);
 
-    /// <summary>改造后：两词缀达到阈值去富豪；一词缀至少一命中才允许增幅。</summary>
+    /// <summary>Mode 3 魔法阶段判定：两词缀达到阈值去富豪；一词缀至少一命中才允许增幅。</summary>
     public static FlowRoute AfterAlteration(int explicitAffixCount, int hits, int threshold, bool hasExclude = false)
         => FlowPolicies.AffixProgression(explicitAffixCount, hits, hasExclude, goal: false,
             allowedCounts: count => count >= 0, goalMin: 2, gate: count => count >= threshold,

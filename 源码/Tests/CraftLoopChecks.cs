@@ -233,8 +233,8 @@ internal static class CraftLoopChecks
             "其他通货不能走同文快速判定");
         Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.AltAug, CraftCurrencyOperation.Augmentation, fractured),
             "增幅必须看到新词缀");
-        Require(!CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.AltAugRegal, CraftCurrencyOperation.Alteration, fractured),
-            "Mode3 不使用 Mode1/2 的放行条件");
+        Require(CraftStateSync.CanAcceptUnchangedAlteration(CraftMode.AltAugRegal, CraftCurrencyOperation.Alteration, fractured),
+            "Mode3 的破碎蓝装改造同文也应进入复查");
 
         var ordinary = new CraftItemSnapshot(FracturedAmulet.Replace("破碎的 ", "", StringComparison.Ordinal)
             .Replace("分裂之物", "", StringComparison.Ordinal));

@@ -17,8 +17,9 @@ internal static class MapBatchChecks
     internal static void BackpackUsesBothCornersAndKeepsSingleDefault()
     {
         Require(Backpack.IsValid && Cells.Distinct().Count() == 60 &&
-                Cells[0] == (-740, 210) && Cells[11] == (-290, 210) &&
-                Cells[12] == (-740, 250) && Cells[59] == (-290, 369), "应保留负坐标并按行插值到两端");
+                Cells[0] == (-740, 210) && Cells[1] == (-740, 250) &&
+                Cells[4] == (-740, 369) && Cells[5] == (-699, 210) &&
+                Cells[59] == (-290, 369), "每列从上到下，换列要回到顶部，并保留负坐标");
         var rules = Rules();
         var coordinates = new Dictionary<string, Point>(Coordinates);
         Require(CraftEngine.CheckCoordinates(rules, coordinates, false, false, batchMaps: true) is null &&

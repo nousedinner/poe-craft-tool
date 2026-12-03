@@ -342,12 +342,7 @@ internal static class AppearanceChecks
                 else CheckHeaderHint(smallPage, window);
             }
             nav.SelectedIndex = 0; Pump();
-            window.ApplyAds([new AdItem { Location = "top", Type = "text", Text = "测试推广一" },
-                             new AdItem { Location = "top", Type = "text", Text = "测试推广二" },
-                             new AdItem { Location = "bottom", Type = "text", Text = "测试推广三" }]);
-            Pump();
-            Require(Find<StackPanel>(window, "TopAdPanel").Children.Count == 2 && Find<Button>(window, "BottomAdButton").IsVisible,
-                    "广告区仍应承载多条 top 与一条 bottom 数据");
+            CheckAds(window);
             UiArchitectureChecks.CheckPages(page, craft, (ClickerPage)clicker.CreatePage(), clicker,
                 (KeyLoopPage)keyLoop.CreatePage(), keyLoop, host.Storage);
             ArchitectureBoundaryChecks.CheckDeclaredCount(window, registry, host);
@@ -907,6 +902,44 @@ internal static class AppearanceChecks
         var trackCenter = track.TranslatePoint(new Point(track.ActualWidth / 2, track.ActualHeight / 2), toggle);
         Require(toggle.InputHitTest(trackCenter) is not null, "开关轨道必须可点击");
         Require(toggle.InputHitTest(new Point(2, toggle.ActualHeight / 2)) is null, "标签不能扩大开关点击范围");
+    }
+
+    private static void CheckAds(MainWindow window)
+    {
+        var legacy = new AdItem { Location = "top", Type = "text", Text = "旧文字广告" };
+        var styled = new AdItem
+        {
+            Location = "top", Type = "text", Text = "文字样式",
+            TextStyle = new AdTextStyle("Segoe UI", 18, 0xBE7224, true, true, true),
+        };
+        var banner = new AdItem
+        {
+            Location = "bottom", Type = "text", Text = "图片回退", ImageAlt = "图片说明",
+            ImageUrl = new Uri("https://open.cancanneed.top/ads/banner.png"), Link = "https://example.com/promo",
+        };
+        var hidden = new AdItem { Location = "bottom", Type = "text", Text = "下一条", ImageUrl = banner.ImageUrl };
+        var requests = window.ApplyAds([legacy, styled, banner, hidden]);
+        Pump();
+        var strip = Find<Border>(window, "AdBanner");
+        var stripHeight = strip.ActualHeight;
+        var panel = Find<StackPanel>(window, "TopAdPanel");
+        var right = Find<Button>(window, "BottomAdButton");
+        Require(panel.Children.Count == 2 && right.IsVisible && requests.SequenceEqual([banner]) &&
+                right.Content is TextBlock { Text: "图片回退" }, "先显示旧文字和回退文本，只请求可见的首条 bottom 图片");
+
+        var text = (TextBlock)((Button)panel.Children[1]).Content;
+        Require(text.FontFamily.Source == "Segoe UI" && text.FontSize == 18 && text.FontWeight == FontWeights.Bold &&
+                text.FontStyle == FontStyles.Italic && text.TextDecorations == TextDecorations.Underline &&
+                text.Foreground is SolidColorBrush brush && brush.Color == Color.FromRgb(0xBE, 0x72, 0x24),
+            "字体、颜色、加粗、斜体和下划线应应用到文字");
+
+        var source = BitmapSource.Create(600, 150, 96, 96, PixelFormats.Gray8, null, new byte[600 * 150], 600);
+        window.ApplyAdImage(banner, source);
+        Pump();
+        Require(right.Content is Image image && image.Source == source && image.Stretch == Stretch.Uniform &&
+                image.ActualHeight > 0 && image.ActualHeight <= 36 && right.ActualWidth <= 300 &&
+                Equals(right.ToolTip, "图片说明") && Equals(right.Tag, banner.Link) && strip.ActualHeight == stripHeight,
+            "最小窗宽下应等比显示图片，保留说明和链接");
     }
 
     private static T Find<T>(FrameworkElement root, string name) where T : FrameworkElement

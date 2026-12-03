@@ -9,14 +9,12 @@
         theme:FlowingGradient.Speed="{Binding Value, ElementName=GradientSpeed}"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
-        <DataTemplate x:Key="LinkText"><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/></DataTemplate>
         <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
             <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Padding" Value="6,3"/>
-            <Setter Property="ContentTemplate" Value="{StaticResource LinkText}"/>
+            <Setter Property="Padding" Value="6,1"/>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource AccentBrush}"/></Trigger>
             </Style.Triggers>
@@ -134,7 +132,7 @@
         </Border>
         <ContentPresenter x:Name="ToolContent" Grid.Row="1" Margin="16,0,16,8"/>
         <!-- 原来的多条 top 广告统一移到内容下方；仍保留 bottom 广告及链接入口。 -->
-        <Border Grid.Row="2" Margin="16,0,16,8" Style="{StaticResource PanelStyle}" Padding="12,8" MinHeight="46">
+        <Border x:Name="AdBanner" Grid.Row="2" Margin="16,0,16,8" Style="{StaticResource PanelStyle}" Padding="12,2" Height="46">
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock Text="推广" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,14,0"/>

@@ -118,12 +118,13 @@ internal static class DiagnosticFailureChecks
     {
         internal volatile bool Fail = true;
         internal StringBuilder Text { get; } = new();
-        public void Append(string path, string text)
+        public bool Append(string path, string text)
         {
             if (Fail) throw new IOException("模拟磁盘拒绝写入");
             Text.Append(text);
+            return false;
         }
-        public bool TrimIfOversized(string path, long maximumBytes, string replacement) => false;
+        public bool RotateIfOversized(string path, string replacement) => false;
     }
 
     private sealed class ManualClock : TimeProvider

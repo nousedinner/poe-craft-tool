@@ -29,7 +29,7 @@ internal static class Diag
         Log($"[Win32] {api} 失败, errorCode={errorCode} (0x{errorCode:X8})");
     }
 
-    /// <summary>清除旧日志（启动时调用，避免日志无限增长）。</summary>
+    /// <summary>启动时将超限的旧日志轮转到上一份。</summary>
     public static void ClearOldLog()
     {
         try

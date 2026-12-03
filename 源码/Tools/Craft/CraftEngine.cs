@@ -167,12 +167,15 @@ public sealed class CraftEngine
         pending.Cancellation.Dispose();
     }
 
+    private static bool IsValid(Point point) => point.X != 0 || point.Y != 0;
+
+    internal static bool HasCoordinate(IReadOnlyDictionary<string, Point> coordinates, string slot)
+        => coordinates.TryGetValue(slot, out var point) && IsValid(point);
+
     /// <summary>坐标检查（对齐 Python _check_coordinates；Mode2 按子模式正确检查——修复 Python 错位 bug，方案 §6）。</summary>
     internal static string? CheckCoordinates(CraftRules rules, Dictionary<string, Point> coords,
         bool mode2ScourAlch, bool useExalt, bool batchMaps = false)
     {
-        static bool IsValid(Point c) => c.X != 0 || c.Y != 0;
-
         if (rules.Mode == CraftMode.Harvest)
         {
             // 庄园工艺不用通货。物品在工艺台界面内、工艺按钮也在同一界面，
@@ -204,12 +207,13 @@ public sealed class CraftEngine
         }
         else if (rules.Mode == CraftMode.AltAugRegal)
         {
-            foreach (var key in new[] { Currency.Alteration, Currency.Augmentation, Currency.Regal, Currency.Scouring, Currency.Transmutation })
+            // 破碎装备走魔法底材路线。是否需要蜕变要等到读过启动物品才知道。
+            foreach (var key in new[] { Currency.Alteration, Currency.Augmentation, Currency.Regal, Currency.Scouring })
             {
-                if (!coords.TryGetValue(key, out var c) || !IsValid(c))
+                if (!HasCoordinate(coords, key))
                     return Currency.Label(key);
             }
-            if (useExalt && (!coords.TryGetValue(Currency.Exalted, out var ex) || !IsValid(ex)))
+            if (useExalt && !HasCoordinate(coords, Currency.Exalted))
                 return "崇高石";
         }
 

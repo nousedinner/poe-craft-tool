@@ -484,10 +484,10 @@ public partial class App : Application
 
     private async Task RunNetworkTasksAsync(CancellationToken cancellationToken)
     {
-        if (_host is null || _mainWindow is null) return;
+        if (_host is not { } host || _mainWindow is not { } window) return;
 
         // 1. 版本检查（新版 → 强制弹窗 + 打开下载页 + 退出）
-        var ver = await _host.Network.CheckVersionAsync(cancellationToken);
+        var ver = await host.Network.CheckVersionAsync(cancellationToken);
         _updateAcceptance?.Record("version-check-completed", new { found = ver is not null, verificationError = ver?.VerificationError is not null });
         _updateAcceptance?.VersionChecked.TrySetResult();
         if (ver is not null)
@@ -500,12 +500,22 @@ public partial class App : Application
 
         // 2. 签到（静默）
         cancellationToken.ThrowIfCancellationRequested();
-        await _host.Network.SendPingAsync(cancellationToken);
+        await host.Network.SendPingAsync(cancellationToken);
 
         // 3. 广告 → UI
         cancellationToken.ThrowIfCancellationRequested();
-        var ads = await _host.Network.FetchAdsAsync(cancellationToken);
-        await DispatchWhileActiveAsync(() => _mainWindow.ApplyAds(ads), cancellationToken);
+        var ads = await host.Network.FetchAdsAsync(cancellationToken);
+        IReadOnlyList<AdItem> imageAds = [];
+        await DispatchWhileActiveAsync(() => imageAds = window.ApplyAds(ads), cancellationToken);
+        await Parallel.ForEachAsync(imageAds, new ParallelOptions
+        {
+            CancellationToken = cancellationToken,
+            MaxDegreeOfParallelism = 2,
+        }, async (ad, token) =>
+        {
+            if (await host.Network.FetchAdImageAsync(ad.ImageUrl, token) is { } image)
+                await DispatchWhileActiveAsync(() => window.ApplyAdImage(ad, image), token);
+        });
     }
 
     private async Task ShowUpdateDialogAsync(VersionCheckResult ver, CancellationToken cancellationToken)

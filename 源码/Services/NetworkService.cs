@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Windows.Media.Imaging;
 using ShiKe.Services.Updates;
 
 namespace ShiKe.Services;
@@ -14,7 +16,12 @@ public sealed class AdItem
     public string Text { get; init; } = "";
     public string? Style { get; init; }
     public string? Link { get; init; }
+    public Uri? ImageUrl { get; init; }
+    public string? ImageAlt { get; init; }
+    public AdTextStyle? TextStyle { get; init; }
 }
+
+public sealed record AdTextStyle(string? FontFamily, double? FontSize, uint? Color, bool Bold, bool Italic, bool Underline);
 
 /// <summary>版本检查结果。</summary>
 public sealed record VersionCheckResult(string Latest, string DownloadUrl)
@@ -29,7 +36,7 @@ public sealed record VersionCheckResult(string Latest, string DownloadUrl)
 /// - 签到上报：POST api/send —— payload 为 Python 实际发送的嵌套格式
 ///   {type:"event", payload:{website,url,hostname:"拾刻",language, screen:"1920x1080", title:"拾刻启动", event:"pageview"}}
 ///   ⚠️ 勿改成 ARCHITECTURE 早期写的 Umami 平铺格式（文档错误，以源码为准）
-/// - 广告拉取：GET ads.json → {ads:[{location,type,text,style,link}]}
+/// - 广告拉取：GET ads.json，文字可附加样式与同站图片。
 /// 版本检查 10s、签到和广告 5s 超时；失败静默处理，不阻塞窗口首帧。
 /// </summary>
 public sealed class NetworkService : IDisposable
@@ -38,21 +45,31 @@ public sealed class NetworkService : IDisposable
     private static readonly TimeSpan VersionCheckTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan NetworkRequestTimeout = TimeSpan.FromSeconds(5);
     internal const int MaxResponseBytes = 1024 * 1024;
+    private const int MaxAdImageDimension = 4096;
+    private const int MaxAdImagePixels = 4 * 1024 * 1024;
     private readonly HttpClient _http;
+    private readonly HttpClient _adImages;
     private readonly Action<string> _log;
     private bool _disposed;
 
     public NetworkService() : this(new HttpClientHandler(), Diag.Log) { }
 
     // 验证可以注入虚拟 HTTP 处理器与日志，不接触真实服务或用户日志。
-    internal NetworkService(HttpMessageHandler handler, Action<string> log)
+    internal NetworkService(HttpMessageHandler handler, Action<string> log, HttpMessageHandler? adImageHandler = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
         ArgumentNullException.ThrowIfNull(log);
         // 所有请求在调用点设置可区分的期限，JSON 响应体读取也包含在内。
-        _http = new HttpClient(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"Mozilla/5.0 poe-craft-tool/{CurrentVersion.ToString(3)}");
+        _http = CreateClient(handler);
+        _adImages = CreateClient(adImageHandler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         _log = log;
+    }
+
+    private static HttpClient CreateClient(HttpMessageHandler handler)
+    {
+        var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"Mozilla/5.0 poe-craft-tool/{CurrentVersion.ToString(3)}");
+        return client;
     }
 
     /// <summary>当前程序版本（csproj Version 单一来源）。</summary>
@@ -169,6 +186,10 @@ public sealed class NetworkService : IDisposable
                     var link = ReadString(el, "link");
                     if (!string.IsNullOrWhiteSpace(link) && !BrowserLauncher.TryNormalize(link, out link))
                     { link = null; skipped++; }
+                    var image = ReadString(el, "imageUrl");
+                    var imageUrl = !string.IsNullOrWhiteSpace(image) &&
+                        Uri.TryCreate(BaseUri, image, out var candidate) && IsAdImageUrl(candidate) ? candidate : null;
+                    if (!string.IsNullOrWhiteSpace(image) && imageUrl is null) skipped++;
                     ads.Add(new AdItem
                     {
                         Location = location,
@@ -176,9 +197,12 @@ public sealed class NetworkService : IDisposable
                         Text = text,
                         Style = ReadString(el, "style"),
                         Link = link,
+                        ImageUrl = imageUrl,
+                        ImageAlt = ReadString(el, "imageAlt"),
+                        TextStyle = ReadAdTextStyle(el),
                     });
                 }
-                if (skipped > 0) _log($"[网络] 广告包含 {skipped} 项无效条目或链接，已忽略无效部分");
+                if (skipped > 0) _log($"[网络] 广告包含 {skipped} 项无效条目或地址，已忽略无效部分");
             }
             return ads;
         }
@@ -193,6 +217,77 @@ public sealed class NetworkService : IDisposable
     private static string? ReadString(JsonElement obj, string key)
         => obj.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
+    private static AdTextStyle? ReadAdTextStyle(JsonElement ad)
+    {
+        if (!ad.TryGetProperty("textStyle", out var style) || style.ValueKind != JsonValueKind.Object) return null;
+        var font = ReadString(style, "fontFamily")?.Trim();
+        if (font is not { Length: > 0 and <= 64 } ||
+            !font.All(character => char.IsLetterOrDigit(character) || character is ' ' or '-' or '.' or '\'' or '_'))
+            font = null;
+        double? size = style.TryGetProperty("fontSize", out var number) && number.ValueKind == JsonValueKind.Number &&
+            number.TryGetDouble(out var parsedSize) && parsedSize is >= 8 and <= 24 ? parsedSize : null;
+        var colorCode = ReadString(style, "color");
+        uint? color = colorCode is { Length: 7 } && colorCode[0] == '#' &&
+            uint.TryParse(colorCode.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var rgb)
+            ? rgb : null;
+        return new AdTextStyle(font, size, color, IsEnabled("bold"), IsEnabled("italic"), IsEnabled("underline"));
+
+        bool IsEnabled(string key) => style.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
+    }
+
+    private static bool IsAdImageUrl(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps &&
+        uri.IdnHost.Equals(BaseUri.IdnHost, StringComparison.OrdinalIgnoreCase) && uri.Port == BaseUri.Port &&
+        string.IsNullOrEmpty(uri.UserInfo);
+
+    internal async Task<BitmapSource?> FetchAdImageAsync(Uri? url, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (url is null || !IsAdImageUrl(url)) return null;
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(NetworkRequestTimeout);
+            // 图片请求使用独立客户端，重定向由响应失败处理，始终保留文字回退。
+            using var response = await _adImages.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            using var buffer = new MemoryStream();
+            await ReadResponseAsync(response.Content, buffer, timeout.Token).ConfigureAwait(false);
+            var image = DecodeAdImage(buffer);
+            timeout.Token.ThrowIfCancellationRequested();
+            return image;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            LogFailure("广告图片获取", error, NetworkRequestTimeout);
+            return null;
+        }
+    }
+
+    private static BitmapSource DecodeAdImage(MemoryStream stream)
+    {
+        Span<byte> signature = stackalloc byte[8];
+        stream.ReadExactly(signature);
+        stream.Position = 0;
+        const BitmapCreateOptions options = BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.DelayCreation;
+        BitmapDecoder decoder = signature switch
+        {
+            [137, 80, 78, 71, 13, 10, 26, 10] => new PngBitmapDecoder(stream, options, BitmapCacheOption.OnDemand),
+            [255, 216, 255, ..] => new JpegBitmapDecoder(stream, options, BitmapCacheOption.OnDemand),
+            _ => throw new InvalidDataException("广告图片须为 PNG 或 JPEG"),
+        };
+        var frame = decoder.Frames[0];
+        if (frame.PixelWidth > MaxAdImageDimension || frame.PixelHeight > MaxAdImageDimension ||
+            (long)frame.PixelWidth * frame.PixelHeight > MaxAdImagePixels)
+            throw new InvalidDataException("广告图片像素尺寸超出上限");
+
+        // 拷贝像素后关闭响应流，冻结图像以便从后台线程交给窗口。
+        var image = new WriteableBitmap(frame);
+        image.Freeze();
+        return image;
+    }
+
     private async Task<string> ReadJsonTextAsync(string path, CancellationToken cancellationToken, TimeSpan requestTimeout)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -203,21 +298,26 @@ public sealed class NetworkService : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, path));
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > MaxResponseBytes)
-            throw new InvalidDataException("服务响应超过 1MB，已忽略异常数据");
-        using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
         using var buffer = new MemoryStream();
+        await ReadResponseAsync(response.Content, buffer, timeout.Token).ConfigureAwait(false);
+        using var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    private static async Task ReadResponseAsync(HttpContent content, MemoryStream buffer, CancellationToken token)
+    {
+        if (content.Headers.ContentLength > MaxResponseBytes)
+            throw new InvalidDataException("服务响应超过 1MB，已忽略异常数据");
+        using var stream = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
         var bytes = new byte[8192];
         int read;
-        while ((read = await stream.ReadAsync(bytes, timeout.Token).ConfigureAwait(false)) > 0)
+        while ((read = await stream.ReadAsync(bytes, token).ConfigureAwait(false)) > 0)
         {
             if (buffer.Length + read > MaxResponseBytes)
                 throw new InvalidDataException("服务响应超过 1MB，已忽略异常数据");
             buffer.Write(bytes, 0, read);
         }
         buffer.Position = 0;
-        using var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        return reader.ReadToEnd();
     }
 
     private void LogFailure(string operation, Exception error, TimeSpan requestTimeout)
@@ -233,5 +333,6 @@ public sealed class NetworkService : IDisposable
         if (_disposed) return;
         _disposed = true;
         _http.Dispose();
+        _adImages.Dispose();
     }
 }
