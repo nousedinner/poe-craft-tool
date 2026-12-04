@@ -39,20 +39,20 @@ internal static partial class AppearanceChecks
         Require(Descendants(list).OfType<TextBlock>().Where(label => label.IsVisible).Select(label => label.Text)
                 .SequenceEqual(new[] { "拾刻淡彩", "暖白", "石墨深色", "午夜蓝" }),
             "主题菜单应显示四套配色");
-        PressPickerKey(list, Key.Down);
+        PressPickerKey(picker, Key.Down);
         Require(list.SelectedItem is ThemePreset { Id: "warm" }, "方向键应从当前主题移到下一套");
         CheckRenderedPalette("暖白", "#F8F3E9", "#F3E8D8");
         Require(name.Text == "拾刻淡彩" && speed.Value == 0 && panels.All(panel => !FlowingGradient.IsAnimating(panel)) &&
                 File.ReadAllBytes(settingsPath).SequenceEqual(initialSettings),
             "键盘预览应应用静止新配色，按钮和配置保持已确认的主题");
-        PressPickerKey(list, Key.Escape);
+        PressPickerKey(picker, Key.Escape);
         Require(!popup.IsOpen && speed.Value == initialSpeed && File.ReadAllBytes(settingsPath).SequenceEqual(initialSettings),
             "Esc 应取消预览并恢复原速度，且全程不写配置");
         CheckRenderedPalette("拾刻淡彩", "#F7FBFE", "#E7F6FE");
 
         OpenPicker();
         list.SelectedIndex = 2;
-        PressPickerKey(list, Key.Enter);
+        PressPickerKey(picker, Key.Enter);
         Require(!popup.IsOpen && name.Text == "石墨深色" && host.Appearance.Theme.Id == "graphite" && speed.Value == 0,
             "Enter 应应用并记住石墨深色，初次流动速度为零");
         CheckRenderedPalette("石墨深色", "#1B1E24", "#303847");
@@ -105,7 +105,8 @@ internal static partial class AppearanceChecks
         {
             picker.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump();
-            Require(popup.IsOpen && list.IsVisible && list.IsKeyboardFocusWithin, "实际打开的主题菜单应接收键盘焦点");
+            Require(popup.IsOpen && list.IsVisible && picker.IsKeyboardFocused,
+                $"打开主题菜单应保留工具栏焦点：open={popup.IsOpen}, visible={list.IsVisible}, focused={picker.IsKeyboardFocused}, active={window.IsActive}");
         }
 
         void ClickTheme(int index)
@@ -127,11 +128,11 @@ internal static partial class AppearanceChecks
         }
     }
 
-    private static void PressPickerKey(ListBox list, Key key)
+    private static void PressPickerKey(Button picker, Key key)
     {
-        var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(list)!, Environment.TickCount, key)
+        var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(picker)!, Environment.TickCount, key)
             { RoutedEvent = Keyboard.PreviewKeyDownEvent };
-        list.RaiseEvent(args);
+        picker.RaiseEvent(args);
         Pump();
     }
 

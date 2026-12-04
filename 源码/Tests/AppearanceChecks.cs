@@ -433,13 +433,16 @@ internal static partial class AppearanceChecks
         {
             CheckFirstFrameSwitches(probe, probe.Show);
             double Offset() => ((TranslateTransform)((System.Windows.Shapes.Ellipse)toggle.Template.FindName("Thumb", toggle)).RenderTransform).X;
+            double TrackBlend() => ((Border)toggle.Template.FindName("CheckedTrack", toggle)).Opacity;
             toggle.IsChecked = false;
             Pump(60);
-            Require(Offset() is > 0 and < 19, $"手动关闭开关仍须有平滑过渡，实际位置={Offset():0.000}");
+            Require(Offset() is > 0 and < 19 && TrackBlend() is > 0 and < 1,
+                $"关闭开关应平滑移动并过渡轨道颜色，位置={Offset():0.000}，轨道={TrackBlend():0.000}");
             Pump(160); CheckSwitchPose(toggle);
             toggle.IsChecked = true;
             Pump(60);
-            Require(Offset() is > 0 and < 19, $"手动启用开关仍须有平滑过渡，实际位置={Offset():0.000}");
+            Require(Offset() is > 0 and < 19 && TrackBlend() is > 0 and < 1,
+                $"启用开关应平滑移动并过渡轨道颜色，位置={Offset():0.000}，轨道={TrackBlend():0.000}");
             Pump(160); CheckSwitchPose(toggle);
         }
         finally { probe.Close(); }

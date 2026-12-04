@@ -126,7 +126,7 @@
                     <TextBlock Text="主题" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <Button x:Name="ThemeButton" Width="96" Height="30" Margin="0,0,14,0"
                             Padding="8,0" HorizontalContentAlignment="Stretch"
-                            AutomationProperties.Name="主题" Click="ThemeButton_Click">
+                            AutomationProperties.Name="主题" Click="ThemeButton_Click" PreviewKeyDown="ThemeButton_PreviewKeyDown">
                         <DockPanel LastChildFill="True">
                             <Path DockPanel.Dock="Right" Data="M 0 0 L 4 4 L 8 0" Stroke="{DynamicResource TextSecondary}"
                                   StrokeThickness="1.4" VerticalAlignment="Center" Margin="5,0,0,0"/>
@@ -135,17 +135,17 @@
                     </Button>
                     <Popup x:Name="ThemePopup" Placement="Bottom" PlacementTarget="{Binding ElementName=ThemeButton}"
                            VerticalOffset="4" StaysOpen="False" AllowsTransparency="True" Focusable="False"
-                           Opened="ThemePopup_Opened" Closed="ThemePopup_Closed">
+                           Closed="ThemePopup_Closed">
                         <Border Padding="3" MinWidth="136" CornerRadius="7" BorderThickness="1"
                                 Background="{DynamicResource InputBackground}" BorderBrush="{DynamicResource CardBorder}">
                             <ListBox x:Name="ThemeList" Background="Transparent" BorderThickness="0"
                                      Foreground="{DynamicResource TextPrimary}" DisplayMemberPath="Name"
-                                     KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="界面主题"
+                                     Focusable="False" AutomationProperties.Name="界面主题"
                                      SelectionChanged="ThemeList_SelectionChanged"
-                                     PreviewKeyDown="ThemeList_PreviewKeyDown"
                                      PreviewMouseLeftButtonUp="ThemeList_PreviewMouseLeftButtonUp">
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <Setter Property="Focusable" Value="False"/>
                                         <Setter Property="Template">
                                             <Setter.Value>
                                                 <ControlTemplate TargetType="ListBoxItem">

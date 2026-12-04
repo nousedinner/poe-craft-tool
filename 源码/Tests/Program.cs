@@ -1519,10 +1519,14 @@ static void SwitchStyleContainsMotionAnimation()
 {
     var root = FindProjectRoot();
     var theme = File.ReadAllText(Path.Combine(root, "Themes", "DefaultTheme.xaml"));
+    var animation = File.ReadAllText(Path.Combine(root, "Themes", "SwitchVisualStateManager.cs"));
     True(theme.Contains("ThumbTransform", StringComparison.Ordinal), "滑块圆点必须使用可动画位移");
-    True(theme.Contains("DoubleAnimation", StringComparison.Ordinal), "滑块必须包含位置动画");
-    True(theme.Contains("ColorAnimation", StringComparison.Ordinal), "滑块必须包含轨道颜色动画");
-    True(theme.Contains("CubicEase", StringComparison.Ordinal), "滑块移动必须使用缓动而非线性跳变");
+    True(animation.Contains("DoubleAnimation", StringComparison.Ordinal) &&
+         animation.Contains("TranslateTransform.XProperty", StringComparison.Ordinal), "滑块必须包含位置动画");
+    True(theme.Contains("CheckedTrack", StringComparison.Ordinal) &&
+         animation.Contains("UIElement.OpacityProperty", StringComparison.Ordinal), "轨道必须保留使用当前配色的动画过渡");
+    True(theme.Contains("CubicEase", StringComparison.Ordinal) &&
+         animation.Contains("EasingFunction", StringComparison.Ordinal), "滑块移动必须使用缓动而非线性跳变");
 }
 
 static void HotkeyRegistrationOverrideStaysTestOnly()

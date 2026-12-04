@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Threading;
 using ShiKe.Services;
 using ShiKe.Themes;
 
@@ -28,24 +27,9 @@ public partial class MainWindow
             return;
         }
         ThemeList.SelectedItem = _host.Appearance.Theme;
+        // 弹出层仅显示选项，键盘焦点留在工具栏按钮，避免来回跳转到弹出层的窗口句柄。
+        ThemeButton.Focus();
         ThemePopup.IsOpen = true;
-    }
-
-    private void ThemePopup_Opened(object? sender, EventArgs args)
-    {
-        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
-        {
-            if (ThemePopup.IsOpen) FocusSelectedTheme();
-        }));
-    }
-
-    private void FocusSelectedTheme()
-    {
-        ThemeList.UpdateLayout();
-        if (ThemeList.ItemContainerGenerator.ContainerFromItem(ThemeList.SelectedItem) is ListBoxItem item)
-            item.Focus();
-        else
-            ThemeList.Focus();
     }
 
     private void ThemePopup_Closed(object? sender, EventArgs args) => RestoreSavedTheme();
@@ -56,14 +40,14 @@ public partial class MainWindow
             ShowTheme(theme);
     }
 
-    private void ThemeList_PreviewKeyDown(object sender, KeyEventArgs args)
+    private void ThemeButton_PreviewKeyDown(object sender, KeyEventArgs args)
     {
+        if (!ThemePopup.IsOpen) return;
         if (args.Key is Key.Up or Key.Down)
         {
             args.Handled = true;
             var step = args.Key == Key.Down ? 1 : -1;
             ThemeList.SelectedIndex = Math.Clamp(ThemeList.SelectedIndex + step, 0, ThemeList.Items.Count - 1);
-            FocusSelectedTheme();
         }
         else if (args.Key == Key.Escape)
         {
@@ -75,6 +59,7 @@ public partial class MainWindow
             args.Handled = true;
             ApplySelectedTheme(theme);
         }
+        else if (args.Key == Key.Tab) ThemePopup.IsOpen = false;
     }
 
     private void ThemeList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs args)
