@@ -2300,8 +2300,11 @@ static void GradientSpeedSettingsRoundTrip()
                 settings.LoadSettings(JsonSerializer.SerializeToElement(stored["host"]));
                 Equal(speed, host.GradientSpeed, "重新加载必须恢复速度，不能重置成 2");
                 ToolSettingsPersistence.SaveSections(host.Storage, [settings]);
-                Equal(speed, host.Storage.LoadSettings()["host"]!["gradient_speed"]!.GetValue<int>(),
-                      "设置页/退出整节保存不能丢失速度");
+                var savedHost = host.Storage.LoadSettings()["host"]!.AsObject();
+                Equal(speed, savedHost["gradient_speed"]!.GetValue<int>(), "设置页/退出整节保存不能丢失速度");
+                True(savedHost.Select(field => field.Key).SequenceEqual(new[]
+                    { "target_process", "auto_detect_poe", "gradient_speed", "hotkeys", "admin_prompt_shown", "admin_launch_enabled" }),
+                    "旧淡彩配置整节保存保持原有字段及顺序");
                 // 恢复标记，继续检查下一次单项写入不会覆盖同节其他字段。
                 host.Storage.UpdateSettings(root => root["host"]!["host_marker"] = "保留");
             }

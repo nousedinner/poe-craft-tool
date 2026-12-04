@@ -307,14 +307,14 @@ public sealed class SettingsTool : ITool, IEditableHotkeyProvider, IPassiveTool
         {
             ["target_process"] = _host?.Foreground.TargetProcess ?? string.Empty,
             ["auto_detect_poe"] = _host?.AutoDetectPoe ?? SettingsDefaults.AutoDetectPoe,
-            ["hotkeys"] = new JsonObject
-            {
-                ["start"] = _craft.HotkeyStart,
-                ["stop"] = _craft.HotkeyStop,
-                ["coordinate"] = _host?.CoordinateHotkey ?? SettingsDefaults.HotkeySetCoord,
-            },
         };
         (_host?.Appearance ?? AppearanceSettings.Default).Write(section);
+        section["hotkeys"] = new JsonObject
+        {
+            ["start"] = _craft.HotkeyStart,
+            ["stop"] = _craft.HotkeyStop,
+            ["coordinate"] = _host?.CoordinateHotkey ?? SettingsDefaults.HotkeySetCoord,
+        };
         AdminLaunchPolicy.WriteSettings(section, _host?.AdminStartup ?? default);
         return section;
     }

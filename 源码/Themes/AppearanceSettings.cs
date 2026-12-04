@@ -37,7 +37,14 @@ internal sealed record AppearanceSettings(
     internal void Write(JsonObject section)
     {
         section["gradient_speed"] = ClassicSpeed;
-        section["theme"] = Theme.Id;
+        // 淡彩是旧配置的隐式默认值，只为实际使用的主题偏好添加字段。
+        if (Theme == ThemeResources.Classic) section.Remove("theme");
+        else section["theme"] = Theme.Id;
+        if (ThemeSpeeds.IsEmpty)
+        {
+            section.Remove("theme_gradient_speeds");
+            return;
+        }
         var speeds = new JsonObject();
         foreach (var (id, speed) in ThemeSpeeds.OrderBy(item => item.Key, StringComparer.Ordinal))
             speeds[id] = speed;
