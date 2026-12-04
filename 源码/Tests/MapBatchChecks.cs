@@ -10,6 +10,7 @@ internal static class MapBatchChecks
     {
         [CraftSlot.MapBackpackFirst] = Backpack.First, [CraftSlot.MapBackpackLast] = Backpack.Last,
         [Currency.Alchemy] = new(30, 40), [Currency.Scouring] = new(50, 60), [Currency.Exalted] = new(70, 80),
+        [Currency.Chaos] = new(90, 100),
     };
     private const string NonMap = "物品类别: 可堆叠通货\n稀有度: 普通\n测试通货";
     private static string ReadyMap => MapGoalChecks.MapText("稀有", 4);
@@ -142,6 +143,28 @@ internal static class MapBatchChecks
                 environment.StashTargets.SequenceEqual(Cells.Skip(32).Take(2)) &&
                 environment.CopyPositions.Distinct().SequenceEqual(Cells),
             "两张地图不应尝试崇高，存仓后应继续读取后续格");
+    }
+
+    internal static void GenericCurrencyRestrictionSkipsUnknownBaseAndContinuesToNightmare(string directory)
+    {
+        var nightmare = ItemParsingChecks.ReadMapFixtureText("nightmare-generic-restriction");
+        var unknown = nightmare.Replace("\n梦魇地图\n--------\n", "\n地图（16阶）\n--------\n梦魇地图\n", StringComparison.Ordinal);
+        var environment = new CraftTestEnvironment(directory);
+        environment.CopyReply = (_, _) =>
+        {
+            var point = environment.CopyPositions[^1];
+            if (point == Cells[0]) return unknown;
+            return point == Cells[1] ? nightmare : NonMap;
+        };
+        var rules = new CraftRules { Mode = CraftMode.Map, Map = { Strategy = MapStrategy.ChaosExalt } };
+        rules.Map.Groups[0].Properties.Add(new PropertyRequirement { Key = "quantity", Min = 100 });
+
+        var reason = Run(environment, stashMaps: false, useExalt: true, rules: rules);
+        Require(reason.Contains("达标 1 张，跳过 1 张，非地图 58 格", StringComparison.Ordinal) &&
+                environment.CopyPositions.Distinct().SequenceEqual(Cells) &&
+                environment.Selections.Count == 0 && environment.Clicks.Count == 0 &&
+                environment.LogMessages.Any(message => message.Contains("第 1 格跳过：已读取地图，但无法确认可用通货", StringComparison.Ordinal)),
+            $"只有首段为梦魇底材的地图可以用新版尾注确认通货，整包应继续扫描，实际：{reason}");
     }
 
     internal static void StopsWhenTransferOrCurrencyResultIsUnconfirmed(string directory)

@@ -1,5 +1,5 @@
 {
-  "source": "user-provided map samples 2026-11-28 and 2026-12-02",
+  "source": "user-provided map samples 2026-11-28, 2026-12-02 and 2026-12-04",
   "cases": [
     {
       "id": "corrupt-6mod-1",
@@ -58,6 +58,22 @@
         "pack_size": 32,
         "more_maps": 70,
         "more_silk": 113,
+        "prefix": 3,
+        "suffix": 3,
+        "corrupted": false,
+        "unidentified": false,
+        "restricted": true,
+        "tier": null
+      }
+    },
+    {
+      "id": "nightmare-generic-restriction",
+      "text": "物品类别: 地图\n稀 有 度: 稀有\n神话渐进\n梦魇地图\n--------\n异界掉落: +102% (augmented)\n物品稀有度: +164% (augmented)\n怪物群大小: +36% (augmented)\n更多丝线: +89% (augmented)\n--------\n物品等级: 85\n--------\n怪物等级: 83\n--------\n{ 前缀属性 \"无常的\" (等阶：1) }\n稀有怪物有无常之核\n{ 前缀属性 \"飘忽的\" (等阶：1) }\n怪物移动速度加快 29(25-30)%\n怪物攻击速度加快 41(35-45)%\n怪物施法速度加快 37(35-45)%\n{ 前缀属性 \"残暴的\" (等阶：1) }\n怪物伤害提高 39(30-40)%\n{ 后缀属性 \"穿透之\" (等阶：1) }\n召唤生物的伤害穿透 15% 元素抗性\n{ 后缀属性 \"凝血之\" (等阶：1) }\n玩家从偷取中获得的每秒最大生命、魔力和能量护盾总回复量降低 -59(-60--50)%\n{ 后缀属性 \"标记之\" (等阶：1) }\n区域内有移动的印记地面，施加随机印记\n--------\n在私人地图装置中使用该物品，前往该等阶或更低等阶的地图。只能被使用一次。\n--------\n可使用特定通货修改\n--------\n出售获得通货:非绑定",
+      "expect": {
+        "quantity": 102,
+        "rarity": 164,
+        "pack_size": 36,
+        "more_silk": 89,
         "prefix": 3,
         "suffix": 3,
         "corrupted": false,

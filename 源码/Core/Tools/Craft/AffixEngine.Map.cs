@@ -33,6 +33,9 @@ public static partial class AffixEngine
     private static readonly Regex MapCurrencyRestriction = new(
         @"^(?:(?:只[能可]|[仅僅][能可])(?:使)?用.+(?:修改|改造)[.。]?$|(?:Modifiable only with|Can only be modified with)\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex MapGenericCurrencyRestriction = new(@"^可使用特定通[货貨]修改[.。]?$");
+    private static readonly FrozenSet<string> NightmareMapCurrencies =
+        new[] { Currency.Chaos, "vaal", "deli", "chisel" }.ToFrozenSet(StringComparer.Ordinal);
     private static readonly (string Key, Regex Name)[] MapCurrencyNames =
     [
         (Currency.Chaos, new(@"混沌石|\bChaos Orbs?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
@@ -46,8 +49,11 @@ public static partial class AffixEngine
         var properties = new Dictionary<string, decimal>(StringComparer.Ordinal);
         var filtered = new List<string>();
         HashSet<string>? allowed = null;
+        var inItemHeader = true;
         var inBaseBlock = false;
-        var nightmare = false;
+        var hasNightmareMarker = false;
+        var hasNightmareBase = false;
+        var hasGenericRestriction = false;
         foreach (var rawLine in lines)
         {
             var line = rawLine.Trim();
@@ -71,7 +77,13 @@ public static partial class AffixEngine
             }
             if (line is "梦魇地图" or "夢魘地圖" || line.Equals("Nightmare Map", StringComparison.OrdinalIgnoreCase))
             {
-                nightmare = true;
+                hasNightmareMarker = true;
+                hasNightmareBase |= inItemHeader;
+                continue;
+            }
+            if (MapGenericCurrencyRestriction.IsMatch(line))
+            {
+                hasGenericRestriction = true;
                 continue;
             }
             if (MapCurrencyRestriction.IsMatch(line))
@@ -83,14 +95,20 @@ public static partial class AffixEngine
                 continue;
             }
             if (MapMetadataLine.IsMatch(line)) continue;
-            if (IsSectionSeparator(line)) inBaseBlock = false;
+            if (IsSectionSeparator(line))
+            {
+                inItemHeader = false;
+                inBaseBlock = false;
+            }
             else if (StartsAffixHeader(line)) inBaseBlock = MapBaseHeader.IsMatch(line);
             if (!inBaseBlock) filtered.Add(rawLine);
         }
 
         result.Properties = new ReadOnlyDictionary<string, decimal>(properties);
-        result.AllowedCurrencies = allowed?.ToFrozenSet(StringComparer.Ordinal) ??
-                                   (nightmare ? FrozenSet<string>.Empty : null);
+        result.AllowedCurrencies = allowed?.ToFrozenSet(StringComparer.Ordinal);
+        // 新尾注未列明币种，只有首段确认的梦魇底材可使用旧白名单。
+        if (result.AllowedCurrencies is null && (hasNightmareMarker || hasGenericRestriction))
+            result.AllowedCurrencies = hasNightmareBase && hasGenericRestriction ? NightmareMapCurrencies : FrozenSet<string>.Empty;
         return filtered.ToArray();
     }
 }

@@ -174,7 +174,7 @@ internal static partial class ItemParsingChecks
     public static void MapRealSamplesParseExpectedFacts()
     {
         var samples = ReadCraftFixture("maps")["cases"]!.AsArray();
-        Equal(10, samples.Count, "必须验收全部十份真实地图原文");
+        Equal(11, samples.Count, "必须验收全部十一份真实地图原文");
         foreach (var sample in samples)
         {
             var id = sample!["id"]!.GetValue<string>();
@@ -208,6 +208,28 @@ internal static partial class ItemParsingChecks
         => ReadCraftFixture("maps")["cases"]!.AsArray()
             .Single(sample => sample!["id"]!.GetValue<string>() == id)!["text"]!.GetValue<string>();
 
+    public static void MapGenericCurrencyRestrictionUsesNightmareBaseAndRespectsExplicitList()
+    {
+        const string footer = "可使用特定通货修改";
+        var sample = ReadMapFixtureText("nightmare-generic-restriction");
+        var traditional = sample.Replace("物品类别: 地图", "物品種類：地圖", StringComparison.Ordinal)
+            .Replace("梦魇地图", "夢魘地圖", StringComparison.Ordinal)
+            .Replace(footer, "可使用特定通貨修改。", StringComparison.Ordinal);
+        var parsed = AffixEngine.ParseItem(traditional);
+        Require(parsed.AllowedCurrencies is { } currencies &&
+                currencies.SetEquals(new[] { Currency.Chaos, "vaal", "deli", "chisel" }), "繁体尾注应还原梦魇通货白名单");
+        RequireMapMetadataIsIsolated(parsed, "合成繁体梦魇");
+
+        var explicitList = sample.Replace(footer, footer + "\n只能使用瓦尔宝珠修改", StringComparison.Ordinal);
+        Require(AffixEngine.ParseItem(explicitList).AllowedCurrencies is { } listed && listed.SetEquals(new[] { "vaal" }),
+            "明确列出的通货优先于梦魇默认白名单");
+        var unknownList = explicitList.Replace("瓦尔宝珠", "未知通货", StringComparison.Ordinal);
+        Require(AffixEngine.ParseItem(unknownList).AllowedCurrencies is { Count: 0 },
+            "无法识别的显式说明不能回退为梦魇默认白名单");
+        Require(AffixEngine.ParseItem(sample.Replace(footer, "", StringComparison.Ordinal)).AllowedCurrencies is { Count: 0 },
+            "缺少限制说明的梦魇地图仍应报告通货未知");
+    }
+
     public static void RareOnlyMapSuffixMatchesAsOneAffix()
     {
         var simple = ReadMapFixtureText("rare-only-t16-ghorr");
@@ -240,7 +262,7 @@ internal static partial class ItemParsingChecks
 
     public static void MapRealSamplesDoNotMatchMetadataRules()
     {
-        string[] phrases = ["地图", "怪物等级", "混沌石", "梦魇", "腐化", "未鉴定", "地图阶级", "只能使用", "使用该物品"];
+        string[] phrases = ["地图", "怪物等级", "混沌石", "梦魇", "腐化", "未鉴定", "地图阶级", "只能使用", "使用该物品", "特定通货修改"];
         foreach (var sample in ReadCraftFixture("maps")["cases"]!.AsArray())
         {
             var id = sample!["id"]!.GetValue<string>();
@@ -273,6 +295,8 @@ internal static partial class ItemParsingChecks
                     !line.Equals("Corrupted", StringComparison.OrdinalIgnoreCase) &&
                     !line.Equals("Unidentified", StringComparison.OrdinalIgnoreCase) &&
                     !(line.Contains("只能使用", StringComparison.Ordinal) && line.Contains("修改", StringComparison.Ordinal)) &&
+                    !line.StartsWith("可使用特定通货修改", StringComparison.Ordinal) &&
+                    !line.StartsWith("可使用特定通貨修改", StringComparison.Ordinal) &&
                     !line.StartsWith("在私人地图装置中使用", StringComparison.Ordinal) &&
                     !line.Contains("基底专用", StringComparison.Ordinal) &&
                     !line.Contains("腐化专用", StringComparison.Ordinal) &&

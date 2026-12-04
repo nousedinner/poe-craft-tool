@@ -149,6 +149,19 @@ internal static class MapFlowChecks
         Run(directory, "梦魇已达标", Rules(MapStrategy.ChaosExalt), [Map("稀有", 4, extra: Nightmare)], []);
     }
 
+    public static void MapNewNightmareRestrictionKeepsCurrencyRules(string directory)
+    {
+        var map = ItemParsingChecks.ReadMapFixtureText("nightmare-generic-restriction");
+        var rerolled = map.Replace("异界掉落: +102%", "异界掉落: +111%", StringComparison.Ordinal)
+            .Replace("{ 后缀属性 \"标记之\" (等阶：1) }\n区域内有移动的印记地面，施加随机印记\n", "", StringComparison.Ordinal);
+        Require(AffixEngine.GetAffixCount(rerolled) == 5, "洗后合成样本应留一个词缀空位");
+        Run(directory, "新版梦魇混沌达标跳过崇高", Rules(MapStrategy.ChaosExalt, "quantity", 110),
+            [map, rerolled], [Currency.Chaos]);
+        Run(directory, "新版梦魇已达标", Rules(MapStrategy.ChaosExalt, "quantity", 100), [map], []);
+        Run(directory, "新版梦魇点金策略拦截", Rules(), [map], [],
+            error: "该地图只能使用混沌石修改，请切换策略");
+    }
+
     public static void MapGroupedGoalsAndMissingPropertiesControlFlow(string directory)
     {
         var rules = Rules(MapStrategy.ChaosExalt);
