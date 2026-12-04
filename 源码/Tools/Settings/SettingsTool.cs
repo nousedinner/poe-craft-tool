@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using ShiKe.Host;
 using ShiKe.Services;
+using ShiKe.Themes;
 using ShiKe.Tools.Clicker;
 using ShiKe.Tools.Craft;
 using ShiKe.Tools.Hideout;
@@ -306,7 +307,6 @@ public sealed class SettingsTool : ITool, IEditableHotkeyProvider, IPassiveTool
         {
             ["target_process"] = _host?.Foreground.TargetProcess ?? string.Empty,
             ["auto_detect_poe"] = _host?.AutoDetectPoe ?? SettingsDefaults.AutoDetectPoe,
-            ["gradient_speed"] = _host?.GradientSpeed ?? SettingsDefaults.GradientSpeed,
             ["hotkeys"] = new JsonObject
             {
                 ["start"] = _craft.HotkeyStart,
@@ -314,6 +314,7 @@ public sealed class SettingsTool : ITool, IEditableHotkeyProvider, IPassiveTool
                 ["coordinate"] = _host?.CoordinateHotkey ?? SettingsDefaults.HotkeySetCoord,
             },
         };
+        (_host?.Appearance ?? AppearanceSettings.Default).Write(section);
         AdminLaunchPolicy.WriteSettings(section, _host?.AdminStartup ?? default);
         return section;
     }
@@ -322,9 +323,7 @@ public sealed class SettingsTool : ITool, IEditableHotkeyProvider, IPassiveTool
     {
         if (_host is null) return;
         _host.AdminStartup = AdminLaunchPolicy.ReadSettings(section);
-        _host.GradientSpeed = section.TryGetProperty("gradient_speed", out var speed) &&
-            speed.ValueKind == JsonValueKind.Number && speed.TryGetInt32(out var value) && value is >= 0 and <= 5
-            ? value : SettingsDefaults.GradientSpeed;
+        _host.Appearance = AppearanceSettings.Read(section);
         if (section.TryGetProperty("target_process", out var process) && process.ValueKind == JsonValueKind.String)
             _host.Foreground.TargetProcess = process.GetString()?.Trim() ?? string.Empty;
         if (section.TryGetProperty("auto_detect_poe", out var autoDetect) &&

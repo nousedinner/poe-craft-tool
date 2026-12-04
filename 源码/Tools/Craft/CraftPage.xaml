@@ -6,7 +6,7 @@
         <Style x:Key="CardButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="Padding" Value="5,4"/>
-            <Setter Property="Background" Value="#BFFFFFFF"/>
+            <Setter Property="Background" Value="{DynamicResource ChoiceBackground}"/>
             <Setter Property="ContentTemplate">
                 <Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/></DataTemplate></Setter.Value>
             </Setter>
@@ -35,13 +35,13 @@
             <Setter Property="FontSize" Value="12"/>
         </Style>
         <Style x:Key="PoolHeading" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <Style x:Key="ClearPoolButton" TargetType="Button" BasedOn="{StaticResource CardButton}">
-            <Setter Property="Foreground" Value="{StaticResource DangerRed}"/>
+            <Setter Property="Foreground" Value="{DynamicResource DangerRed}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="4,2"/>
@@ -60,7 +60,7 @@
         <Grid x:Name="PageBody" Grid.Row="1">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Border x:Name="ModePanel" Grid.Column="0" Style="{StaticResource PanelStyle}"
-                    Background="{StaticResource ModePanelBackground}" theme:FlowingGradient.Flow="True">
+                    theme:FlowingGradient.PaletteBrush="{DynamicResource ModePanelBackground}" theme:FlowingGradient.Flow="True">
                 <Grid>
                     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
@@ -118,11 +118,11 @@
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
-                    <Border Grid.Row="1" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,1,0,0" Padding="0,16,0,0" Margin="0,10,0,0">
+                    <Border Grid.Row="1" BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,1,0,0" Padding="0,16,0,0" Margin="0,10,0,0">
                         <StackPanel>
                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock Text="操作延迟" Style="{StaticResource PoolHeading}"/>
-                                <TextBlock x:Name="DelayValue" Grid.Column="1" Text="33 ms" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="DelayValue" Grid.Column="1" Text="33 ms" Foreground="{DynamicResource AccentText}" FontWeight="SemiBold"/>
                             </Grid>
                             <Slider x:Name="DelaySlider" Minimum="10" Maximum="200" Value="33" Margin="0,12,0,10"/>
                         </StackPanel>
@@ -130,7 +130,7 @@
                 </Grid>
             </Border>
             <Border x:Name="CurrencyPanel" Grid.Column="2" Style="{StaticResource PanelStyle}"
-                    Background="{StaticResource CurrencyPanelBackground}" theme:FlowingGradient.Flow="True">
+                    theme:FlowingGradient.PaletteBrush="{DynamicResource CurrencyPanelBackground}" theme:FlowingGradient.Flow="True">
                 <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <TextBlock Text="02  通货与坐标" Style="{StaticResource SectionTitle}"/>
@@ -149,37 +149,37 @@
                         <ItemsControl x:Name="CurrencyGrid">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         </ItemsControl>
-                        <Border BorderBrush="{StaticResource CardBorder}" BorderThickness="0,1,0,0" Padding="0,16,0,0" Margin="0,16,0,0">
+                        <Border BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,1,0,0" Padding="0,16,0,0" Margin="0,16,0,0">
                             <StackPanel>
                                 <StackPanel x:Name="ItemCoordSection">
                                     <TextBlock Text="装备坐标" Style="{StaticResource PoolHeading}" Margin="0,0,0,10"/>
                                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <Button x:Name="ItemCoordButton" Content="设定坐标" Style="{StaticResource CardButton}" Click="ItemCoordButton_Click" MinHeight="32"/>
                                         <Button x:Name="ItemClearButton" Grid.Column="1" Content="✕" Width="26" Padding="2" Visibility="Collapsed"
-                                                Margin="4,0,0,0" Click="ItemClearButton_Click" Foreground="{StaticResource DangerRed}"/>
+                                                Margin="4,0,0,0" Click="ItemClearButton_Click" Foreground="{DynamicResource DangerRed}"/>
                                     </Grid>
                                 </StackPanel>
                                 <StackPanel x:Name="MapBackpackSection" Visibility="Collapsed">
                                     <TextBlock Text="背包坐标" Style="{StaticResource PoolHeading}" Margin="0,0,0,8"/>
-                                    <TextBlock Text="左上第一格中心" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="左上第一格中心" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <Button x:Name="MapFirstCoordButton" Content="设定坐标" Style="{StaticResource CardButton}" MinHeight="32"/>
                                         <Button x:Name="MapFirstClearButton" Grid.Column="1" Content="✕" Width="26" Padding="2" Visibility="Collapsed"
-                                                Margin="4,0,0,0" Foreground="{StaticResource DangerRed}" AutomationProperties.Name="清除背包左上坐标"/>
+                                                Margin="4,0,0,0" Foreground="{DynamicResource DangerRed}" AutomationProperties.Name="清除背包左上坐标"/>
                                     </Grid>
-                                    <TextBlock Text="右下最后一格中心" Foreground="{StaticResource TextSecondary}" Margin="0,8,0,4"/>
+                                    <TextBlock Text="右下最后一格中心" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,4"/>
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <Button x:Name="MapLastCoordButton" Content="设定坐标" Style="{StaticResource CardButton}" MinHeight="32"/>
                                         <Button x:Name="MapLastClearButton" Grid.Column="1" Content="✕" Width="26" Padding="2" Visibility="Collapsed"
-                                                Margin="4,0,0,0" Foreground="{StaticResource DangerRed}" AutomationProperties.Name="清除背包右下坐标"/>
+                                                Margin="4,0,0,0" Foreground="{DynamicResource DangerRed}" AutomationProperties.Name="清除背包右下坐标"/>
                                     </Grid>
                                     <ToggleButton x:Name="MapStashCheck" Content="完成后自动存仓" Style="{StaticResource ModeOptionSwitch}"
                                                   Margin="0,10,0,0" Padding="8,4" MinHeight="24" FontSize="12"
                                                   Checked="MapStash_Changed" Unchecked="MapStash_Changed"/>
                                     <TextBlock x:Name="MapStashHint" Text="【必做】关闭仓库的自动偏好！&#10;启动前打开仓库，并留足空间。" FontSize="12"
-                                               Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0"
                                                Visibility="Collapsed"/>
                                 </StackPanel>
                                 <StackPanel x:Name="HarvestAreaSection" Visibility="Collapsed">
@@ -187,7 +187,7 @@
                                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <Button x:Name="HarvestAreaCoordButton" Content="设定坐标" Style="{StaticResource CardButton}" Click="HarvestAreaCoordButton_Click" MinHeight="32"/>
                                         <Button x:Name="HarvestAreaClearButton" Grid.Column="1" Content="✕" Width="26" Padding="2" Visibility="Collapsed"
-                                                Margin="4,0,0,0" Click="HarvestAreaClearButton_Click" Foreground="{StaticResource DangerRed}"/>
+                                                Margin="4,0,0,0" Click="HarvestAreaClearButton_Click" Foreground="{DynamicResource DangerRed}"/>
                                     </Grid>
                                 </StackPanel>
                                 <StackPanel x:Name="HarvestBenchSection" Visibility="Collapsed" Margin="0,14,0,0">
@@ -195,7 +195,7 @@
                                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                         <Button x:Name="BenchCoordButton" Content="设定坐标" Style="{StaticResource CardButton}" Click="BenchCoordButton_Click" MinHeight="32"/>
                                         <Button x:Name="BenchClearButton" Grid.Column="1" Content="✕" Width="26" Padding="2" Visibility="Collapsed"
-                                                Margin="4,0,0,0" Click="BenchClearButton_Click" Foreground="{StaticResource DangerRed}"/>
+                                                Margin="4,0,0,0" Click="BenchClearButton_Click" Foreground="{DynamicResource DangerRed}"/>
                                     </Grid>
                                 </StackPanel>
                                 <Button x:Name="ClearAllCoordsButton" Content="清空全部坐标" Style="{StaticResource CardButton}"
@@ -206,20 +206,20 @@
                 </ScrollViewer>
             </Border>
             <Border x:Name="RulesPanel" Grid.Column="4" Style="{StaticResource PanelStyle}"
-                    Background="{StaticResource RulesPanelBackground}" theme:FlowingGradient.Flow="True">
+                    theme:FlowingGradient.PaletteBrush="{DynamicResource RulesPanelBackground}" theme:FlowingGradient.Flow="True">
                 <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <TextBlock Text="03  词缀规则" Style="{StaticResource SectionTitle}"/>
                         <ComboBox x:Name="PresetCombo" SelectionChanged="PresetCombo_SelectionChanged" FontSize="12" ToolTip="选择配置预设"/>
                         <WrapPanel Margin="0,6,0,8">
                             <Button x:Name="SavePresetButton" Content="保存预设" Style="{StaticResource CardButton}" Click="SavePresetButton_Click" Margin="0,0,6,0"/>
-                            <Button x:Name="DeletePresetButton" Content="删除" Style="{StaticResource CardButton}" Foreground="{StaticResource DangerRed}" IsEnabled="False"
+                            <Button x:Name="DeletePresetButton" Content="删除" Style="{StaticResource CardButton}" Foreground="{DynamicResource DangerRed}" IsEnabled="False"
                                     Click="DeletePresetButton_Click" ToolTip="删除选中预设，当前词缀设置保留" Margin="0,0,6,0"/>
                             <Button x:Name="OpenPresetsButton" Content="打开文件夹" Style="{StaticResource CardButton}" Click="OpenPresetsButton_Click"/>
                         </WrapPanel>
-                        <TextBlock x:Name="SingleHitHint" Text="主词缀池任意命中 1 条即停止" Foreground="{StaticResource AccentBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                        <TextBlock x:Name="SingleHitHint" Text="主词缀池任意命中 1 条即停止" Foreground="{DynamicResource AccentText}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
                                                 <WrapPanel x:Name="GoalGroupTabs" Visibility="Collapsed" Margin="0,0,0,6" ToolTip="选择要编辑的目标组"/>
-                        <TextBlock x:Name="GoalGroupHint" Text="满足任意一组目标即可停止" FontSize="11" Foreground="{StaticResource TextSecondary}"
+                        <TextBlock x:Name="GoalGroupHint" Text="满足任意一组目标即可停止" FontSize="11" Foreground="{DynamicResource TextSecondary}"
                                    Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,6"/>
                         <StackPanel x:Name="GoalGroupButtons" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,6">
                             <Button x:Name="AddGoalGroupButton" Content="+ 添加组" Style="{StaticResource CardButton}" Click="AddGoalGroupButton_Click" Margin="0,0,6,0"/>
@@ -241,7 +241,7 @@
                                             <ComboBoxItem Content="更多丝线" Tag="more_silk"/>
                                         </ComboBox>
                                         <StackPanel Grid.Row="1" Margin="0,0,6,0">
-                                            <TextBlock Text="最低值" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                                            <TextBlock Text="最低值" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
                                             <TextBox x:Name="MapPropertyMin" Style="{StaticResource AffixInput}" FontSize="12" ToolTip="填写最低值" PreviewTextInput="MapProperty_PreviewTextInput"/>
                                         </StackPanel>
                                         <Button x:Name="AddMapPropertyButton" Grid.Row="1" Grid.Column="1" Content="添加" Style="{StaticResource AddAffixButton}"
@@ -252,7 +252,7 @@
                                 <Grid x:Name="PrimaryPoolHeader" Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="PrimaryPoolTitle" Text="主词缀池" Style="{StaticResource PoolHeading}"/>
                                     <StackPanel x:Name="PrimaryHitControls" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,0" ToolTip="命中数">
-                                        <TextBlock Text="命中" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                        <TextBlock Text="命中" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,3,0"/>
                                         <RadioButton x:Name="PrimaryHit0" Content="0" Style="{StaticResource HitButton}" Tag="0" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
                                         <RadioButton x:Name="PrimaryHit1" Content="1" Style="{StaticResource HitButton}" Tag="1" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
                                         <RadioButton x:Name="PrimaryHit2" Content="2" Style="{StaticResource HitButton}" Tag="2" GroupName="PrimaryHit" Checked="HitCount_Checked"/>
@@ -269,7 +269,7 @@
                                 <Grid x:Name="SecondaryPoolHeader" Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="次词缀池" Style="{StaticResource PoolHeading}"/>
                                     <StackPanel x:Name="SecondaryHitControls" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,0" ToolTip="次词缀命中数">
-                                        <TextBlock Text="命中" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                        <TextBlock Text="命中" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,3,0"/>
                                         <RadioButton x:Name="SecondaryHit0" Content="0" Style="{StaticResource HitButton}" Tag="0" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
                                         <RadioButton x:Name="SecondaryHit1" Content="1" Style="{StaticResource HitButton}" Tag="1" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
                                         <RadioButton x:Name="SecondaryHit2" Content="2" Style="{StaticResource HitButton}" Tag="2" GroupName="SecondaryHit" Checked="HitCount_Checked"/>
@@ -287,9 +287,9 @@
                         </Border>
                         <Grid x:Name="SharedExcludeHint" Visibility="Collapsed" Margin="0,10,0,6">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Border Height="1" Background="{StaticResource CardBorder}" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="所有目标组共用" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="8,0"/>
-                            <Border Grid.Column="2" Height="1" Background="{StaticResource CardBorder}" VerticalAlignment="Center"/>
+                            <Border Height="1" Background="{DynamicResource CardBorder}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="所有目标组共用" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="8,0"/>
+                            <Border Grid.Column="2" Height="1" Background="{DynamicResource CardBorder}" VerticalAlignment="Center"/>
                         </Grid>
                                                 
                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -310,8 +310,8 @@
              只有异常（坐标录制热键未绑定）才显示 CraftExceptionText。 -->
         <Grid Grid.Row="2" Style="{StaticResource ToolPageFooter}">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="CraftStatusText" Text="就绪" Visibility="Collapsed" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"/>
-            <TextBlock x:Name="CraftExceptionText" Text="" Foreground="{StaticResource DangerRed}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="CraftStatusText" Text="就绪" Visibility="Collapsed" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="CraftExceptionText" Text="" Foreground="{DynamicResource DangerRed}" VerticalAlignment="Center"/>
         </Grid>
     </Grid>
 </UserControl>

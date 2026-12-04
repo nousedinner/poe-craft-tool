@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
+using ShiKe.Themes;
 
 namespace ShiKe.Services;
 
@@ -47,7 +48,6 @@ public sealed class NotificationService : IDisposable
         if (_overlay is not null) return;
         _label = new TextBlock
         {
-            Foreground = PromptPalette.Ink,
             FontSize = 17,
             FontWeight = FontWeights.SemiBold,
             TextAlignment = TextAlignment.Center,
@@ -55,20 +55,21 @@ public sealed class NotificationService : IDisposable
             Margin = new Thickness(0),
             MaxWidth = Math.Max(180, Math.Min(440, SystemParameters.WorkArea.Width - 90)),
         };
+        _label.SetResourceReference(TextBlock.ForegroundProperty, "PromptInk");
 
         var content = new StackPanel();
-        content.Children.Add(new TextBlock
+        var heading = new TextBlock
         {
-            Text = "拾刻提醒", Foreground = PromptPalette.Brush("#708898"), FontSize = 11,
+            Text = "拾刻提醒", FontSize = 11,
             TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 0, 0, 7),
-        });
+        };
+        heading.SetResourceReference(TextBlock.ForegroundProperty, "PromptMuted");
+        content.Children.Add(heading);
         content.Children.Add(_label);
 
         var container = new Border
         {
-            Background = PromptPalette.CreateSurface(),
             CornerRadius = new CornerRadius(16),
-            BorderBrush = PromptPalette.Brush("#CCDDE7"),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(24, 18, 24, 18),
             Margin = new Thickness(8),
@@ -76,6 +77,8 @@ public sealed class NotificationService : IDisposable
             Effect = new DropShadowEffect { Color = Color.FromRgb(71, 103, 126), BlurRadius = 12, ShadowDepth = 2, Opacity = .15 },
             Child = content,
         };
+        container.SetResourceReference(Border.BackgroundProperty, "PromptSurface");
+        container.SetResourceReference(Border.BorderBrushProperty, "PromptBorder");
 
         _overlay = new Window
         {
@@ -88,6 +91,7 @@ public sealed class NotificationService : IDisposable
             SizeToContent = SizeToContent.WidthAndHeight,
             Content = container,
         };
+        ThemeResources.EnsurePalette(_overlay);
 
         // 窗口句柄创建时立即设置 WS_EX_TRANSPARENT（真正鼠标穿透）
         _overlay.SourceInitialized += (_, _) =>

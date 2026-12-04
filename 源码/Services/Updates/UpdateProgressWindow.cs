@@ -1,6 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
+using ShiKe.Themes;
 
 namespace ShiKe.Services.Updates;
 
@@ -18,12 +18,16 @@ internal sealed class UpdateProgressWindow : Window
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = Brushes.White;
+        ThemeResources.EnsurePalette(this);
+        SetResourceReference(BackgroundProperty, "InputBackground");
+        SetResourceReference(ForegroundProperty, "TextPrimary");
         var panel = new StackPanel { Margin = new Thickness(24) };
         panel.Children.Add(new TextBlock { Text = $"正在更新至 {version}", FontSize = 18, Margin = new Thickness(0, 0, 0, 16) });
         panel.Children.Add(_message);
         panel.Children.Add(new ProgressBar { IsIndeterminate = true, Height = 6, Margin = new Thickness(0, 18, 0, 12) });
-        panel.Children.Add(new TextBlock { Text = "完成后自动启动。关闭此窗口将退出。", Foreground = Brushes.Gray, FontSize = 12 });
+        var hint = new TextBlock { Text = "完成后自动启动。关闭此窗口将退出。", FontSize = 12 };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedText");
+        panel.Children.Add(hint);
         Content = panel;
         Closed += (_, _) => { if (!_completed) Cancelled?.Invoke(); };
     }

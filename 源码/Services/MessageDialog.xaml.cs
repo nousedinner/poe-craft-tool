@@ -3,7 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Media;
+using ShiKe.Themes;
 
 namespace ShiKe.Services;
 
@@ -19,11 +19,11 @@ internal partial class MessageDialog : Window
         MessageBoxResult defaultResult, bool topmost, Action? playAlertSound = null)
     {
         InitializeComponent();
+        ThemeResources.EnsurePalette(this);
         Title = caption;
         CaptionText.Text = caption;
         CaptionText.ToolTip = caption;
         MessageText.Text = message;
-        DialogSurface.Background = PromptPalette.CreateSurface();
         Topmost = topmost;
         var work = SystemParameters.WorkArea;
         Width = Math.Min(460, Math.Max(240, work.Width - 32));
@@ -50,26 +50,26 @@ internal partial class MessageDialog : Window
             };
             if (choice.Result == defaultResult)
             {
-                button.Background = PromptPalette.Accent;
-                button.Foreground = Brushes.White;
-                button.BorderBrush = PromptPalette.Accent;
+                button.SetResourceReference(Control.BackgroundProperty, "PromptAccent");
+                button.SetResourceReference(Control.ForegroundProperty, "OnAccent");
+                button.SetResourceReference(Control.BorderBrushProperty, "PromptAccent");
             }
             button.Click += (_, _) => { Result = choice.Result; Close(); };
             ButtonPanel.Children.Add(button);
         }
         IconText.Text = image switch { MessageBoxImage.Error => "!", MessageBoxImage.Warning => "!", MessageBoxImage.Question => "?", _ => "i" };
-        IconText.Foreground = image switch
+        IconText.SetResourceReference(TextBlock.ForegroundProperty, image switch
         {
-            MessageBoxImage.Error => PromptPalette.Brush("#AD4F62"),
-            MessageBoxImage.Warning => PromptPalette.Brush("#98772C"),
-            _ => PromptPalette.Accent,
-        };
-        IconSurface.Background = image switch
+            MessageBoxImage.Error => "PromptErrorText",
+            MessageBoxImage.Warning => "PromptWarningText",
+            _ => "PromptAccent",
+        });
+        IconSurface.SetResourceReference(Border.BackgroundProperty, image switch
         {
-            MessageBoxImage.Error => PromptPalette.Brush("#F7E5EB"),
-            MessageBoxImage.Warning => PromptPalette.Brush("#F7EFDB"),
-            _ => PromptPalette.Brush("#E3F0F6"),
-        };
+            MessageBoxImage.Error => "PromptErrorBackground",
+            MessageBoxImage.Warning => "PromptWarningBackground",
+            _ => "PromptInfoBackground",
+        });
         ContentRendered += (_, _) =>
         {
             if (image is MessageBoxImage.Error or MessageBoxImage.Warning && !_alertSoundRequested)

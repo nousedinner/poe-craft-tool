@@ -77,11 +77,11 @@ public partial class KeyLoopPage : UserControl
                 Height = 27,
                 Padding = new Thickness(5, 2, 5, 2),
                 Margin = new Thickness(10, 0, 8, 0),
-                Background = (Brush)FindResource("CardBackground"),
-                BorderBrush = (Brush)FindResource("CardBorder"),
-                Foreground = (Brush)FindResource("AccentBrush"),
                 Cursor = Cursors.Hand,
             };
+            keyButton.SetResourceReference(Control.BackgroundProperty, "CardBackground");
+            keyButton.SetResourceReference(Control.BorderBrushProperty, "CardBorder");
+            keyButton.SetResourceReference(Control.ForegroundProperty, "AccentText");
             var clearButton = new Button
             {
                 Content = "×",
@@ -90,9 +90,9 @@ public partial class KeyLoopPage : UserControl
                 Padding = new Thickness(2),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xC0, 0x39, 0x2B)),
                 Cursor = Cursors.Hand,
             };
+            clearButton.SetResourceReference(Control.ForegroundProperty, "DangerActionText");
             var delay = new TextBox
             {
                 Text = slot.DelaySeconds.ToString(CultureInfo.InvariantCulture),
@@ -107,10 +107,10 @@ public partial class KeyLoopPage : UserControl
                 Text = "0",
                 Width = 42,
                 TextAlignment = TextAlignment.Right,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x1A, 0x6F, 0xB5)),
                 FontWeight = FontWeights.Bold,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            count.SetResourceReference(TextBlock.ForegroundProperty, "KeyLoopBadgeText");
 
             var row = new Grid();
             foreach (var width in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, GridLength.Auto,
@@ -119,13 +119,12 @@ public partial class KeyLoopPage : UserControl
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
             var indexLabel = new TextBlock
             {
-                Text = $"#{index + 1}", Width = 28, Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x9A, 0xAA)),
+                Text = $"#{index + 1}", Width = 28,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            indexLabel.SetResourceReference(TextBlock.ForegroundProperty, "KeyLoopIndexText");
             UIElement[] cells = [indexLabel, enabled, keyButton, clearButton,
-                new TextBlock { Text = "间隔", Foreground = (Brush)FindResource("TextSecondary"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) },
-                delay, new TextBlock { Text = "秒", Foreground = (Brush)FindResource("TextSecondary"), VerticalAlignment = VerticalAlignment.Center },
-                new Border(), new TextBlock { Text = "次数", Foreground = (Brush)FindResource("TextSecondary"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) }, count];
+                SlotLabel("间隔", 10), delay, SlotLabel("秒", 0), new Border(), SlotLabel("次数", 14), count];
             for (var column = 0; column < cells.Length; column++)
             {
                 Grid.SetColumn(cells[column], column);
@@ -135,14 +134,14 @@ public partial class KeyLoopPage : UserControl
             var root = new Border
             {
                 Child = row,
-                Background = (Brush)FindResource("CardBackground"),
-                BorderBrush = (Brush)FindResource("CardBorder"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10, 2, 10, 2),
                 Margin = new Thickness(0, 0, 0, 4),
                 Visibility = index < 5 ? Visibility.Visible : Visibility.Collapsed,
             };
+            root.SetResourceReference(Border.BackgroundProperty, "CardBackground");
+            root.SetResourceReference(Border.BorderBrushProperty, "CardBorder");
             SlotPanel.Children.Add(root);
             _rows.Add(new SlotRow { Root = root, Enabled = enabled, KeyButton = keyButton, Delay = delay, Count = count });
 
@@ -160,6 +159,18 @@ public partial class KeyLoopPage : UserControl
                 e.Handled = true;
             };
         }
+    }
+
+    private static TextBlock SlotLabel(string text, double leftMargin)
+    {
+        var label = new TextBlock
+        {
+            Text = text,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(leftMargin, 0, 0, 0),
+        };
+        label.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+        return label;
     }
 
     internal void RefreshSettingsPresentation()
@@ -406,9 +417,7 @@ public partial class KeyLoopPage : UserControl
     private void ApplyStatus(KeyLoopStatus status)
     {
         StatusText.Text = !_tool.IsEnabled && !status.Running ? "功能已停用" : status.Text;
-        StatusDot.Foreground = status.Running
-            ? new SolidColorBrush(Color.FromRgb(0x1B, 0x8A, 0x3E))
-            : new SolidColorBrush(Color.FromRgb(0xAA, 0xAA, 0xAA));
+        StatusDot.SetResourceReference(TextBlock.ForegroundProperty, status.Running ? "SuccessGreen" : "StatusIdle");
         for (var index = 0; index < _rows.Count; index++)
         {
             _rows[index].Count.Text = index < status.PressCounts.Count ? status.PressCounts[index].ToString() : "0";

@@ -17,6 +17,9 @@ public static class FlowingGradient
     public static readonly DependencyProperty FlowProperty = DependencyProperty.RegisterAttached(
         "Flow", typeof(bool), typeof(FlowingGradient), new PropertyMetadata(false, OnFlowChanged));
 
+    public static readonly DependencyProperty PaletteBrushProperty = DependencyProperty.RegisterAttached(
+        "PaletteBrush", typeof(LinearGradientBrush), typeof(FlowingGradient), new PropertyMetadata(null, OnPaletteBrushChanged));
+
     private static readonly DependencyProperty StateProperty = DependencyProperty.RegisterAttached(
         "State", typeof(MotionState), typeof(FlowingGradient));
 
@@ -24,9 +27,14 @@ public static class FlowingGradient
     public static void SetSpeed(DependencyObject element, double value) => element.SetValue(SpeedProperty, value);
     public static bool GetFlow(DependencyObject element) => (bool)element.GetValue(FlowProperty);
     public static void SetFlow(DependencyObject element, bool value) => element.SetValue(FlowProperty, value);
+    public static LinearGradientBrush? GetPaletteBrush(DependencyObject element) => (LinearGradientBrush?)element.GetValue(PaletteBrushProperty);
+    public static void SetPaletteBrush(DependencyObject element, LinearGradientBrush? value) => element.SetValue(PaletteBrushProperty, value);
 
     private static void OnSpeedChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
         => (element.GetValue(StateProperty) as MotionState)?.Update();
+
+    private static void OnPaletteBrushChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
+        => (element.GetValue(StateProperty) as MotionState)?.RefreshPalette();
 
     private static void OnFlowChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
     {
@@ -51,7 +59,7 @@ public static class FlowingGradient
     {
         private Window? _window;
         private LinearGradientBrush? _brush;
-        private Brush? _original;
+        private LinearGradientBrush? _original;
         private AnimationClock? _start;
         private AnimationClock? _end;
         public bool Running { get; private set; }
@@ -70,14 +78,8 @@ public static class FlowingGradient
             border.Loaded -= OnLoaded;
             border.Unloaded -= OnUnloaded;
             border.IsVisibleChanged -= OnVisibilityChanged;
-            _start?.Controller?.Remove();
-            _end?.Controller?.Remove();
-            if (_brush is not null)
-            {
-                _brush.ApplyAnimationClock(LinearGradientBrush.StartPointProperty, null);
-                _brush.ApplyAnimationClock(LinearGradientBrush.EndPointProperty, null);
-                border.Background = _original;
-            }
+            ReleaseClocks();
+            if (_original is not null) border.Background = _original;
         }
 
         private void OnLoaded(object sender, RoutedEventArgs args) => Load();
@@ -88,16 +90,6 @@ public static class FlowingGradient
 
         private void Load()
         {
-            if (_brush is null && border.Background is LinearGradientBrush original)
-            {
-                _original = original;
-                _brush = original.Clone(); // 每块面板拥有独立画刷，不动画共享资源。
-                border.Background = _brush;
-                _start = MakeClock(_brush.StartPoint - new Vector(.25, .2), _brush.StartPoint + new Vector(.65, .5));
-                _end = MakeClock(_brush.EndPoint - new Vector(.25, .2), _brush.EndPoint + new Vector(.65, .5));
-                _brush.ApplyAnimationClock(LinearGradientBrush.StartPointProperty, _start);
-                _brush.ApplyAnimationClock(LinearGradientBrush.EndPointProperty, _end);
-            }
             var window = Window.GetWindow(border);
             if (_window != window)
             {
@@ -108,6 +100,20 @@ public static class FlowingGradient
                     _window.StateChanged += OnWindowChanged;
                     SystemParameters.StaticPropertyChanged += OnSystemChanged;
                 }
+            }
+            RefreshPalette();
+        }
+
+        public void RefreshPalette()
+        {
+            if (!border.IsLoaded) return;
+            var source = GetPaletteBrush(border) ?? _original ?? border.Background as LinearGradientBrush;
+            if (source is not null && !ReferenceEquals(source, _original))
+            {
+                ReleaseClocks();
+                _original = source;
+                _brush = source.Clone(); // 每块面板拥有独立画刷，不动画共享资源。
+                border.Background = _brush;
             }
             Update();
         }
@@ -141,8 +147,15 @@ public static class FlowingGradient
             var shouldRun = border.IsLoaded && border.IsVisible && speed > 0 &&
                             SystemParameters.ClientAreaAnimation &&
                             _window is { IsVisible: true, WindowState: not WindowState.Minimized };
-            if (shouldRun && _start is not null)
+            if (shouldRun && _brush is not null)
             {
+                if (_start is null)
+                {
+                    _start = MakeClock(_brush.StartPoint - new Vector(.25, .2), _brush.StartPoint + new Vector(.65, .5));
+                    _end = MakeClock(_brush.EndPoint - new Vector(.25, .2), _brush.EndPoint + new Vector(.65, .5));
+                    _brush.ApplyAnimationClock(LinearGradientBrush.StartPointProperty, _start);
+                    _brush.ApplyAnimationClock(LinearGradientBrush.EndPointProperty, _end);
+                }
                 _start.Controller!.SpeedRatio = speed;
                 _end!.Controller!.SpeedRatio = speed;
                 if (!Running)
@@ -159,6 +172,18 @@ public static class FlowingGradient
         {
             _start?.Controller?.Pause();
             _end?.Controller?.Pause();
+            Running = false;
+        }
+
+        private void ReleaseClocks()
+        {
+            if (_start is null) return;
+            _start.Controller?.Remove();
+            _end?.Controller?.Remove();
+            _brush?.ApplyAnimationClock(LinearGradientBrush.StartPointProperty, null);
+            _brush?.ApplyAnimationClock(LinearGradientBrush.EndPointProperty, null);
+            _start = null;
+            _end = null;
             Running = false;
         }
     }

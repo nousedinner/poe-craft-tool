@@ -12,12 +12,12 @@
                           FontWeight="SemiBold" VerticalAlignment="Center" Checked="OnToggleChanged" Unchecked="OnToggleChanged"/>
         </Grid>
         <Border x:Name="PageBody" Grid.Row="1" Style="{StaticResource PanelStyle}"
-                Background="{StaticResource CurrencyPanelBackground}" theme:FlowingGradient.Flow="True">
+                theme:FlowingGradient.PaletteBrush="{DynamicResource CurrencyPanelBackground}" theme:FlowingGradient.Flow="True">
             <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                 <Border Style="{StaticResource PanelStyle}" VerticalAlignment="Top">
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <TextBlock Text="回城命令" Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                        <TextBlock Text="回城命令" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="0,0,16,0"/>
                         <TextBox x:Name="CommandText" Grid.Column="1" MaxLength="200" FontFamily="Consolas"
                                  TextChanged="CommandText_Changed" LostFocus="CommandText_Commit" KeyDown="CommandText_KeyDown"/>
                     </Grid>

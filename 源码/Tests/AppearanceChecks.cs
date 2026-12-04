@@ -18,7 +18,7 @@ using ShiKe.Tools.Potion;
 using ShiKe.Tools.Settings;
 
 // 实际创建 WPF 页面并走原选择/编辑/切页事件；不注册热键、不联网、不发送输入。
-internal static class AppearanceChecks
+internal static partial class AppearanceChecks
 {
     public static void Run()
     {
@@ -138,7 +138,9 @@ internal static class AppearanceChecks
             CheckModeOptionsLayout(page, window);
 
             var panels = new[] { "ModePanel", "CurrencyPanel", "RulesPanel" }.Select(name => Find<Border>(page, name)).ToArray();
-            Require(panels.All(panel => panel.Background is LinearGradientBrush { IsFrozen: false }), "面板应拥有独立可动画的画刷");
+            Require(panels.All(panel => panel.Background is LinearGradientBrush { IsFrozen: false }),
+                "面板应拥有独立可动画的画刷：" + string.Join(", ", panels.Select(panel =>
+                    $"{panel.Name}={panel.Background?.GetType().Name}, palette={FlowingGradient.GetPaletteBrush(panel) is not null}, loaded={panel.IsLoaded}")));
             Require(!ReferenceEquals(panels[0].Background, app.FindResource("ModePanelBackground")), "动画不能改变共享主题资源");
             window.Activate();
             Pump();
@@ -171,11 +173,17 @@ internal static class AppearanceChecks
                 Require((brush.StartPoint - fastBefore).Length > slowTravel * 1.2, "速度 5 应比速度 1 移动更快");
                 var visibleBefore = BackgroundPixels(panels[0]);
                 Snapshot(window, "T11-WPF-Flow-before.png");
-                Pump(1600);
-                var visibleAfter = BackgroundPixels(panels[0]);
+                var pixelChange = 0d;
+                // 渐变会往返，首尾可能处于近似位置，取观察窗内多个实际绘制帧。
+                for (var sample = 0; sample < 4; sample++)
+                {
+                    Pump(400);
+                    var visibleAfter = BackgroundPixels(panels[0]);
+                    var change = visibleBefore.Zip(visibleAfter, (left, right) => Math.Abs(left - right)).Average();
+                    pixelChange = Math.Max(pixelChange, change);
+                }
                 Snapshot(window, "T11-WPF-Flow-after.png");
-                var pixelChange = visibleBefore.Zip(visibleAfter, (left, right) => Math.Abs(left - right)).Average();
-                Console.WriteLine($"INFO T11 实际背景采样平均色阶变化={pixelChange:0.00}");
+                Console.WriteLine($"INFO T11 实际背景采样最大平均色阶变化={pixelChange:0.00}");
                 Require(pixelChange > 1, "流动必须改变实际渲染背景颜色，不能只有内部坐标变化");
                 speedSlider.Value = 2;
                 Pump();
@@ -353,6 +361,7 @@ internal static class AppearanceChecks
             ReleaseNotesHistoryWindowChecks.Check(window);
             ConfigurationReviewChecks.CheckCraftDelayPage(window);
             CraftMapPageChecks.CheckPages(page, craft, host, window);
+            CheckThemePicker(window, host, nav, page, panels);
             window.WindowState = WindowState.Minimized;
             Pump();
             Require(panels.All(panel => !FlowingGradient.IsAnimating(panel)), "最小化后应暂停动画");
@@ -406,13 +415,13 @@ internal static class AppearanceChecks
     {
         var transform = (TranslateTransform)((System.Windows.Shapes.Ellipse)toggle.Template.FindName("Thumb", toggle)).RenderTransform;
         var track = (Border)toggle.Template.FindName("Track", toggle);
+        var checkedTrack = (Border)toggle.Template.FindName("CheckedTrack", toggle);
         var expected = toggle.IsChecked == true ? 19 : 0;
-        var color = toggle.IsChecked == true ? Color.FromRgb(0x49, 0x90, 0xB1) : Color.FromRgb(0xB7, 0xC4, 0xCE);
-        var actualColor = ((SolidColorBrush)track.Background).Color;
-        // ColorAnimation 的 ScRGB 浮点值可能微有差异；比较实际显示的 ARGB 通道。
-        Require(Math.Abs(transform.X - expected) < .01 && actualColor.A == color.A && actualColor.R == color.R &&
-                actualColor.G == color.G && actualColor.B == color.B,
-                $"首个可见帧必须呈现保存状态：{toggle.Name}/{toggle.Content} checked={toggle.IsChecked}, X={transform.X:0.000}/{expected}, color={((SolidColorBrush)track.Background).Color}/{color}");
+        var expectedOpacity = toggle.IsChecked == true ? 1 : 0;
+        Require(track.Background is SolidColorBrush off && off.Color == ((SolidColorBrush)toggle.FindResource("SwitchTrackOff")).Color &&
+                checkedTrack.Background is SolidColorBrush on && on.Color == ((SolidColorBrush)toggle.FindResource("AccentBrush")).Color &&
+                Math.Abs(transform.X - expected) < .01 && Math.Abs(checkedTrack.Opacity - expectedOpacity) < .01,
+            $"首帧应呈现保存开关状态和当前配色：{toggle.Name}/{toggle.Content} X={transform.X:0.000}/{expected}, opacity={checkedTrack.Opacity:0.000}/{expectedOpacity}");
     }
 
     private static void CheckInteractiveSwitchAnimation()

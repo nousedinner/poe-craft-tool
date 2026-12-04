@@ -13,9 +13,6 @@ internal partial class ReleaseNotesWindow : Window
         InitializeComponent();
         VersionText.Text = $"已更新至 v{version}";
         NotesText.Text = text;
-        DialogSurface.Background = PromptPalette.CreateSurface();
-        AcknowledgeButton.Background = PromptPalette.Accent;
-        AcknowledgeButton.BorderBrush = PromptPalette.Accent;
 
         var workArea = SystemParameters.WorkArea;
         Width = Math.Min(520, Math.Max(240, workArea.Width - 32));

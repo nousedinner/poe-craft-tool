@@ -13,22 +13,23 @@ internal partial class FaqWindow : Window
     internal FaqWindow()
     {
         InitializeComponent();
-        DialogSurface.Background = PromptPalette.CreateSurface();
-        AcknowledgeButton.Background = PromptPalette.Accent;
-        AcknowledgeButton.BorderBrush = PromptPalette.Accent;
         foreach (var section in FaqContent.Sections)
         {
-            SectionHost.Children.Add(new TextBlock
+            var heading = new TextBlock
             {
                 Text = section.Title, FontSize = 14, FontWeight = FontWeights.SemiBold,
-                Foreground = PromptPalette.Ink, TextWrapping = TextWrapping.Wrap,
+                TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 14, 0, 6),
-            });
-            SectionHost.Children.Add(new TextBlock
+            };
+            heading.SetResourceReference(TextBlock.ForegroundProperty, "PromptInk");
+            SectionHost.Children.Add(heading);
+            var body = new TextBlock
             {
-                Text = section.Body, FontSize = 13, Foreground = PromptPalette.Ink,
+                Text = section.Body, FontSize = 13,
                 TextWrapping = TextWrapping.Wrap, LineHeight = 20,
-            });
+            };
+            body.SetResourceReference(TextBlock.ForegroundProperty, "PromptInk");
+            SectionHost.Children.Add(body);
         }
 
         var workArea = SystemParameters.WorkArea;

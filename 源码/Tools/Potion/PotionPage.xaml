@@ -10,7 +10,7 @@
             <Setter Property="Width" Value="154"/>
             <Setter Property="Height" Value="28"/>
             <Setter Property="Padding" Value="5,2"/>
-            <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
         </Style>
     </UserControl.Resources>
     <Grid>
@@ -24,7 +24,7 @@
                           Checked="EnableToolSwitch_Changed" Unchecked="EnableToolSwitch_Changed"/>
         </Grid>
         <Border x:Name="PageBody" Grid.Row="1" Style="{StaticResource PanelStyle}"
-                Background="{StaticResource ModePanelBackground}" theme:FlowingGradient.Flow="True">
+                theme:FlowingGradient.PaletteBrush="{DynamicResource ModePanelBackground}" theme:FlowingGradient.Flow="True">
             <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                 <Border Style="{StaticResource PanelStyle}" VerticalAlignment="Top">
                     <Grid>
@@ -57,7 +57,7 @@
         </Border>
         <Grid Grid.Row="2" Style="{StaticResource ToolPageFooter}">
             <TextBlock x:Name="CaptureHint" Visibility="Collapsed" VerticalAlignment="Center"
-                       Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold"/>
+                       Foreground="{DynamicResource AccentText}" FontWeight="SemiBold"/>
         </Grid>
     </Grid>
 </UserControl>

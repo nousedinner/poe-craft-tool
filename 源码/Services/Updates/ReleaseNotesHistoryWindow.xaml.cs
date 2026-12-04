@@ -21,9 +21,6 @@ internal partial class ReleaseNotesHistoryWindow : Window
 
         InitializeComponent();
         Owner = owner;
-        DialogSurface.Background = PromptPalette.CreateSurface();
-        AcknowledgeButton.Background = PromptPalette.Accent;
-        AcknowledgeButton.BorderBrush = PromptPalette.Accent;
 
         var workArea = Screen.FromHandle(new WindowInteropHelper(owner).Handle).WorkingArea;
         var dpi = VisualTreeHelper.GetDpi(owner);

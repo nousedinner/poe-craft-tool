@@ -5,6 +5,7 @@ using System.Windows.Media;
 using ShiKe.Services;
 using ShiKe.Services.Help;
 using ShiKe.Services.Updates;
+using ShiKe.Themes;
 
 namespace ShiKe.Host;
 
@@ -20,10 +21,12 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, FrameworkElement> _pages = [];
     private readonly Dictionary<AdItem, Button> _adButtons = [];
     private ITool? _currentTool;
-    private bool _restoringGradientSpeed;
 
     public MainWindow(ToolRegistry registry, ToolHost host, bool offerElevation = false)
     {
+        _registry = registry;
+        _host = host;
+        ThemeResources.Apply(host.Appearance.Theme);
         InitializeComponent();
         _offerElevation = offerElevation;
         Title = GetStartupTitle();
@@ -33,10 +36,7 @@ public partial class MainWindow : Window
         MinHeight = Math.Min(MinHeight, workArea.Height);
         Width = Math.Min(Width, workArea.Width);
         Height = Math.Min(Height, workArea.Height);
-        _registry = registry;
-        _host = host;
-        GradientSpeed.Value = host.GradientSpeed;
-        GradientSpeed.ValueChanged += GradientSpeed_ValueChanged;
+        InitializeAppearance();
         IsVisibleChanged += (_, _) => { if (IsVisible) RefreshStatus(); };
         ContentRendered += (_, _) => OfferElevationOnce();
 
@@ -82,19 +82,6 @@ public partial class MainWindow : Window
     {
         try { _host.SaveAdminStartup(new(PromptShown: true, AlwaysRequestElevation: alwaysRequestElevation)); }
         catch (StorageException error) { Diag.Log($"[启动] 无法保存管理员启动设置: {error.Message}"); }
-    }
-
-    private void GradientSpeed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> args)
-    {
-        if (_restoringGradientSpeed) return;
-        try { _host.SaveGradientSpeed((int)args.NewValue); }
-        catch (StorageException error)
-        {
-            _restoringGradientSpeed = true;
-            try { GradientSpeed.Value = _host.GradientSpeed; }
-            finally { _restoringGradientSpeed = false; }
-            NotificationService.ShowConfigurationError(error.Message, this);
-        }
     }
 
     // ── 导航 ──
@@ -209,15 +196,21 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(button, alt);
     }
 
-    private Border MakeAdPlaceholder() => new()
+    private static Border MakeAdPlaceholder()
     {
-        BorderBrush = (Brush)FindResource("CardBorder"),
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(4),
-        Padding = new Thickness(6, 2, 6, 2),
-        VerticalAlignment = VerticalAlignment.Center,
-        Child = new TextBlock { Text = "广告位招租", Foreground = (Brush)FindResource("TextSecondary"), FontSize = 12 },
-    };
+        var label = new TextBlock { Text = "广告位招租", FontSize = 12 };
+        label.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+        var placeholder = new Border
+        {
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(6, 2, 6, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = label,
+        };
+        placeholder.SetResourceReference(Border.BorderBrushProperty, "CardBorder");
+        return placeholder;
+    }
 
     private void AdButton_Click(object sender, RoutedEventArgs e)
     {

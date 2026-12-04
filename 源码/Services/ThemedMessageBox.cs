@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Media;
 
 namespace ShiKe.Services;
 
@@ -43,33 +42,5 @@ public static class ThemedMessageBox
                 ? MessageBox.Show(message, caption, buttons, image, defaultResult)
                 : MessageBox.Show(owner, message, caption, buttons, image, defaultResult);
         }
-    }
-}
-
-internal static class PromptPalette
-{
-    internal static readonly Brush Accent = Brush("#397FA2");
-    internal static readonly Brush Ink = Brush("#294F66");
-    internal static Brush Brush(string color)
-    {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-        brush.Freeze();
-        return brush;
-    }
-
-    internal static Brush CreateSurface()
-    {
-        var brush = new LinearGradientBrush
-        {
-            StartPoint = new Point(0, 0), EndPoint = new Point(1, 1),
-            GradientStops = new GradientStopCollection
-            {
-                new((Color)ColorConverter.ConvertFromString("#F3F8FD"), 0),
-                new((Color)ColorConverter.ConvertFromString("#F1FAFA"), .55),
-                new((Color)ColorConverter.ConvertFromString("#F8F3FD"), 1),
-            },
-        };
-        brush.Freeze();
-        return brush;
     }
 }

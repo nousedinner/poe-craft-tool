@@ -5,18 +5,18 @@
         Title="拾刻" Icon="pack://application:,,,/拾刻;component/poe.ico"
         Width="1100" Height="800" MinWidth="930" MinHeight="620"
         FontFamily="Microsoft YaHei UI" FontSize="13"
-        Foreground="{StaticResource TextPrimary}" Background="{StaticResource WindowBackground}"
+        Foreground="{DynamicResource TextPrimary}" Background="{DynamicResource WindowBackground}"
         theme:FlowingGradient.Speed="{Binding Value, ElementName=GradientSpeed}"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Padding" Value="6,1"/>
             <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource AccentBrush}"/></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource AccentText}"/></Trigger>
             </Style.Triggers>
         </Style>
         <!-- 底栏使用等宽胶囊按钮。 -->
@@ -26,9 +26,9 @@
             <Setter Property="Padding" Value="0"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
             <Setter Property="BorderThickness" Value="1.5"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -40,8 +40,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Surface" Property="Background" Value="{StaticResource AccentDeep}"/>
-                                <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource AccentDeep}"/>
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource AccentDeep}"/>
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentDeep}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".8"/></Trigger>
                             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
@@ -51,8 +51,8 @@
             </Setter>
         </Style>
         <Style x:Key="FooterSecondaryButton" TargetType="Button" BasedOn="{StaticResource FooterPrimaryButton}">
-            <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
-            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
+            <Setter Property="Background" Value="{DynamicResource InputBackground}"/>
             <Setter Property="Margin" Value="8,0,0,0"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -64,7 +64,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Surface" Property="Background" Value="{StaticResource AccentSoft}"/>
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource AccentSoft}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".8"/></Trigger>
                             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
@@ -74,7 +74,7 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <Grid Background="{StaticResource WindowBackground}">
+    <Grid Background="{DynamicResource WindowBackground}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -100,7 +100,7 @@
                             <!-- 边框占位固定；焦点变化不得改变自适应导航行的高度。 -->
                             <Setter Property="Padding" Value="13,8"/>
                             <Setter Property="Margin" Value="2,0"/>
-                            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
@@ -109,12 +109,12 @@
                                             <ContentPresenter VerticalAlignment="Center"/>
                                         </Border>
                                         <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{StaticResource AccentSoft}"/></Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource AccentSoft}"/></Trigger>
                                             <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="Surface" Property="Background" Value="{StaticResource AccentBrush}"/>
-                                                <Setter Property="Foreground" Value="White"/>
+                                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
                                             </Trigger>
-                                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource AccentBrush}"/></Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Setter.Value>
@@ -123,10 +123,57 @@
                     </ListBox.ItemContainerStyle>
                 </ListBox>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="主题" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <Button x:Name="ThemeButton" Width="96" Height="30" Margin="0,0,14,0"
+                            Padding="8,0" HorizontalContentAlignment="Stretch"
+                            AutomationProperties.Name="主题" Click="ThemeButton_Click">
+                        <DockPanel LastChildFill="True">
+                            <Path DockPanel.Dock="Right" Data="M 0 0 L 4 4 L 8 0" Stroke="{DynamicResource TextSecondary}"
+                                  StrokeThickness="1.4" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                            <TextBlock x:Name="ThemeName" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Button>
+                    <Popup x:Name="ThemePopup" Placement="Bottom" PlacementTarget="{Binding ElementName=ThemeButton}"
+                           VerticalOffset="4" StaysOpen="False" AllowsTransparency="True" Focusable="False"
+                           Opened="ThemePopup_Opened" Closed="ThemePopup_Closed">
+                        <Border Padding="3" MinWidth="136" CornerRadius="7" BorderThickness="1"
+                                Background="{DynamicResource InputBackground}" BorderBrush="{DynamicResource CardBorder}">
+                            <ListBox x:Name="ThemeList" Background="Transparent" BorderThickness="0"
+                                     Foreground="{DynamicResource TextPrimary}" DisplayMemberPath="Name"
+                                     KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="界面主题"
+                                     SelectionChanged="ThemeList_SelectionChanged"
+                                     PreviewKeyDown="ThemeList_PreviewKeyDown"
+                                     PreviewMouseLeftButtonUp="ThemeList_PreviewMouseLeftButtonUp">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="ThemeItemSurface" Background="Transparent" CornerRadius="4"
+                                                            BorderThickness="1" BorderBrush="Transparent" Padding="8,5">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="ThemeItemSurface" Property="Background" Value="{DynamicResource AccentSoft}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="ThemeItemSurface" Property="Background" Value="{DynamicResource AccentSoft}"/>
+                                                            <Setter TargetName="ThemeItemSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                            </ListBox>
+                        </Border>
+                    </Popup>
                     <TextBlock Text="流动速度" FontSize="12" VerticalAlignment="Center"/>
                     <Slider x:Name="GradientSpeed" Minimum="0" Maximum="5" Value="2" Width="80" Margin="9,0"
                             TickFrequency="1" SmallChange="1" LargeChange="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" ToolTip="0 关闭，1～5 由慢到快"/>
-                    <TextBlock Text="{Binding Value, ElementName=GradientSpeed, StringFormat={}{0:0}}" Width="16" VerticalAlignment="Center" Foreground="{StaticResource AccentBrush}"/>
+                    <TextBlock Text="{Binding Value, ElementName=GradientSpeed, StringFormat={}{0:0}}" Width="16" VerticalAlignment="Center" Foreground="{DynamicResource AccentText}"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -135,16 +182,16 @@
         <Border x:Name="AdBanner" Grid.Row="2" Margin="16,0,16,8" Style="{StaticResource PanelStyle}" Padding="12,2" Height="46">
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBlock Text="推广" FontSize="11" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <TextBlock Text="推广" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,14,0"/>
                 <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="TopAdPanel" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="广告位招租" Foreground="{StaticResource TextSecondary}" FontSize="12" VerticalAlignment="Center"/>
+                        <TextBlock Text="广告位招租" Foreground="{DynamicResource TextSecondary}" FontSize="12" VerticalAlignment="Center"/>
                     </StackPanel>
                 </ScrollViewer>
                 <Button x:Name="BottomAdButton" Grid.Column="2" Content="广告位招租" Style="{StaticResource LinkButton}" Visibility="Collapsed" MaxWidth="300" Margin="12,0,0,0"/>
             </Grid>
         </Border>
-        <Border Grid.Row="3" Background="{StaticResource AccentSoft}" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,1,0,0">
+        <Border Grid.Row="3" Background="{DynamicResource AccentSoft}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,1,0,0">
             <!-- 2026-11-13 决策：底栏只保留「锁定状态」一行——未锁定时给出引导，锁定后显示已锁定: X；
                  状态圆点、「已使用 N 次」与工具运行状态不再常驻（游戏在前台时本窗口被遮住，看不到）；
                  链接与帮助入口沿用胶囊按钮样式。 -->
@@ -154,7 +201,7 @@
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="StatusText" Text="就绪" Foreground="{StaticResource TextSecondary}" FontSize="12"
+                <TextBlock x:Name="StatusText" Text="就绪" Foreground="{DynamicResource TextSecondary}" FontSize="12"
                            TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                 <Button Grid.Column="1" Content="使用说明" Style="{StaticResource FooterPrimaryButton}" Click="GuideButton_Click"/>
                 <Button x:Name="FaqButton" Grid.Column="2" Content="常见问题" Style="{StaticResource FooterSecondaryButton}" Click="FaqButton_Click"/>

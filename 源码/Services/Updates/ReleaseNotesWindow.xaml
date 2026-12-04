@@ -21,7 +21,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.85"/></Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#244D63"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentDeep}"/></Trigger>
                             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.65"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -29,8 +29,8 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <Border x:Name="DialogSurface" Margin="10" Padding="24" CornerRadius="18"
-            BorderBrush="#CCDDE7" BorderThickness="1">
+    <Border x:Name="DialogSurface" Background="{DynamicResource PromptSurface}" Margin="10" Padding="24" CornerRadius="18"
+            BorderBrush="{DynamicResource PromptBorder}" BorderThickness="1">
         <Border.Effect><DropShadowEffect Color="#47677E" BlurRadius="14" ShadowDepth="2" Opacity="0.15"/></Border.Effect>
         <Grid>
             <Grid.RowDefinitions>
@@ -40,26 +40,26 @@
             <Grid Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown" Margin="0,0,0,20">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel>
-                    <TextBlock Text="拾刻" FontSize="11" Foreground="#708898" Margin="0,0,0,5"/>
-                    <TextBlock x:Name="VersionText" FontSize="21" FontWeight="SemiBold" Foreground="#294F66" TextWrapping="Wrap"/>
+                    <TextBlock Text="拾刻" FontSize="11" Foreground="{DynamicResource PromptMuted}" Margin="0,0,0,5"/>
+                    <TextBlock x:Name="VersionText" FontSize="21" FontWeight="SemiBold" Foreground="{DynamicResource PromptInk}" TextWrapping="Wrap"/>
                 </StackPanel>
                 <Button x:Name="CloseButton" Grid.Column="1" Content="×" Width="28" Height="28" Margin="12,0,0,0"
                         VerticalAlignment="Top" Padding="0" FontSize="20" Background="Transparent" BorderBrush="Transparent"
-                        Foreground="#708898" Style="{StaticResource NotesButton}" AutomationProperties.Name="关闭"
+                        Foreground="{DynamicResource PromptMuted}" Style="{StaticResource NotesButton}" AutomationProperties.Name="关闭"
                         Click="Dismiss_Click"/>
             </Grid>
             <TextBlock Grid.Row="1" Text="本次更新内容" FontSize="14" FontWeight="SemiBold"
-                       Foreground="#294F66" Margin="0,0,0,12"/>
+                       Foreground="{DynamicResource PromptInk}" Margin="0,0,0,12"/>
             <ScrollViewer x:Name="NotesScroll" Grid.Row="2" MaxHeight="380"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <TextBox x:Name="NotesText" Style="{x:Null}" IsReadOnly="True" IsReadOnlyCaretVisible="False"
-                         TextWrapping="Wrap" FontSize="14" Foreground="#294F66" Background="Transparent"
+                         TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource PromptInk}" Background="Transparent"
                          BorderThickness="0" Padding="0" AcceptsReturn="True"
                          VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"/>
             </ScrollViewer>
-            <Button x:Name="AcknowledgeButton" Grid.Row="3" Content="知道了" MinWidth="92"
+            <Button x:Name="AcknowledgeButton" Background="{DynamicResource PromptAccent}" BorderBrush="{DynamicResource PromptAccent}" Grid.Row="3" Content="知道了" MinWidth="92"
                     HorizontalAlignment="Right" Margin="0,24,0,0" Style="{StaticResource NotesButton}"
-                    Foreground="White" IsDefault="True" IsCancel="True" Click="Dismiss_Click"/>
+                    Foreground="{DynamicResource OnAccent}" IsDefault="True" IsCancel="True" Click="Dismiss_Click"/>
         </Grid>
     </Border>
 </Window>

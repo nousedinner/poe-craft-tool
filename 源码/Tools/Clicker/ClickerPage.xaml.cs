@@ -1,7 +1,6 @@
 ﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using ShiKe.Services;
 using ShiKe.Presentation;
 
@@ -107,9 +106,7 @@ public partial class ClickerPage : UserControl
     {
         StatusText.Text = !_tool.IsEnabled && !status.Running ? "功能已停用" : status.Text;
         ClickCountText.Text = status.ClickCount.ToString();
-        StatusDot.Foreground = status.Running
-            ? new SolidColorBrush(Color.FromRgb(0x1B, 0x8A, 0x3E))
-            : new SolidColorBrush(Color.FromRgb(0xAA, 0xAA, 0xAA));
+        StatusDot.SetResourceReference(TextBlock.ForegroundProperty, status.Running ? "SuccessGreen" : "StatusIdle");
         LeftButtonRadio.IsEnabled = !status.Running;
         RightButtonRadio.IsEnabled = !status.Running;
         IntervalSlider.IsEnabled = !status.Running;

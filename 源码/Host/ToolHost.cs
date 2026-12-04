@@ -1,6 +1,7 @@
 using ShiKe.Services;
 using System.Text.Json.Nodes;
 using ShiKe.Runtime;
+using ShiKe.Themes;
 using ShiKe.Tools.Clicker;
 
 namespace ShiKe.Host;
@@ -85,8 +86,14 @@ public sealed class ToolHost : IClickerEnvironment, IKeyLoopEnvironment, ICraftE
     /// <summary>是否在启动后自动检测 PoE 进程；由 SettingsTool 读写 host.auto_detect_poe。</summary>
     public bool AutoDetectPoe { get; set; } = SettingsDefaults.AutoDetectPoe;
 
-    /// <summary>背景流动速度；由 SettingsTool 从 host.gradient_speed 恢复。</summary>
-    public int GradientSpeed { get; internal set; } = SettingsDefaults.GradientSpeed;
+    internal AppearanceSettings Appearance { get; set; } = AppearanceSettings.Default;
+
+    /// <summary>当前主题的背景流动速度。</summary>
+    public int GradientSpeed
+    {
+        get => Appearance.SpeedFor(Appearance.Theme);
+        internal set => Appearance = Appearance.WithSpeed(value);
+    }
 
     internal AdminStartupSettings AdminStartup { get; set; }
 
@@ -110,6 +117,16 @@ public sealed class ToolHost : IClickerEnvironment, IKeyLoopEnvironment, ICraftE
     {
         if (speed is < 0 or > 5) throw new ArgumentOutOfRangeException(nameof(speed));
         if (speed == GradientSpeed) return;
+        SaveAppearance(Appearance.WithSpeed(speed));
+    }
+
+    internal void SaveTheme(ThemePreset theme)
+    {
+        if (Appearance.Theme != theme) SaveAppearance(Appearance with { Theme = theme });
+    }
+
+    private void SaveAppearance(AppearanceSettings settings)
+    {
         Storage.UpdateSettings(root =>
         {
             if (root["host"] is not JsonObject hostSettings)
@@ -117,9 +134,9 @@ public sealed class ToolHost : IClickerEnvironment, IKeyLoopEnvironment, ICraftE
                 hostSettings = new JsonObject();
                 root["host"] = hostSettings;
             }
-            hostSettings["gradient_speed"] = speed;
+            settings.Write(hostSettings);
         });
-        GradientSpeed = speed;
+        Appearance = settings;
     }
 
     /// <summary>

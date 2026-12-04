@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using ShiKe.Host;
 using ShiKe.Services;
 using ShiKe.Presentation;
@@ -245,8 +244,16 @@ public partial class CraftPage : UserControl
         var single = CurrentMode == CraftMode.Single;
         SecondaryPoolSection.Visibility = single || map ? Visibility.Collapsed : Visibility.Visible;
         GoalGroupCard.BorderThickness = map ? new Thickness(1) : new Thickness(0);
-        GoalGroupCard.BorderBrush = map ? (Brush)FindResource("AccentBrush") : null;
-        GoalGroupCard.Background = map ? new SolidColorBrush(Color.FromArgb(12, 57, 127, 162)) : null;
+        if (map)
+        {
+            GoalGroupCard.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+            GoalGroupCard.SetResourceReference(Border.BackgroundProperty, "MapGroupBackground");
+        }
+        else
+        {
+            GoalGroupCard.BorderBrush = null;
+            GoalGroupCard.Background = null;
+        }
         GoalGroupCard.Padding = map ? new Thickness(8) : new Thickness(0);
         SharedExcludeHint.Visibility = map ? Visibility.Visible : Visibility.Collapsed;
         // 庄园工艺的物品在工艺台界面内，与背包里的装备位置不是同一处，
@@ -299,10 +306,10 @@ public partial class CraftPage : UserControl
             UpdateCoordButton(previous, _tool.Coordinates.TryGetValue(previous, out var point) ? point : null);
         _host.Coordinates.StartRecording(new CoordinateSlot { SlotId = slotId, DisplayName = displayName });
         btn.Content = $"移动鼠标后按 {_host.CoordinateHotkey}...";
-        btn.Background = (Brush)FindResource("AccentSoft");
-        btn.BorderBrush = (Brush)FindResource("AccentBrush");
+        btn.SetResourceReference(Control.BackgroundProperty, "AccentSoft");
+        btn.SetResourceReference(Control.BorderBrushProperty, "AccentBrush");
         btn.BorderThickness = new Thickness(1.5);
-        btn.Foreground = (Brush)FindResource("AccentBrush");
+        btn.SetResourceReference(Control.ForegroundProperty, "AccentText");
         btn.FontWeight = FontWeights.Bold;
     }
 
@@ -344,20 +351,20 @@ public partial class CraftPage : UserControl
         if (pt is { } p)
         {
             coordBtn.Content = $"✓ ({p.X}, {p.Y})";
-            coordBtn.Background = (Brush)FindResource("CraftCoordinateBackground");
-            coordBtn.BorderBrush = (Brush)FindResource("CraftCoordinateBorder");
+            coordBtn.SetResourceReference(Control.BackgroundProperty, "CraftCoordinateBackground");
+            coordBtn.SetResourceReference(Control.BorderBrushProperty, "CraftCoordinateBorder");
             coordBtn.BorderThickness = new Thickness(1);
-            coordBtn.Foreground = (Brush)FindResource("CraftCoordinateForeground");
+            coordBtn.SetResourceReference(Control.ForegroundProperty, "CraftCoordinateForeground");
             coordBtn.FontWeight = FontWeights.Normal;
             clearBtn.Visibility = Visibility.Visible;
         }
         else
         {
             coordBtn.Content = "设定坐标";
-            coordBtn.Background = (Brush)FindResource("CardBackground");
-            coordBtn.BorderBrush = (Brush)FindResource("CardBorder");
+            coordBtn.SetResourceReference(Control.BackgroundProperty, "CardBackground");
+            coordBtn.SetResourceReference(Control.BorderBrushProperty, "CardBorder");
             coordBtn.BorderThickness = new Thickness(1);
-            coordBtn.Foreground = (Brush)FindResource("TextSecondary");
+            coordBtn.SetResourceReference(Control.ForegroundProperty, "TextSecondary");
             coordBtn.FontWeight = FontWeights.Normal;
             clearBtn.Visibility = Visibility.Collapsed;
         }
@@ -501,10 +508,10 @@ public partial class CraftPage : UserControl
         var root = new Border
         {
             Style = (Style)FindResource("CraftAffixTag"),
-            Background = (Brush)FindResource(resourcePrefix + "Background"),
-            BorderBrush = (Brush)FindResource(resourcePrefix + "Border"),
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { label, removeBtn } },
         };
+        root.SetResourceReference(Border.BackgroundProperty, resourcePrefix + "Background");
+        root.SetResourceReference(Border.BorderBrushProperty, resourcePrefix + "Border");
 
         var tag = new AffixTagUi { Text = text, Root = root };
         target.Add(tag);
@@ -650,9 +657,9 @@ public partial class CraftPage : UserControl
             };
             if (index == _selectedGoalGroup)
             {
-                tab.Background = (Brush)FindResource("AccentSoft");
-                tab.BorderBrush = (Brush)FindResource("AccentBrush");
-                tab.Foreground = (Brush)FindResource("AccentBrush");
+                tab.SetResourceReference(Control.BackgroundProperty, "AccentSoft");
+                tab.SetResourceReference(Control.BorderBrushProperty, "AccentBrush");
+                tab.SetResourceReference(Control.ForegroundProperty, "AccentText");
             }
             tab.Click += (_, _) =>
             {

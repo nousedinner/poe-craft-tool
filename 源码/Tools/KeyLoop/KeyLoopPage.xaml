@@ -12,12 +12,12 @@
                           FontWeight="SemiBold" VerticalAlignment="Center" Checked="EnableToolSwitch_Changed" Unchecked="EnableToolSwitch_Changed"/>
         </Grid>
         <Border x:Name="PageBody" Grid.Row="1" Style="{StaticResource PanelStyle}"
-                Background="{StaticResource RulesPanelBackground}" theme:FlowingGradient.Flow="True">
+                theme:FlowingGradient.PaletteBrush="{DynamicResource RulesPanelBackground}" theme:FlowingGradient.Flow="True">
             <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <StackPanel x:Name="SlotPanel"/>
                     <Button x:Name="MoreButton" Content="▼ 加载更多 (5/10)" Height="31" Margin="0,5,0,0"
-                            Background="{StaticResource CardBackground}" Click="MoreButton_Click"/>
+                            Background="{DynamicResource CardBackground}" Click="MoreButton_Click"/>
                 </StackPanel>
             </ScrollViewer>
         </Border>
@@ -26,10 +26,10 @@
         <Grid Grid.Row="2" Style="{StaticResource ToolPageFooter}">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock x:Name="StatusDot" Text="●" Foreground="#AAAAAA" Margin="0,0,5,0" Visibility="Collapsed"/>
-                <TextBlock x:Name="StatusText" Text="按键循环就绪" Foreground="{StaticResource TextSecondary}" Visibility="Collapsed"/>
+                <TextBlock x:Name="StatusDot" Text="●" Foreground="{DynamicResource StatusIdle}" Margin="0,0,5,0" Visibility="Collapsed"/>
+                <TextBlock x:Name="StatusText" Text="按键循环就绪" Foreground="{DynamicResource TextSecondary}" Visibility="Collapsed"/>
                 <TextBlock x:Name="CaptureHint" Visibility="Collapsed" Margin="18,0,0,0"
-                           Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold"/>
+                           Foreground="{DynamicResource AccentText}" FontWeight="SemiBold"/>
             </StackPanel>
         </Grid>
     </Grid>

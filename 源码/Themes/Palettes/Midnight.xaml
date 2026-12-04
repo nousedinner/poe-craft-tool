@@ -1,0 +1,81 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:options="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options"
+                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                    mc:Ignorable="options">
+
+    <SolidColorBrush options:Freeze="True" x:Key="WindowBackground" Color="#101929"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CardBackground" Color="#1B2940"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CardBorder" Color="#435B79"/>
+    <SolidColorBrush options:Freeze="True" x:Key="AccentBrush" Color="#7DCBDD"/>
+    <SolidColorBrush options:Freeze="True" x:Key="AccentDeep" Color="#9DDCE9"/>
+    <SolidColorBrush options:Freeze="True" x:Key="AccentSoft" Color="#2C455B"/>
+    <SolidColorBrush options:Freeze="True" x:Key="AccentText" Color="#9DD9E8"/>
+    <SolidColorBrush options:Freeze="True" x:Key="OnAccent" Color="#102532"/>
+    <SolidColorBrush options:Freeze="True" x:Key="TextPrimary" Color="#EDF4FF"/>
+    <SolidColorBrush options:Freeze="True" x:Key="TextSecondary" Color="#B6C6DF"/>
+    <SolidColorBrush options:Freeze="True" x:Key="MutedText" Color="#A1B6D4"/>
+    <SolidColorBrush options:Freeze="True" x:Key="SuccessGreen" Color="#8ADEB2"/>
+    <SolidColorBrush options:Freeze="True" x:Key="DangerRed" Color="#FFACB6"/>
+    <SolidColorBrush options:Freeze="True" x:Key="ControlBackground" Color="#1F2F46"/>
+    <SolidColorBrush options:Freeze="True" x:Key="InputBackground" Color="#142137"/>
+    <SolidColorBrush options:Freeze="True" x:Key="ChoiceBackground" Color="#1B2940"/>
+    <SolidColorBrush options:Freeze="True" x:Key="ScrollThumb" Color="#687D9A"/>
+    <SolidColorBrush options:Freeze="True" x:Key="ThumbBackground" Color="#EDF6FE"/>
+    <SolidColorBrush options:Freeze="True" x:Key="SwitchTrackOff" Color="#4B6A83"/>
+    <SolidColorBrush options:Freeze="True" x:Key="StatusIdle" Color="#A1B6D4"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CaptureBrush" Color="#F6D593"/>
+    <SolidColorBrush options:Freeze="True" x:Key="HotkeyBorder" Color="#435B79"/>
+    <SolidColorBrush options:Freeze="True" x:Key="SuccessSurface" Color="#2E4853"/>
+    <SolidColorBrush options:Freeze="True" x:Key="SuccessBorder" Color="#58828A"/>
+    <SolidColorBrush options:Freeze="True" x:Key="DangerSurface" Color="#423F54"/>
+    <SolidColorBrush options:Freeze="True" x:Key="DangerBorder" Color="#7B738B"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PendingSurface" Color="#373F4B"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PendingBorder" Color="#798081"/>
+    <SolidColorBrush options:Freeze="True" x:Key="WarningText" Color="#F6D593"/>
+    <SolidColorBrush options:Freeze="True" x:Key="MapGroupBackground" Color="#24384E"/>
+    <SolidColorBrush options:Freeze="True" x:Key="DangerActionBackground" Color="#34374D"/>
+    <SolidColorBrush options:Freeze="True" x:Key="DangerActionBorder" Color="#6C6D86"/>
+    <SolidColorBrush options:Freeze="True" x:Key="DangerActionText" Color="#FFACB6"/>
+    <SolidColorBrush options:Freeze="True" x:Key="KeyLoopIndexText" Color="#A1B6D4"/>
+    <SolidColorBrush options:Freeze="True" x:Key="KeyLoopBadgeText" Color="#9DD9E8"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CraftPrimaryTagBackground" Color="#283F4E"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CraftPrimaryTagBorder" Color="#537886"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CraftSecondaryTagBackground" Color="#273C53"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CraftSecondaryTagBorder" Color="#50748F"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CraftExcludeTagBackground" Color="#36394E"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CraftExcludeTagBorder" Color="#6C6D86"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CraftCoordinateBackground" Color="#273D4D"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CraftCoordinateBorder" Color="#58828A"/>
+    <SolidColorBrush options:Freeze="True" x:Key="CraftCoordinateForeground" Color="#8ADEB2"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptInk" Color="#EDF4FF"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptMuted" Color="#B6C6DF"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptAccent" Color="#7DCBDD"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptFocus" Color="#7DCBDD"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptBorder" Color="#435B79"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptButtonBackground" Color="#142137"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptButtonBorder" Color="#435B79"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptInfoBackground" Color="#2C455B"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptErrorText" Color="#FFACB6"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptErrorBackground" Color="#423F54"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptWarningText" Color="#F6D593"/>
+    <SolidColorBrush options:Freeze="True" x:Key="PromptWarningBackground" Color="#40464E"/>
+
+    <LinearGradientBrush options:Freeze="True" x:Key="ModePanelBackground" StartPoint="-.2,-.1" EndPoint=".95,.85">
+        <GradientStop Color="#243754" Offset="0"/>
+        <GradientStop Color="#1B2940" Offset=".78"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush options:Freeze="True" x:Key="CurrencyPanelBackground" StartPoint="-.1,-.2" EndPoint=".85,.95">
+        <GradientStop Color="#243D49" Offset="0"/>
+        <GradientStop Color="#1B2940" Offset=".78"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush options:Freeze="True" x:Key="RulesPanelBackground" StartPoint="-.2,-.1" EndPoint="1,.8">
+        <GradientStop Color="#2D3655" Offset="0"/>
+        <GradientStop Color="#1B2940" Offset=".8"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush options:Freeze="True" x:Key="PromptSurface" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#1B2940" Offset="0"/>
+        <GradientStop Color="#22344B" Offset=".55"/>
+        <GradientStop Color="#1B2940" Offset="1"/>
+    </LinearGradientBrush>
+</ResourceDictionary>

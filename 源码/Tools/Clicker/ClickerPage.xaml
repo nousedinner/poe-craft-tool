@@ -18,7 +18,7 @@
                           Checked="EnableToolSwitch_Changed" Unchecked="EnableToolSwitch_Changed"/>
         </Grid>
         <Border x:Name="PageBody" Grid.Row="1" Style="{StaticResource PanelStyle}"
-                Background="{StaticResource ModePanelBackground}" theme:FlowingGradient.Flow="True">
+                theme:FlowingGradient.PaletteBrush="{DynamicResource ModePanelBackground}" theme:FlowingGradient.Flow="True">
             <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <Border Style="{StaticResource PanelStyle}">
@@ -33,7 +33,7 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <Slider x:Name="IntervalSlider" Minimum="10" Maximum="200" ValueChanged="IntervalSlider_ValueChanged" PreviewMouseLeftButtonUp="IntervalSlider_Commit"/>
                                 <TextBlock x:Name="IntervalValue" Grid.Column="1" Width="65" Margin="14,0,0,0"
-                                           VerticalAlignment="Center" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold"/>
+                                           VerticalAlignment="Center" Foreground="{DynamicResource AccentText}" FontWeight="SemiBold"/>
                             </Grid>
                         </StackPanel>
                     </Border>
@@ -45,10 +45,10 @@
         <Grid Grid.Row="2" Style="{StaticResource ToolPageFooter}">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
-                <TextBlock x:Name="StatusDot" Text="●" Foreground="#AAAAAA" Margin="0,0,5,0"/>
-                <TextBlock x:Name="StatusText" Text="连点器就绪" Foreground="{StaticResource TextSecondary}"/>
-                <TextBlock Text="已点击" Foreground="{StaticResource TextSecondary}" Margin="20,0,5,0"/>
-                <TextBlock x:Name="ClickCountText" Text="0" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold"/>
+                <TextBlock x:Name="StatusDot" Text="●" Foreground="{DynamicResource StatusIdle}" Margin="0,0,5,0"/>
+                <TextBlock x:Name="StatusText" Text="连点器就绪" Foreground="{DynamicResource TextSecondary}"/>
+                <TextBlock Text="已点击" Foreground="{DynamicResource TextSecondary}" Margin="20,0,5,0"/>
+                <TextBlock x:Name="ClickCountText" Text="0" Foreground="{DynamicResource AccentText}" FontWeight="SemiBold"/>
             </StackPanel>
         </Grid>
     </Grid>

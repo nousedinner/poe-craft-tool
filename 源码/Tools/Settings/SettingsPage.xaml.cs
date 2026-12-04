@@ -2,7 +2,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using ShiKe.Services;
 using ShiKe.Host;
 
@@ -191,7 +190,7 @@ public partial class SettingsPage : UserControl
         _capturedMainKey = false;
         _captureInputMethod = KeyboardKeyName.SuspendInputMethod(this);
         button.Content = "请按新热键…";
-        button.BorderBrush = Brushes.Orange;
+        button.SetResourceReference(Control.BorderBrushProperty, "CaptureBrush");
         ShowCaptureStatus();
         if (!Focus()) CancelCapture(notify: true);
     }
@@ -292,7 +291,7 @@ public partial class SettingsPage : UserControl
         RestoreInputMethodAfterCapture();
         _hotkeyValues[id] = value;
         _hotkeyButtons[id].Content = HotkeySetting.Display(value);
-        _hotkeyButtons[id].BorderBrush = new SolidColorBrush(Color.FromRgb(0xB9, 0xD0, 0xE2));
+        _hotkeyButtons[id].SetResourceReference(Control.BorderBrushProperty, "HotkeyBorder");
 
         SettingsApplyResult result;
         try
@@ -323,7 +322,7 @@ public partial class SettingsPage : UserControl
         if (wasCapturing && _hotkeyButtons.TryGetValue(_capturing!, out var button))
         {
             button.Content = HotkeySetting.Display(_hotkeyValues.GetValueOrDefault(_capturing!, string.Empty));
-            button.BorderBrush = new SolidColorBrush(Color.FromRgb(0xB9, 0xD0, 0xE2));
+            button.SetResourceReference(Control.BorderBrushProperty, "HotkeyBorder");
         }
         _capturing = null;
         _capturedMainKey = false;
@@ -474,25 +473,19 @@ public partial class SettingsPage : UserControl
     private void ShowResult(string message, bool success)
     {
         ResultPanel.Visibility = Visibility.Visible;
-        ResultPanel.Background = new SolidColorBrush(success
-            ? Color.FromRgb(0xEA, 0xF6, 0xEF)
-            : Color.FromRgb(0xFD, 0xEC, 0xEE));
-        ResultPanel.BorderBrush = new SolidColorBrush(success
-            ? Color.FromRgb(0xB9, 0xDD, 0xC6)
-            : Color.FromRgb(0xEF, 0xB9, 0xC0));
+        ResultPanel.SetResourceReference(Border.BackgroundProperty, success ? "SuccessSurface" : "DangerSurface");
+        ResultPanel.SetResourceReference(Border.BorderBrushProperty, success ? "SuccessBorder" : "DangerBorder");
         ResultText.Text = message;
-        ResultText.Foreground = new SolidColorBrush(success
-            ? Color.FromRgb(0x1B, 0x8A, 0x3E)
-            : Color.FromRgb(0xD0, 0x45, 0x55));
+        ResultText.SetResourceReference(TextBlock.ForegroundProperty, success ? "SuccessGreen" : "DangerRed");
     }
 
     private void ShowCaptureStatus()
     {
         ResultPanel.Visibility = Visibility.Visible;
-        ResultPanel.Background = new SolidColorBrush(Color.FromRgb(0xEA, 0xF3, 0xFA));
-        ResultPanel.BorderBrush = new SolidColorBrush(Color.FromRgb(0xD4, 0xE4, 0xF0));
+        ResultPanel.SetResourceReference(Border.BackgroundProperty, "PendingSurface");
+        ResultPanel.SetResourceReference(Border.BorderBrushProperty, "PendingBorder");
         ResultText.Text = "正在捕获热键：键盘键或鼠标侧键（4/5）；更多侧键请在驱动映射为 F13～F24；录制时暂时关闭此页输入法处理；Esc 取消";
-        ResultText.Foreground = new SolidColorBrush(Color.FromRgb(0x8B, 0x6B, 0x2D));
+        ResultText.SetResourceReference(TextBlock.ForegroundProperty, "WarningText");
     }
 
     private void HideResult()
