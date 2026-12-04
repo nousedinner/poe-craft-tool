@@ -475,6 +475,8 @@ public partial class CraftPage : UserControl
             return "主词缀池";
         if (_secondaryTags.Any(tag => string.Equals(tag.Text.Trim(), text, StringComparison.Ordinal)))
             return "次级词缀池";
+        if (SelectedMapGroup?.SecondaryAffixes.Any(rule => rule.Text.Trim() == text) == true)
+            return "本组的旧版次词缀池";
         if (_excludeTags.Any(tag => string.Equals(tag.Text.Trim(), text, StringComparison.Ordinal)))
             return "排除词缀池";
         return null;
@@ -642,7 +644,10 @@ public partial class CraftPage : UserControl
         return CraftMode.AltAugRegal;
     }
 
-    // ── 地图目标组：共用主/次编辑器，排除池始终独立 ──
+    // ── 地图目标组：新组使用单池，旧组的次池只在明确移除时改变 ──
+
+    private GoalGroup? SelectedMapGroup => CurrentMode == CraftMode.Map
+        ? _tool.Rules.Map.Groups.ElementAtOrDefault(_selectedGoalGroup) : null;
 
     private void RefreshGoalGroupTabs()
     {
@@ -687,10 +692,8 @@ public partial class CraftPage : UserControl
             PrimaryInput.Clear();
             SecondaryInput.Clear();
             foreach (var rule in group.PrimaryAffixes) AddAffixTag("primary", rule.Text);
-            // 地图组只有一个词缀池；隐藏的次池既不编辑也不参与判定。
-            if (CurrentMode != CraftMode.Map)
-                foreach (var rule in group.SecondaryAffixes) AddAffixTag("secondary", rule.Text);
-            ApplyHitCounts(group.RequiredPrimaryHits, CurrentMode == CraftMode.Map ? 0 : group.RequiredSecondaryHits);
+            ApplyHitCounts(group.RequiredPrimaryHits, 0);
+            RefreshLegacyMapSecondary(group);
             _propertyTags.Clear();
             _propertyTags.AddRange(group.Properties.Select(property => new PropertyRequirement
                 { Key = property.Key, Min = property.Min, Max = property.Max }));
@@ -701,13 +704,30 @@ public partial class CraftPage : UserControl
         finally { _loadingState = wasLoading; }
     }
 
+    private void RefreshLegacyMapSecondary(GoalGroup group)
+    {
+        var hasLegacyPool = group.SecondaryAffixes.Count > 0 || group.RequiredSecondaryHits != 0;
+        LegacyMapSecondaryPanel.Visibility = hasLegacyPool ? Visibility.Visible : Visibility.Collapsed;
+        if (hasLegacyPool)
+            LegacyMapSecondaryText.Text = $"旧版次词缀池 · 至少命中 {group.RequiredSecondaryHits} 条\n" +
+                string.Join("、", group.SecondaryAffixes.Select(rule => rule.Text));
+    }
+
+    private void RemoveLegacyMapSecondaryButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMapGroup is not { } group) return;
+        group.SecondaryAffixes.Clear();
+        group.RequiredSecondaryHits = 0;
+        RefreshLegacyMapSecondary(group);
+        _dirty = true;
+    }
+
     private void SaveSelectedGoalGroup()
     {
         if (!_mapUiReady || CurrentMode != CraftMode.Map) return;
         if (_tool.Rules.Map.Groups.Count == 0)
         {
-            if (_primaryTags.Count == 0 && _secondaryTags.Count == 0 && _propertyTags.Count == 0 &&
-                CurrentPrimaryHit == 0 && CurrentSecondaryHit == 0) return;
+            if (_primaryTags.Count == 0 && _propertyTags.Count == 0 && CurrentPrimaryHit == 0) return;
             _tool.Rules.Map.Groups.Add(new GoalGroup());
             _selectedGoalGroup = 0;
             RefreshGoalGroupTabs();
@@ -715,11 +735,7 @@ public partial class CraftPage : UserControl
         var group = _tool.Rules.Map.Groups[_selectedGoalGroup];
         group.PrimaryAffixes.Clear();
         group.PrimaryAffixes.AddRange(_primaryTags.Select(tag => new AffixRule { Text = tag.Text }));
-        group.SecondaryAffixes.Clear();
-        if (CurrentMode != CraftMode.Map)
-            group.SecondaryAffixes.AddRange(_secondaryTags.Select(tag => new AffixRule { Text = tag.Text }));
         group.RequiredPrimaryHits = CurrentPrimaryHit;
-        group.RequiredSecondaryHits = CurrentMode == CraftMode.Map ? 0 : CurrentSecondaryHit;
         group.Properties.Clear();
         group.Properties.AddRange(_propertyTags.Select(property => new PropertyRequirement
             { Key = property.Key, Min = property.Min, Max = property.Max }));
@@ -1114,6 +1130,7 @@ public partial class CraftPage : UserControl
             MapChaosRadio.IsChecked = _tool.Rules.Map.Strategy == MapStrategy.ChaosExalt;
 
             _mapUiReady = CurrentMode == CraftMode.Map;
+            LegacyMapSecondaryPanel.Visibility = Visibility.Collapsed;
             if (_mapUiReady)
             {
                 if (_tool.Rules.Map.Groups.Count > 0) LoadGoalGroup(0);

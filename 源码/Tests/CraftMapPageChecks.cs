@@ -31,6 +31,8 @@ internal static class CraftMapPageChecks
                 Require(Tags(page, "PrimaryTags").Length == 0 && Tags(page, "SecondaryTags").Length == 0 &&
                         Tags(page, "ExcludeTags").Length == 0 && JsonNode.DeepEquals(gearBefore, GearJson(tool)),
                     "首次切地图不复制装备词缀或排除，也不改装备");
+                Require(Find<FrameworkElement>(page, "LegacyMapSecondaryPanel").Visibility == Visibility.Collapsed,
+                    "新建单池地图组不显示旧次池控件");
                 foreach (var name in new[] { "Mode5Frame", "GoalGroupTabs", "GoalGroupHint", "GoalGroupButtons", "MapPropertySection", "ItemCoordSection" })
                     Require(Find<FrameworkElement>(page, name).Visibility == Visibility.Visible, name + " 应显示");
                 foreach (var name in new[] { "Mode2Frame", "Mode3Frame", "SingleCurrencyFrame", "HarvestAreaSection", "HarvestBenchSection" })
@@ -302,11 +304,80 @@ internal static class CraftMapPageChecks
                 Radio(page, "Mode1Radio");
             });
             CheckConfigurationIsolation(page, tool, host);
+            Case("旧地图次池在浏览、切页保存和重新加载后保持原判定", () => CheckLegacyMapSecondary(host));
         }
         finally
         {
             tool.DeletePreset(presetName);
             tool.DeletePreset(legacyName);
+        }
+    }
+
+    private static void CheckLegacyMapSecondary(ToolHost host)
+    {
+        var original = host.Storage.LoadRules()!;
+        var legacy = JsonNode.Parse("""
+            {"mode":5,"map":{"goal_groups":[
+              {"primary_affixes":["地图甲"],"primary_hit_count":1,"secondary_affixes":["旧条件甲"],"secondary_hit_count":1},
+              {"primary_affixes":["地图乙"],"primary_hit_count":1,"secondary_affixes":["旧条件乙"],"secondary_hit_count":1}]}}
+            """)!.AsObject();
+        const string mapB = "物品类别: 地图\n稀有度: 稀有\n样张\n--------\n{ 前缀属性 \"地图乙\" }\n+15";
+        var onlyA = AffixEngine.ParseItem(mapB.Replace("地图乙", "地图甲", StringComparison.Ordinal));
+        var onlyB = AffixEngine.ParseItem(mapB);
+        var bothB = AffixEngine.ParseItem(mapB + "\n{ 后缀属性 \"旧条件乙\" }\n+10");
+        var presetName = "legacy-map-pool-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            host.Storage.SaveRules(legacy);
+            host.Storage.SavePreset(presetName, legacy);
+            WithRestartedPage(host, (page, tool) =>
+            {
+                CheckGoal(tool, false);
+                CheckHint(page, "旧条件甲");
+                SelectGroup(page, 1);
+                CheckHint(page, "旧条件乙");
+                SelectGroup(page, 0);
+                Radio(page, "Mode3Radio");
+                Require(!Find<FrameworkElement>(page, "LegacyMapSecondaryPanel").IsVisible, "装备页不显示旧地图次池");
+                Radio(page, "Mode5Radio");
+                CheckGoal(tool, false);
+                tool.OnDeactivate();
+            });
+            WithRestartedPage(host, (page, tool) =>
+            {
+                CheckGoal(tool, false);
+                Find<ComboBox>(page, "PresetCombo").SelectedItem = presetName;
+                SelectGroup(page, 1);
+                CheckHint(page, "旧条件乙");
+                Click(page, "RemoveLegacyMapSecondaryButton");
+                Require(!Find<FrameworkElement>(page, "LegacyMapSecondaryPanel").IsVisible, "移除后恢复单池显示");
+                CheckGoal(tool, true);
+                tool.OnDeactivate();
+            });
+            var stored = new CraftRules { Mode = CraftMode.Map };
+            CraftPreset.FromJson(host.Storage.LoadRules()!, isRulesFile: true).ApplyMapTo(stored);
+            Require(!stored.CreateGoal().Meets(onlyA).Matched && stored.CreateGoal().Meets(onlyB).Matched &&
+                    host.Storage.LoadPreset(presetName)!["map"]!["goal_groups"]![1]!["secondary_hit_count"]!.GetValue<int>() == 1,
+                "仅当前草稿的第二组显式转为单池，原预设保持双池");
+        }
+        finally
+        {
+            host.Storage.DeletePreset(presetName);
+            host.Storage.SaveRules(original);
+        }
+
+        void CheckGoal(CraftTool tool, bool secondRemoved)
+        {
+            var goal = tool.Rules.CreateSnapshot().ActiveGoal!;
+            Require(!goal.Meets(onlyA).Matched && goal.Meets(onlyB).Matched == secondRemoved && goal.Meets(bothB).Matched,
+                "地图判定必须保留两个组各自的次池，只有明确移除时才放宽当前组");
+        }
+
+        static void CheckHint(CraftPage page, string term)
+        {
+            var hint = Find<TextBlock>(page, "LegacyMapSecondaryText");
+            Require(hint.IsVisible && hint.Text.Contains(term) && hint.Text.Contains("1"),
+                "当前组必须显示旧次词缀和要求命中数");
         }
     }
 

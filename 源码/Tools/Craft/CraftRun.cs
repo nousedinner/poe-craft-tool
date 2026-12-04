@@ -18,6 +18,7 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
 {
     private const int ZeroAffixAlterationLimit = 3;
     private const string CorruptedItemMessage = "物品已污染，无法重塑词缀。";
+    private const string UnverifiedExclusionsMessage = "未读到可核对排除词缀的完整物品信息，已停止。请检查高级物品复制快捷键和客户端文本。";
     private static readonly CraftTimingProfile Timing = CraftTimingProfile.Default;
     private readonly ICraftEnvironment _environment = environment;
     private readonly CraftInputWindow? _batchInput = request.BatchWindow;
@@ -271,7 +272,7 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
         var lastReason = "未收到有效物品文本";
         CraftTransitionCheck? transitionFailure = null;
         CraftItemSnapshot? rejectedItem = null;
-        CraftItemSnapshot? acceptedWithoutHeaders = null;
+        (CraftItemSnapshot Item, bool NeedsFullText)? pendingCopy = null;
         var stopForAffixIssue = false;
         var stopTrigger = CraftWindowStopTrigger.ObservationBudget;
         // 破碎蓝装的改造同文是合法结果：保留原有快速判定，只提前收窗，后续仍走补点前复查。
@@ -289,9 +290,14 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
                 if (candidate is null)
                 {
                     emptyCopies++;
+                    if (!alternatePending && pendingCopy is { NeedsFullText: false } fallback)
+                        return Confirm(fallback.Item);
                 }
                 else
                 {
+                    // 新写入要独立判定。备用键读回原物品或不兼容状态时，先前的无头候选随即失效。
+                    var verifyingExclusions = pendingCopy is { NeedsFullText: true };
+                    pendingCopy = null;
                     var changed = baseline.HasChangedTo(candidate);
                     if (!changed && requireSequence is not null && !sequenceRequired)
                     {
@@ -305,13 +311,20 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
                     var badHeader = IsAffixHeaderIssue(check.Reason);
                     var mapError = Request.Rules.Mode == CraftMode.Map ? GetMapReadError(observed.Parsed) : null;
                     var incompatible = mapError ?? (changed && observed.IsCorrupted ? "读到已污染物品" : null);
+                    if (incompatible is null && (!changed || check.Accepted) &&
+                        NeedsFullTextForExclusions(observed, verifyingExclusions))
+                    {
+                        pendingCopy = (observed, true);
+                        Measurement.RejectCopy(unchanged: !changed);
+                        continue; // 在原观察预算内只复读，不能凭缺失的词缀名宣布命中或补点。
+                    }
                     if (check.Accepted && incompatible is null &&
                         (!badHeader || CanProceedWithoutExplicitAffixHeaders(step.Operation, observed, changed)))
                     {
                         if (badHeader)
                             _environment.Log($"[同步] {step.Label}收到符合转换的文本，词缀头证据={check.Reason}");
                         if (!alternatePending) return Confirm(observed);
-                        acceptedWithoutHeaders = observed;
+                        pendingCopy = (observed, false);
                         continue;
                     }
 
@@ -334,7 +347,6 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
                         transitionFailure = null;
                         lastReason = incompatible;
                         stopTrigger = CraftWindowStopTrigger.IncompatibleItem;
-                        acceptedWithoutHeaders = null;
                         if (mapError is not null && alternatePending && !observed.IsCorrupted && !observed.Parsed.IsUnidentified)
                             continue;
                         break;
@@ -364,7 +376,6 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
                 }
 
                 if (alternatePending) continue;
-                if (acceptedWithoutHeaders is not null) return Confirm(acceptedWithoutHeaders);
                 if (stopForAffixIssue)
                 {
                     stopTrigger = CraftWindowStopTrigger.IncompatibleItem;
@@ -377,8 +388,14 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
                 }
             }
 
-            if (acceptedWithoutHeaders is not null) return Confirm(acceptedWithoutHeaders);
             token.ThrowIfCancellationRequested();
+            if (pendingCopy is { } last)
+            {
+                if (!last.NeedsFullText) return Confirm(last.Item);
+                Measurement.SyncFailed();
+                Measurement.RecordAffixFailure("UnverifiedExclusions", last.Item, step.Label);
+                throw new CraftRunException(UnverifiedExclusionsMessage);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -570,18 +587,18 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
             var firstCopy = await TryCopyClipboardOnceAsync(step.CopyPoint, isBaseline: false, token, window, requireSequence: true);
             var first = Check(firstCopy.Text);
             result = first;
+            var verifyingExclusions = false;
             if (_copyPreference?.IsTryingAlternate(_environment.IsShiftHeld) == true)
             {
+                verifyingExclusions = first.Valid && NeedsFullTextForExclusions(first.Item!);
                 await Task.Delay(CraftStateSync.RetryBackoffMs, token);
                 attempts++;
                 var alternateCopy = await TryCopyClipboardOnceAsync(step.CopyPoint, isBaseline: false, token, window, requireSequence: true);
-                var alternate = Check(alternateCopy.Text);
-                // 备用键可以确认合格变化，但回读同文不能抵消此前观察到的异常或变化。
-                if ((alternate.Valid && alternate.Changed) || first.Item is null ||
-                    (first.Valid && alternate.Item is not null && (!first.Changed || !alternate.Valid)))
-                    result = alternate;
+                result = ChooseRecheck(first, Check(alternateCopy.Text));
             }
             RequireRecoveryForeground(window, token);
+            if (result.Valid && NeedsFullTextForExclusions(result.Item!, verifyingExclusions))
+                result = result with { Issue = UnverifiedExclusionsMessage, ReasonCode = "UnverifiedExclusions" };
             outcome = result.Item is null ? "NoFreshText" : !result.Valid ? "IncompatibleItem" : result.Changed ? "Accepted" : "Unchanged";
             return result;
         }
@@ -629,6 +646,17 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
                 ? new(item, true, $"状态转换不符合 {step.Operation}（{check.Reason}）", TransitionFailure: check)
                 : new(item, changed, ReasonCode: hasHeaderIssue ? headerIssue.ToString() : null);
         }
+    }
+
+    private static CraftRecheck ChooseRecheck(CraftRecheck first, CraftRecheck alternate)
+    {
+        if (alternate.Item is null) return first;
+        if (first.Item is null || alternate.Valid && alternate.Changed) return alternate;
+        // 完整同文也能否决无头候选的假变化。已经观察到的污染、错误稀有度等异常继续保留。
+        if (alternate.Valid && alternate.Item.Parsed.HeaderLineCount > 0 &&
+            (first.Valid || first.TransitionFailure is { } failure && IsAffixHeaderIssue(failure.Reason)))
+            return alternate;
+        return first.Valid && (!first.Changed || !alternate.Valid) ? alternate : first;
     }
 
     private InvalidOperationException CreateRecheckFailure(CraftItemSnapshot baseline, CraftStep step, CraftRecheck result)
@@ -687,6 +715,7 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
     private static CraftRunException CreateRecoveryItemFailure(CraftStep step, CraftItemSnapshot item, string? reasonCode, string? reason)
         => new(reasonCode switch
         {
+            "UnverifiedExclusions" => UnverifiedExclusionsMessage,
             "MapReadError" when reason is not null => reason,
             "Corrupted" => CorruptedItemMessage,
             _ => DescribeCurrencyApplicability(step.Currency!, item.State.Rarity),
@@ -885,6 +914,12 @@ internal sealed partial class CraftRun(ICraftEnvironment environment, CraftRunRe
 
     private bool MeetsFinalRules(CraftItemSnapshot item) => AffixEngine.CheckAffixes(item.Parsed, Request.Rules)
         .MeetsFinalRules(Request.Rules);
+
+    private bool NeedsFullTextForExclusions(CraftItemSnapshot item, bool verifyingHit = false)
+        => Request.Rules.Mode == CraftMode.Single && item.Parsed.RecognizedExplicitHeaderCount == 0 &&
+           item.Parsed.Rarity is ItemRarity.Magic or ItemRarity.Rare &&
+           Request.Rules.ExcludeAffixes.Any(rule => !string.IsNullOrWhiteSpace(rule.Text)) &&
+           (verifyingHit || MeetsFinalRules(item));
 
     private bool MeetsRareFinalRules(CraftItemSnapshot item) => item.State.Rarity == ItemRarity.Rare && MeetsFinalRules(item);
 

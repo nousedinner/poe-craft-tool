@@ -381,6 +381,85 @@ internal static partial class CraftFlowChecks
         Console.WriteLine($"INFO 复制组合 (Shift, Alt) 为 {string.Join(", ", environment.CopyShortcuts)}");
     }
 
+    private static string ExcludedItem => Item("魔法", "+10 最大生命").Replace("样本", "禁用词名", StringComparison.Ordinal);
+    private static string PartialHit => Item("魔法") + "+10 最大生命";
+
+    public static void FullCopyOverridesTentativeHit(string directory)
+    {
+        var clean = Item("魔法", "+20 最大生命");
+        var rules = Rules(CraftMode.Single, "最大生命");
+        rules.ExcludeAffixes.Add(new AffixRule { Text = "禁用词名" });
+        foreach (var withExclusion in new[] { true, false })
+        {
+            if (!withExclusion) rules.ExcludeAffixes.Clear();
+            var environment = new CraftTestEnvironment(Path.Combine(directory, withExclusion.ToString()));
+            var copies = new Queue<string>([ExcludedItem, PartialHit, ExcludedItem, clean]);
+            environment.CopyReply = (_, _) => copies.Dequeue();
+            Run(rules, environment, expectedUseCount: 1);
+            using var report = ReadRunReport(environment.DataDirectory);
+            var observed = report.RootElement.GetProperty("recentItemStates")[0].GetProperty("afterText").GetString();
+            Require(copies.Count == 0 && observed == clean && environment.Selections.Count == 1,
+                "备用完整同文必须撤销暂存的格式变化，只有后续完整新文本可确认原击");
+        }
+    }
+
+    public static void ExclusionsRequireVerifiableHit(string directory)
+    {
+        Check("alternate-empty", [ExcludedItem, PartialHit], null, true, false);
+        Check("both-partial", [PartialHit], PartialHit, true, false);
+        Check("conflicting-partial", [ExcludedItem, PartialHit], Item("魔法") + "+11 最大魔力", true, false);
+        Check("late-full", [ExcludedItem, PartialHit, null], Item("魔法", "+20 最大生命"), true, true);
+        Check("no-exclusions", [ExcludedItem, PartialHit], null, false, true);
+
+        void Check(string name, string?[] copies, string? furtherCopy, bool exclude, bool success)
+        {
+            var rules = Rules(CraftMode.Single, "最大生命");
+            if (exclude) rules.ExcludeAffixes.Add(new AffixRule { Text = "禁用词名" });
+            var initial = new Queue<string?>(copies);
+            var environment = new CraftTestEnvironment(Path.Combine(directory, name))
+            {
+                CopyReply = (_, _) => initial.TryDequeue(out var text) ? text : furtherCopy,
+            };
+            var message = Run(rules, environment, expectSuccess: false);
+            using var report = ReadRunReport(environment.DataDirectory);
+            var summary = report.RootElement.GetProperty("summary");
+            Require((success ? message.StartsWith("匹配成功") : message.Contains("排除词缀")) &&
+                    environment.Clicks.Count == 1 && environment.Selections.Count == 1 && !environment.IsShiftHeld &&
+                    summary.GetProperty("confirmedTransitions").GetInt32() == (success ? 1 : 0),
+                $"{name}：证据不足时只复读，不能提前成功或补点。实际结果：{message}");
+        }
+    }
+
+    public static void RecheckUsesFullCopy(string directory)
+    {
+        foreach (var currency in new[] { Currency.Alteration, Currency.Custom })
+        {
+            var rules = Rules(CraftMode.Single, "最大生命");
+            rules.SingleCurrency = currency;
+            rules.ExcludeAffixes.Add(new AffixRule { Text = "禁用词名" });
+            var environment = new CraftTestEnvironment(Path.Combine(directory, currency));
+            environment.CopyReply = (_, alternate) => environment.Clicks.Count >= 2 ? Item("魔法", "+20 最大生命") :
+                environment.Selections.Count == 2 && !alternate ? PartialHit : ExcludedItem;
+            var message = Run(rules, environment, expectSuccess: false);
+            using var report = ReadRunReport(environment.DataDirectory);
+            var summary = report.RootElement.GetProperty("summary");
+            Require(message.StartsWith("匹配成功") && environment.Clicks.Count == 2 &&
+                    environment.Selections.Count == 2 && summary.GetProperty("confirmedTransitions").GetInt32() == 1 &&
+                    summary.GetProperty("supplementClicksSent").GetInt32() == 1 && !environment.IsShiftHeld,
+                $"{currency} 的复查须保留完整原文的排除，直至下一击取得实际命中。实际结果：{message}");
+        }
+
+        var custom = Rules(CraftMode.Single, "最大生命");
+        custom.SingleCurrency = Currency.Custom;
+        custom.ExcludeAffixes.Add(new AffixRule { Text = "禁用词名" });
+        var partial = new CraftTestEnvironment(Path.Combine(directory, "partial-recheck"));
+        partial.CopyReply = (_, alternate) => partial.Selections.Count == 1 ? ExcludedItem :
+            alternate ? Item("魔法") + "+11 最大魔力" : PartialHit;
+        var stopped = Run(custom, partial, expectSuccess: false);
+        Require(stopped.Contains("排除词缀") && partial.Clicks.Count == 1 && !partial.IsShiftHeld,
+            "复查中的两份简略文本相互矛盾时不得补点或报成功：" + stopped);
+    }
+
     public static void AffixStopReportStoresBoundedOriginalTextAndHeaderCounts(string directory)
     {
         var raw = Item("魔法") + "  { 基底属性 }\r\n" + string.Concat(Enumerable.Repeat("词😀", 400)) +

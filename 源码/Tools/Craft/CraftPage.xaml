@@ -265,6 +265,12 @@
                                     <Button Grid.Column="1" Content="添加" Style="{StaticResource AddAffixButton}" Click="AddAffixButton_Click" Tag="primary" Margin="6,0,0,0"/>
                                 </Grid>
                                 <WrapPanel x:Name="PrimaryTags" Margin="0,3,0,6"/>
+                                <StackPanel x:Name="LegacyMapSecondaryPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                                    <TextBlock x:Name="LegacyMapSecondaryText" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextSecondary}" FontSize="12"/>
+                                    <Button x:Name="RemoveLegacyMapSecondaryButton" Content="移除旧次池" HorizontalAlignment="Left"
+                                            Margin="0,4,0,0" Style="{StaticResource CardButton}" Click="RemoveLegacyMapSecondaryButton_Click"/>
+                                </StackPanel>
                                 <StackPanel x:Name="SecondaryPoolSection">
                                 <Grid x:Name="SecondaryPoolHeader" Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="次词缀池" Style="{StaticResource PoolHeading}"/>

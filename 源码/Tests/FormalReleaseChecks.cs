@@ -8,8 +8,8 @@ internal static class FormalReleaseChecks
     {
         var expected = new Dictionary<string, string>
         {
-            // 洗词缀页面保留布局和文案，前景、背景及流动面板从当前色板读取。
-            ["Tools/Craft/CraftPage.xaml"] = "D07441CD8E3C91C3E40EB14B58D1DBAF74A10DF83A9F635169EEF2D33955F5CF",
+            // 旧地图次池的说明与移除按钮默认折叠，显示条件另由真实页面回归验证。
+            ["Tools/Craft/CraftPage.xaml"] = "6F4E75F8B77838987965521B082A5DA27095504899EF9558358985DEA54859B3",
         };
         // 已确认的 XAML 布局和文字保持。架构重构允许 C# 实现变化：
         // 动态布局由 AppearanceChecks 的真实 WPF 检查保护，配置/运行由架构回归保护。
