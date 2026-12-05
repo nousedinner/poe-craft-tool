@@ -147,8 +147,10 @@ internal static class MapBatchChecks
 
     internal static void GenericCurrencyRestrictionSkipsUnknownBaseAndContinuesToNightmare(string directory)
     {
-        var nightmare = ItemParsingChecks.ReadMapFixtureText("nightmare-generic-restriction");
-        var unknown = nightmare.Replace("\n梦魇地图\n--------\n", "\n地图（16阶）\n--------\n梦魇地图\n", StringComparison.Ordinal);
+        var traditional = ItemParsingChecks.UseTraditionalNightmareFields(
+            ItemParsingChecks.ReadMapFixtureText("nightmare-generic-restriction"));
+        var unknown = traditional.Replace("\n夢魘地圖\n--------\n", "\n地圖（16階）\n--------\n夢魘地圖\n", StringComparison.Ordinal);
+        var nightmare = traditional.Replace(ItemParsingChecks.TraditionalNightmareFooter, "", StringComparison.Ordinal);
         var environment = new CraftTestEnvironment(directory);
         environment.CopyReply = (_, _) =>
         {

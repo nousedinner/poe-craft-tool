@@ -12,11 +12,15 @@ public static partial class AffixEngine
         {
             ["异界掉落"] = "quantity", ["異界掉落"] = "quantity", ["物品数量"] = "quantity",
             ["物品數量"] = "quantity", ["Item Quantity"] = "quantity",
+            ["輿圖掉落物"] = "quantity", ["Atlas Drops"] = "quantity",
+            ["[AtlasDropScaling|輿圖掉落物]"] = "quantity", ["[AtlasDropScaling|Atlas Drops]"] = "quantity",
             ["物品稀有度"] = "rarity", ["Item Rarity"] = "rarity",
             ["怪物群大小"] = "pack_size", ["Monster Pack Size"] = "pack_size",
             ["更多通货"] = "more_currency", ["更多通貨"] = "more_currency", ["More Currency"] = "more_currency",
             ["更多地图"] = "more_maps", ["更多地圖"] = "more_maps", ["More Maps"] = "more_maps",
             ["更多丝线"] = "more_silk", ["更多絲線"] = "more_silk", ["More Silk"] = "more_silk",
+            ["更多綢帶"] = "more_silk", ["更多 綢帶"] = "more_silk", ["More Threads"] = "more_silk",
+            ["更多 [Thread|綢帶]"] = "more_silk", ["More [Thread|Threads]"] = "more_silk",
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     private static readonly Regex MapNumber = new(@"^[+\-−]?\d+(?:\.\d+)?(?=[%％\s]|$)");
     private const string MapTierLabel = @"(?:Map Tier|地[图圖](?:[阶階][级級]|等[级級]))";
@@ -33,7 +37,10 @@ public static partial class AffixEngine
     private static readonly Regex MapCurrencyRestriction = new(
         @"^(?:(?:只[能可]|[仅僅][能可])(?:使)?用.+(?:修改|改造)[.。]?$|(?:Modifiable only with|Can only be modified with)\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex MapGenericCurrencyRestriction = new(@"^可使用特定通[货貨]修改[.。]?$");
+    private static readonly Regex MapGenericCurrencyRestriction = new(
+        @"^(?:可使用特定通[货貨]修改|可透過(?:限定通貨|\[Tier17ValidCurrency\|限定通貨\])調整|" +
+        @"Modifiable with (?:Limited Currency|\[Tier17ValidCurrency\|Limited Currency\]))[.。]?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly FrozenSet<string> NightmareMapCurrencies =
         new[] { Currency.Chaos, "vaal", "deli", "chisel" }.ToFrozenSet(StringComparer.Ordinal);
     private static readonly (string Key, Regex Name)[] MapCurrencyNames =
@@ -106,9 +113,9 @@ public static partial class AffixEngine
 
         result.Properties = new ReadOnlyDictionary<string, decimal>(properties);
         result.AllowedCurrencies = allowed?.ToFrozenSet(StringComparer.Ordinal);
-        // 新尾注未列明币种，只有首段确认的梦魇底材可使用旧白名单。
+        // 首段梦魇底材自带既有通货许可，只有泛化尾注或正文提及梦魇时仍无法确认。
         if (result.AllowedCurrencies is null && (hasNightmareMarker || hasGenericRestriction))
-            result.AllowedCurrencies = hasNightmareBase && hasGenericRestriction ? NightmareMapCurrencies : FrozenSet<string>.Empty;
+            result.AllowedCurrencies = hasNightmareBase ? NightmareMapCurrencies : FrozenSet<string>.Empty;
         return filtered.ToArray();
     }
 }

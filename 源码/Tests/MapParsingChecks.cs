@@ -208,6 +208,83 @@ internal static partial class ItemParsingChecks
         => ReadCraftFixture("maps")["cases"]!.AsArray()
             .Single(sample => sample!["id"]!.GetValue<string>() == id)!["text"]!.GetValue<string>();
 
+    // 3.30.0.6 客户端 ClientStrings 的 ItemPopupUnmodifiableExceptChaosOrbs。
+    // 这里把核实的底材和字段放入既有夹具，未使用玩家的整张繁中复制文本。
+    internal const string TraditionalNightmareFooter = "可透過限定通貨調整";
+    private const string EnglishNightmareFooter = "Modifiable with Limited Currency";
+
+    internal static string UseTraditionalNightmareFields(string text) => text
+        .Replace("物品类别: 地图", "物品種類: 地圖", StringComparison.Ordinal)
+        .Replace("梦魇地图", "夢魘地圖", StringComparison.Ordinal)
+        .Replace("异界掉落:", "輿圖掉落物:", StringComparison.Ordinal)
+        .Replace("更多丝线:", "更多 綢帶:", StringComparison.Ordinal)
+        .Replace("前缀属性", "前綴屬性", StringComparison.Ordinal)
+        .Replace("后缀属性", "後綴屬性", StringComparison.Ordinal)
+        .Replace("可使用特定通货修改", TraditionalNightmareFooter, StringComparison.Ordinal);
+
+    public static void MapNightmareHeaderWorksAcrossClientLanguages()
+    {
+        var sample = ReadMapFixtureText("nightmare-generic-restriction");
+        var traditional = UseTraditionalNightmareFields(sample);
+        var english = sample
+            .Replace("物品类别: 地图", "Item Class: Maps", StringComparison.Ordinal)
+            .Replace("稀 有 度: 稀有", "Rarity: Rare", StringComparison.Ordinal)
+            .Replace("梦魇地图", "Nightmare Map", StringComparison.Ordinal)
+            .Replace("异界掉落:", "Atlas Drops:", StringComparison.Ordinal)
+            .Replace("物品稀有度:", "Item Rarity:", StringComparison.Ordinal)
+            .Replace("怪物群大小:", "Monster Pack Size:", StringComparison.Ordinal)
+            .Replace("更多丝线:", "More Threads:", StringComparison.Ordinal)
+            .Replace("前缀属性", "Prefix Modifier", StringComparison.Ordinal)
+            .Replace("后缀属性", "Suffix Modifier", StringComparison.Ordinal)
+            .Replace("可使用特定通货修改", EnglishNightmareFooter, StringComparison.Ordinal);
+        string[] currencies = [Currency.Chaos, "vaal", "deli", "chisel"];
+        foreach (var (language, text, footer, keyword, baseName) in new[]
+                 {
+                     ("繁中", traditional, TraditionalNightmareFooter, "限定通貨", "夢魘地圖"),
+                     ("英文", english, EnglishNightmareFooter, "Limited Currency", "Nightmare Map"),
+                     ("简中", sample, "可使用特定通货修改", "特定通货", "梦魇地图"),
+                 })
+        {
+            var parsed = AffixEngine.ParseItem(text);
+            Require(parsed.AllowedCurrencies is { } allowed && allowed.SetEquals(currencies),
+                $"{language} 当前客户端尾注应识别梦魇地图的既有通货");
+            Require(parsed.IsMap && parsed.PrefixCount == 3 && parsed.SuffixCount == 3 &&
+                    parsed.Properties.GetValueOrDefault("quantity") == 102 &&
+                    parsed.Properties.GetValueOrDefault("more_silk") == 89,
+                $"{language} 地图类别、前后缀、掉落和丝线应按实际字段读取");
+            Require(!parsed.MatchLines.Any(line => line.Contains(footer, StringComparison.Ordinal)) &&
+                    !parsed.MatchCandidates.Any(candidate => candidate.SearchText.Contains(footer, StringComparison.Ordinal)),
+                $"{language} 尾注不能进入词缀匹配");
+
+            var noFooter = AffixEngine.ParseItem(text.Replace(footer, "", StringComparison.Ordinal));
+            Require(noFooter.AllowedCurrencies is { } without && without.SetEquals(currencies),
+                $"{language} 梦魇底材应在缺少尾注时继续使用既有通货");
+            var noNightmareBase = AffixEngine.ParseItem(text.Replace("\n" + baseName + "\n", "\n", StringComparison.Ordinal));
+            Require(noNightmareBase.AllowedCurrencies is { Count: 0 },
+                $"{language} 泛化尾注不能单独确认地图的可用通货");
+            if (language == "简中") continue;
+            var rawFooter = footer.Replace(keyword, $"[Tier17ValidCurrency|{keyword}]", StringComparison.Ordinal);
+            var raw = AffixEngine.ParseItem(text.Replace(footer, rawFooter, StringComparison.Ordinal));
+            Require(raw.AllowedCurrencies is { } rawAllowed && rawAllowed.SetEquals(currencies) &&
+                    !raw.MatchLines.Contains(rawFooter) &&
+                    !raw.MatchCandidates.Any(candidate => candidate.SearchText.Contains(rawFooter, StringComparison.Ordinal)),
+                $"{language} 原始关键词标记同样是地图元数据");
+        }
+
+        foreach (var (text, dropLabel, threadLabel, thread) in new[]
+                 {
+                     (traditional, "輿圖掉落物", "更多 綢帶", "綢帶"),
+                     (english, "Atlas Drops", "More Threads", "Threads"),
+                 })
+        {
+            var raw = AffixEngine.ParseItem(text
+                .Replace(dropLabel, $"[AtlasDropScaling|{dropLabel}]", StringComparison.Ordinal)
+                .Replace(threadLabel, threadLabel.Replace(thread, $"[Thread|{thread}]", StringComparison.Ordinal), StringComparison.Ordinal));
+            Require(raw.Properties.GetValueOrDefault("quantity") == 102 && raw.Properties.GetValueOrDefault("more_silk") == 89,
+                "含原始关键词标记的地图字段应保留实际属性值");
+        }
+    }
+
     public static void MapGenericCurrencyRestrictionUsesNightmareBaseAndRespectsExplicitList()
     {
         const string footer = "可使用特定通货修改";
@@ -226,8 +303,6 @@ internal static partial class ItemParsingChecks
         var unknownList = explicitList.Replace("瓦尔宝珠", "未知通货", StringComparison.Ordinal);
         Require(AffixEngine.ParseItem(unknownList).AllowedCurrencies is { Count: 0 },
             "无法识别的显式说明不能回退为梦魇默认白名单");
-        Require(AffixEngine.ParseItem(sample.Replace(footer, "", StringComparison.Ordinal)).AllowedCurrencies is { Count: 0 },
-            "缺少限制说明的梦魇地图仍应报告通货未知");
     }
 
     public static void RareOnlyMapSuffixMatchesAsOneAffix()

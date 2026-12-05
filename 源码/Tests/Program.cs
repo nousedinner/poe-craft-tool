@@ -74,6 +74,7 @@ var tests = new (string Name, Action Run)[]
     ("兼容 简繁英地图字段及通货限制", ItemParsingChecks.LocalizedMapFieldsAndRestrictionsShareFacts),
     ("A2 十一份真实地图样本事实验收", ItemParsingChecks.MapRealSamplesParseExpectedFacts),
     ("A2 新版梦魇通货尾注与旧版显式名单兼容", ItemParsingChecks.MapGenericCurrencyRestrictionUsesNightmareBaseAndRespectsExplicitList),
+    ("A2 梦魇底材头部兼容简繁英客户端", ItemParsingChecks.MapNightmareHeaderWorksAcrossClientLanguages),
     ("地图仅限稀有后缀的名称和正文只能命中一次", ItemParsingChecks.RareOnlyMapSuffixMatchesAsOneAffix),
     ("A2 真实地图元数据隔离两种匹配视图", ItemParsingChecks.MapRealSamplesExcludeMetadataFromBothMatchViews),
     ("A2 真实地图元数据规则误命中回归", ItemParsingChecks.MapRealSamplesDoNotMatchMetadataRules),
