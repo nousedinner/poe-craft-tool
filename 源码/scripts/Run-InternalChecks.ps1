@@ -151,7 +151,7 @@ try {
         if ($coreRun.ExitCode -ne 0 -or $report.coreSuite.total -ne $coreExpected -or
             $report.coreSuite.passed -ne $coreExpected -or $report.coreSuite.failed -ne 0) { throw '独立核心套件未全部通过，请查看 core-tests.log' }
         $report.coreSuite.status = 'passed'
-        Write-Host "独立核心套件通过：$($report.coreSuite.passed)/$($report.coreSuite.total)（含复用主套件的16项，不合计为新增覆盖）。" -ForegroundColor Green
+        Write-Host "独立核心套件通过：$($report.coreSuite.passed)/$($report.coreSuite.total)（两个套件分别计数，部分用例共享）。" -ForegroundColor Green
     } catch {
         $report.coreSuite.status = 'failed'
         $report.coreSuite.error = $_.Exception.Message

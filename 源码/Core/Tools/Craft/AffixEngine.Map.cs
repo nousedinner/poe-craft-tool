@@ -61,9 +61,8 @@ public static partial class AffixEngine
         var hasNightmareMarker = false;
         var hasNightmareBase = false;
         var hasGenericRestriction = false;
-        foreach (var rawLine in lines)
+        foreach (var line in lines)
         {
-            var line = rawLine.Trim();
             if (ReadStatusMarker(line, result)) continue;
             var tierMatch = MapTier.Match(line);
             if (tierMatch.Success)
@@ -108,7 +107,7 @@ public static partial class AffixEngine
                 inBaseBlock = false;
             }
             else if (StartsAffixHeader(line)) inBaseBlock = MapBaseHeader.IsMatch(line);
-            if (!inBaseBlock) filtered.Add(rawLine);
+            if (!inBaseBlock) filtered.Add(line);
         }
 
         result.Properties = new ReadOnlyDictionary<string, decimal>(properties);

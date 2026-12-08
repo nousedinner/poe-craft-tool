@@ -15,7 +15,7 @@ public sealed class CraftEngine
     private readonly Func<CancellationToken, Task>? _pollStopKey;
     private readonly Action? _runClaimed;
     private readonly object _gate = new();
-    private readonly ManualResetEventSlim _wakeSignal = new(false);
+    private readonly SemaphoreSlim _wakeSignal = new(0, 1);
     private readonly Task _worker;
     private CraftRunRequest? _pendingRun;
     private CraftRun? _activeRun;
@@ -50,8 +50,8 @@ public sealed class CraftEngine
         _releaseKeys = releaseKeys;
         _pollStopKey = pollStopKey;
         _runClaimed = runClaimed;
-        _environment.Log("[引擎] CraftEngine 构造，常驻线程启动");
-        _worker = Task.Run(Loop);
+        _environment.Log("[引擎] CraftEngine 构造，开始等待运行请求");
+        _worker = Loop();
     }
 
     public void Start(CraftRules rules, Dictionary<string, Point> coordinates, int delayMs,
@@ -108,7 +108,7 @@ public sealed class CraftEngine
                 mode2ScourAlch, useExalt, _configuredStopKey, emergencyToken,
                 CancellationTokenSource.CreateLinkedTokenSource(emergencyToken), batchWindow, batchMaps && stashMaps);
             _running = true;
-            _wakeSignal.Set();
+            WakeWorker();
             startMessage = $"[引擎] Start: runId={_runId}, mode={rules.Mode}, delay={delayMs}ms, 坐标数={coordinates.Count}";
         }
         if (resetEmergencyStop) _environment.Log("[引擎] Start: EmergencyCts 已取消，重置");
@@ -133,7 +133,6 @@ public sealed class CraftEngine
         _activeRun?.Request.Cancellation.Cancel();
         var cancelledPending = _pendingRun is not null;
         CancelPendingRun();
-        _wakeSignal.Set();
         // 待运行请求由停止方发布结果，活动任务仍由自己的 finally 清理。
         if (cancelledPending) Stopped?.Invoke("已停止");
     }
@@ -147,7 +146,7 @@ public sealed class CraftEngine
             _running = false;
             _activeRun?.Request.Cancellation.Cancel();
             CancelPendingRun();
-            _wakeSignal.Set();
+            WakeWorker();
         }
         try { return _worker.Wait(timeout); }
         catch (AggregateException) { return _worker.IsCompleted; }
@@ -165,6 +164,12 @@ public sealed class CraftEngine
         _pendingRun = null;
         pending.Cancellation.Cancel();
         pending.Cancellation.Dispose();
+    }
+
+    // Start 和 Shutdown 在 _gate 下投递。只保留一次唤醒，具体请求以锁内的最新状态为准。
+    private void WakeWorker()
+    {
+        if (_wakeSignal.CurrentCount == 0) _wakeSignal.Release();
     }
 
     private static bool IsValid(Point point) => point.X != 0 || point.Y != 0;
@@ -246,11 +251,10 @@ public sealed class CraftEngine
         {
             while (true)
             {
-                _wakeSignal.Wait();
+                await _wakeSignal.WaitAsync().ConfigureAwait(false);
                 CraftRun run;
                 lock (_gate)
                 {
-                    _wakeSignal.Reset();
                     if (_shutdownRequested) break;
                     if (_pendingRun is not { } request) continue;
                     _pendingRun = null;
@@ -335,7 +339,8 @@ public sealed class CraftEngine
         finally
         {
             var reason = run.CompletionReason ?? "已停止";
-            var summary = run.Measurement.Stop(reason);
+            // 在原位置停表，释放输入之后再计算分位数和写报告。
+            run.Measurement.StopTiming();
             try { await _releaseKeys(CancellationToken.None); } catch { }
             _environment.Log($"[引擎] Loop: finally 兜底释放完成, runId={request.Id}");
             if (run.Measurement.HasAffixFailureEvidence) Diagnostics.EnqueueReport(SaveReport);
@@ -352,12 +357,12 @@ public sealed class CraftEngine
                     _environment.Log($"[引擎] Loop: Stopped 事件触发, runId={request.Id}, reason={reason}");
                     Stopped?.Invoke(reason);
                 }
-                if (_pendingRun is not null) _wakeSignal.Set();
             }
 
             void SaveReport()
             {
-                var report = run.Measurement.SaveReport(summary, runContext, _environment.DataDirectory);
+                var summary = run.Measurement.Stop(reason);
+                var report = CraftRunReportStore.Save(run.Measurement, summary, runContext, _environment.DataDirectory);
                 _environment.Log($"[洗装报告] {report.Text} report={report.Path ?? "未保存"}");
             }
         }

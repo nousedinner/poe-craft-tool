@@ -4,6 +4,48 @@ using ShiKe.Tools.Craft;
 
 internal static class CraftAuditFixChecks
 {
+    public static void WakeCoalescesPendingRequestsDuringCleanup(string directory)
+    {
+        var entered = Signal();
+        var inCleanup = Signal();
+        var releaseCleanup = Signal();
+        var finished = Signal();
+        var claimed = new List<string>();
+        var stops = 0;
+        const int revoked = 32;
+        var engine = new CraftEngine(new CraftTestEnvironment(directory), async (run, token) =>
+        {
+            claimed.Add(run.Request.Rules.PrimaryAffixes[0].Text);
+            if (claimed.Count != 1) return;
+            entered.TrySetResult();
+            await WaitForCancellation(token);
+        }, async token =>
+        {
+            if (token.CanBeCanceled || inCleanup.Task.IsCompleted) return;
+            inCleanup.TrySetResult();
+            await releaseCleanup.Task;
+        });
+        engine.Stopped += _ => { if (Interlocked.Increment(ref stops) == revoked + 1) finished.TrySetResult(); };
+        try
+        {
+            Start(engine, Rules("活动请求"), Coordinates(100));
+            Await(entered.Task);
+            engine.Stop();
+            Await(inCleanup.Task);
+            for (var i = 0; i < revoked; i++)
+            {
+                Start(engine, Rules($"撤销{i}"), Coordinates(200));
+                engine.Stop();
+            }
+            Start(engine, Rules("最终请求"), Coordinates(300));
+            releaseCleanup.TrySetResult();
+            Await(finished.Task);
+            Require(claimed.SequenceEqual(new[] { "活动请求", "最终请求" }) && stops == revoked + 1,
+                "旧任务释放期间可反复撤销待运行请求，最后一次启动只能认领一次");
+        }
+        finally { releaseCleanup.TrySetResult(); Shutdown(engine); }
+    }
+
     public static void StopAfterClaimDoesNotBeginInput() => OnSta(() =>
     {
         var claimed = Signal();

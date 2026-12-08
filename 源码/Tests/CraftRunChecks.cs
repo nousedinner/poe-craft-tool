@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ShiKe.Services;
 using ShiKe.Tools.Craft;
 
 internal static class CraftRunChecks
@@ -81,7 +82,7 @@ internal static class CraftRunChecks
         Require(summary.SentClicks == 1 && summary.ConfirmedTransitions == 0 &&
             summary.MatchedCycles == 1 && summary.SyncFailures == 0,
             "同一物品文本可判定命中，但不能计为已确认的通货转换");
-        using var report = JsonDocument.Parse(measurement.SerializeReport(summary, new { }));
+        using var report = ReadReport(measurement, summary, new { });
         var trace = report.RootElement.GetProperty("recentItemStates")[0];
         Require(trace.GetProperty("beforeText").GetString() == item && trace.GetProperty("afterText").GetString() == item,
             "报告应保留相同的点击前后物品文本");
@@ -152,7 +153,7 @@ internal static class CraftRunChecks
         var summary = measurement.Stop("取消");
         Require(summary.SentClicks == 1 && summary.ConfirmedTransitions == 1 && summary.MatchedCycles == 0,
             "仅转换确认或点击前取消不能计为完成匹配");
-        using var report = JsonDocument.Parse(measurement.SerializeReport(summary, new { profile = "基线" }));
+        using var report = ReadReport(measurement, summary, new { profile = "基线" });
         var samples = report.RootElement.GetProperty("samples");
         Equal(150, samples[0].GetProperty("activeMs").GetDouble(), "单次转换延迟不得包含后续选通货");
         Require(!samples[1].GetProperty("clickSent").GetBoolean(), "取消前未发送的点击须如实记录");
@@ -172,7 +173,7 @@ internal static class CraftRunChecks
             measurement.CompleteMatching($"原文{index}", new AffixCheckResult());
         }
         var summary = measurement.Stop("成功");
-        using var report = JsonDocument.Parse(measurement.SerializeReport(summary, new { profile = "基线" }));
+        using var report = ReadReport(measurement, summary, new { profile = "基线" });
         var trace = report.RootElement.GetProperty("recentItemStates");
         Require(trace.GetArrayLength() == 30, "原文轨迹应限量保留，避免运行内存持续膨胀");
         Require(trace[29].GetProperty("afterText").GetString() == "原文35", "最终命中原文不能被挤掉");
@@ -189,14 +190,14 @@ internal static class CraftRunChecks
             var measurement = new CraftRunMeasurement(() => now);
             now = 100;
             var summary = measurement.Stop("取消");
-            var saved = measurement.SaveReport(summary, new { profile = "原等待" }, root);
+            var saved = CraftRunReportStore.Save(measurement, summary, new { profile = "原等待" }, root);
             Require(saved.Path is not null && File.Exists(saved.Path), "停止后必须生成可读报告");
             using var report = JsonDocument.Parse(File.ReadAllText(saved.Path!));
             Require(report.RootElement.GetProperty("summary").GetProperty("matchedCycles").GetInt32() == 0,
                 "零次操作不能伪造速度");
             var occupied = Path.Combine(root, "occupied-file");
             File.WriteAllText(occupied, "不能作为目录");
-            var failed = measurement.SaveReport(summary, new { profile = "原等待" }, occupied);
+            var failed = CraftRunReportStore.Save(measurement, summary, new { profile = "原等待" }, occupied);
             Require(failed.Path is null && failed.Text.Contains("未保存", StringComparison.Ordinal),
                 "保存失败应报告事实，不能令停止流程抛异常");
         }
@@ -216,12 +217,13 @@ internal static class CraftRunChecks
         var summary = measurement.Stop("取消");
         var invalidContext = new List<object>();
         invalidContext.Add(invalidContext);
-        Require(measurement.SaveReport(summary, invalidContext, root).Path is null && oldReports.All(File.Exists),
+        Require(CraftRunReportStore.Save(measurement, summary, invalidContext, root).Path is null && oldReports.All(File.Exists),
             "新报告写入失败前不得清理历史");
+        Require(!Directory.EnumerateFiles(directory, "*.tmp").Any(), "序列化到一半失败须清理本次临时文件");
 
         using (File.Open(oldReports[0], FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            var saved = measurement.SaveReport(summary, new { }, root);
+            var saved = CraftRunReportStore.Save(measurement, summary, new { }, root);
             Require(saved.Path is not null && saved.Text.Contains("下次保存时重试", StringComparison.Ordinal) &&
                     File.Exists(oldReports[0]) && !File.Exists(oldReports[1]) && !File.Exists(oldReports[2]) &&
                     oldReports.Skip(3).All(File.Exists), "优先保留最近十份，单个文件占用时仍清理其他超限报告");
@@ -230,7 +232,7 @@ internal static class CraftRunChecks
         Parallel.For(0, 12, index =>
         {
             var run = new CraftRunMeasurement();
-            var saved = run.SaveReport(run.Stop("完成"), new { index }, root);
+            var saved = CraftRunReportStore.Save(run, run.Stop("完成"), new { index }, root);
             Require(!saved.Text.Contains("报告未保存", StringComparison.Ordinal), saved.Text);
         });
         var retained = Directory.GetFiles(directory).Where(path => path != note).ToArray();
@@ -241,6 +243,41 @@ internal static class CraftRunChecks
             using var report = JsonDocument.Parse(File.ReadAllText(path));
             Require(report.RootElement.GetProperty("context").TryGetProperty("index", out _), "留下的并发报告须完整");
         }
+    }
+
+    public static void DelayedReportKeepsStopTimeAndSampleOrder()
+    {
+        double now = 0;
+        var run = new CraftRunMeasurement(() => now);
+        foreach (var duration in new[] { 30, 10, 20 })
+        {
+            run.BeginClick("改造");
+            run.ClickSent();
+            now += duration;
+            run.ConfirmTransition("新物品");
+            run.CompleteMatching("新物品", new AffixCheckResult());
+        }
+        run.BeginClick("收尾中的点击");
+        run.ClickSent();
+        now += 2;
+        run.StopTiming();
+        now += 3000;
+        var summary = run.Stop("取消");
+        Equal(62, summary.ElapsedMs, "释放与写报告耗时不能进入任务计时");
+        Equal(20, summary.MatchCycleMedianMs!.Value, "中位数沿用最近秩");
+        Equal(30, summary.MatchCycleP95Ms!.Value, "尾延迟仅使用已完成匹配");
+        using var report = ReadReport(run, summary, new { });
+        Require(report.RootElement.GetProperty("samples").EnumerateArray()
+            .Select(sample => sample.GetProperty("activeMs").GetDouble()).SequenceEqual(new double[] { 30, 10, 20, 2 }),
+            "停止时未匹配的点击按停表时间结算，分位数排序不能改变样本顺序");
+    }
+
+    private static JsonDocument ReadReport(CraftRunMeasurement measurement, CraftRunSummary summary, object context)
+    {
+        using var stream = new MemoryStream();
+        CraftRunReportStore.Write(stream, measurement, summary, context);
+        stream.Position = 0;
+        return JsonDocument.Parse(stream);
     }
 
     private static void Equal(double expected, double actual, string message)

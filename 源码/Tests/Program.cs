@@ -15,8 +15,18 @@ using System.Text;
 // 重定向日志与控制台使用同一编码，不能由 Windows 当前代码页决定中文用例名称。
 Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
+if (args is ["--measure-performance", var outputPath])
+{
+    WithTempDirectory(directory => CraftPerformanceProbe.Run(outputPath, directory, RunInSta));
+    return 0;
+}
+
 var tests = new (string Name, Action Run)[]
 {
+    ("性能回归 剪贴板同文与旧规范化逐字等价", CraftLoopChecks.SnapshotComparisonPreservesOriginalTextEquivalence),
+    ("性能回归 显式词缀块边界与候选顺序", ItemParsingChecks.ExplicitBlockBoundariesKeepCandidateOrder),
+    ("性能回归 延后写报告保持停表时间与采样顺序", CraftRunChecks.DelayedReportKeepsStopTimeAndSampleOrder),
+    ("性能回归 清理期间连续撤销只认领最后一次启动", () => WithTempDirectory(CraftAuditFixChecks.WakeCoalescesPendingRequestsDuringCleanup)),
     ("B1 地图模式登记与策略快照兼容旧编号", MapGoalChecks.MapRegistrationAndSnapshotKeepLegacyModeValues),
     ("B1 地图预设策略往返与旧预设默认值", MapGoalChecks.MapPresetRoundTripsStrategiesAndDefaultsLegacy),
     ("B1 地图预设拒绝非法策略字段", MapGoalChecks.MapPresetRejectsInvalidStrategyFields),

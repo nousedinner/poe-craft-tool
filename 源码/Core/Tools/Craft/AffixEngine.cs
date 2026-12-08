@@ -17,37 +17,14 @@ public static partial class AffixEngine
     /// 元数据字段（DEV_GUIDE §66-88 完整列表 + 品质）。只匹配字段名后的冒号，
     /// 不能因正文以“插槽”“物理伤害”等字样开头而吞掉整条词缀。
     /// </summary>
-    private static readonly Regex[] SkipPatterns = new[]
-    {
-        // 简繁中文。只兼容元数据字段的字形，匹配正文保持原文，不自动转换用户规则。
-        @"^稀\s*有\s*度",
-        @"^物品等[级級]",
-        @"^需求",
-        @"^等[级級]",
-        @"^敏捷", @"^力量", @"^智慧",
-        @"^插槽",
-        @"^物理[伤傷]害",
-        @"^火焰，冰霜，[闪閃][电電][伤傷]害",
-        @"^火焰[伤傷]害", @"^冰霜[伤傷]害", @"^[闪閃][电電][伤傷]害",
-        @"^攻[击擊]暴[击擊]率",
-        @"^每秒攻[击擊]次[数數]",
-        @"^出售[获獲]得通[货貨]",
-        @"^品[质質]",
-        // 通货/可堆叠道具的堆叠数量是元数据，不是物品属性。
-        @"^堆[叠疊][数數]量",
-        // 英文
-        @"^Rarity", @"^Item Level", @"^Requirements", @"^Level",
-        @"^Sockets", @"^Quality", @"^Physical Damage", @"^Elemental Damage",
-        @"^Fire Damage", @"^Cold Damage", @"^Lightning Damage",
-        @"^Critical Strike Chance", @"^Attacks per Second",
-        @"^Stack Size",
-    }.Select(pattern => pattern + @"\s*[:：]")
-     // 需求分节可以独占一行；英文旧格式的 Requires / Vendor 值可以直接跟在空格后。
-     .Concat(new[] { @"^需求$", @"^Requires(?:\s|[:：]|$)", @"^Vendor(?:\s|[:：]|$)" })
-     .Select(pattern => new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-     .ToArray();
+    [GeneratedRegex(@"^(?:(?:稀\s*有\s*度|物品等[级級]|需求|等[级級]|敏捷|力量|智慧|插槽|" +
+        @"物理[伤傷]害|火焰，冰霜，[闪閃][电電][伤傷]害|火焰[伤傷]害|冰霜[伤傷]害|[闪閃][电電][伤傷]害|" +
+        @"攻[击擊]暴[击擊]率|每秒攻[击擊]次[数數]|出售[获獲]得通[货貨]|品[质質]|堆[叠疊][数數]量|" +
+        @"Rarity|Item Level|Requirements|Level|Sockets|Quality|Physical Damage|Elemental Damage|" +
+        @"Fire Damage|Cold Damage|Lightning Damage|Critical Strike Chance|Attacks per Second|Stack Size)\s*[:：]|" +
+        @"需求$|(?:Requires|Vendor)(?:\s|[:：]|$))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MetadataField();
 
-    // 首次解析时保存固定表达式，避免35条过滤规则反复挤出静态Regex缓存。
     private static readonly Regex ChineseRarity = new(@"^稀\s*有\s*度\s*[:：]\s*(\S+)");
     private static readonly Regex EnglishRarity = new(@"^Rarity\s*[:：]\s*(\S+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex ItemClassField = new(
@@ -79,7 +56,7 @@ public static partial class AffixEngine
                 ? ItemParseResult.MapClass
                 : itemClass,
         };
-        var lines = text.Split('\n');
+        var lines = text.Split('\n', StringSplitOptions.TrimEntries);
         if (result.IsMap) lines = ExtractMapFields(lines, result);
         return ParseAffixes(lines, result);
     }
@@ -104,7 +81,7 @@ public static partial class AffixEngine
         var rarityLineIndex = -1;
         for (var i = 0; i < rawLines.Length; i++)
         {
-            var rarity = ParseRarity(rawLines[i].Trim());
+            var rarity = ParseRarity(rawLines[i]);
             if (rarity == ItemRarity.Unknown) continue;
             result.Rarity = rarity;
             rarityLineIndex = i;
@@ -130,67 +107,49 @@ public static partial class AffixEngine
             return result;
         }
 
-        var matchLinesByIndex = new Dictionary<int, string>();
-        for (var i = 0; i < rawLines.Length; i++)
+        ParsedItemAffix? current = null;
+        foreach (var line in rawLines)
         {
-            var line = rawLines[i].Trim();
-            if (line.Length == 0 || IsSectionSeparator(line)) continue;
-
-            if (!result.IsMap) ReadStatusMarker(line, result);
-            if (IsSkipped(line) || IsParentheticalNote(line)) continue;
-
-            result.MatchLines.Add(line);
-            matchLinesByIndex[i] = line;
-        }
-
-        // 同一词缀头的分类同时供计数、匹配和通货判定使用。
-        var explicitLineIndices = new HashSet<int>();
-        var explicitCandidatesByStartIndex = new Dictionary<int, ItemMatchCandidate>();
-        for (var i = 0; i < rawLines.Length; i++)
-        {
-            var header = rawLines[i].Trim();
-            if (!StartsAffixHeader(header)) continue;
-            var match = ExplicitAffixHeader.Match(header);
-            result.RecordHeaderLine(match.Success);
-            if (!match.Success) continue;
-            if (match.Groups["prefix"].Success) result.PrefixCount++;
-            else result.SuffixCount++;
-            var affix = new ParsedItemAffix { Header = header, IsFractured = match.Groups["fractured"].Success };
-            result.IsFractured |= affix.IsFractured;
-            explicitLineIndices.Add(i);
-            for (var j = i + 1; j < rawLines.Length; j++)
+            if (line.Length == 0 || IsSectionSeparator(line))
             {
-                var description = rawLines[j].Trim();
-                if (description.Length == 0 || IsSectionSeparator(description) || StartsAffixHeader(description))
-                    break;
-                if (!matchLinesByIndex.TryGetValue(j, out var matchedDescription)) continue;
-                affix.DescriptionLines.Add(matchedDescription);
-                explicitLineIndices.Add(j);
-            }
-            result.ExplicitAffixes.Add(affix);
-            explicitCandidatesByStartIndex[i] = new ItemMatchCandidate
-            {
-                DisplayText = affix.SearchText,
-                SearchText = affix.SearchText,
-                IsExplicitAffix = true,
-            };
-        }
-
-        // 匹配单元保持原始顺序。一个显式词缀的属性头+描述合并为一个候选，
-        // 因此同一词缀不能被同一规则池里的多条规则重复消费。
-        for (var i = 0; i < rawLines.Length; i++)
-        {
-            if (explicitCandidatesByStartIndex.TryGetValue(i, out var affixCandidate))
-            {
-                result.MatchCandidates.Add(affixCandidate);
+                FinishAffix();
                 continue;
             }
-            if (explicitLineIndices.Contains(i)) continue;
-            if (!matchLinesByIndex.TryGetValue(i, out var line)) continue;
-            result.MatchCandidates.Add(new ItemMatchCandidate { DisplayText = line, SearchText = line });
-        }
 
+            if (!result.IsMap) ReadStatusMarker(line, result);
+            if (StartsAffixHeader(line))
+            {
+                FinishAffix();
+                var match = ExplicitAffixHeader.Match(line);
+                result.RecordHeaderLine(match.Success);
+                if (match.Success)
+                {
+                    if (match.Groups["prefix"].Success) result.PrefixCount++;
+                    else result.SuffixCount++;
+                    current = new ParsedItemAffix { Header = line, IsFractured = match.Groups["fractured"].Success };
+                    result.IsFractured |= current.IsFractured;
+                    result.ExplicitAffixes.Add(current);
+                    result.MatchLines.Add(line);
+                    continue;
+                }
+            }
+            if (IsParentheticalNote(line) || ItemClassField.IsMatch(line) || MetadataField().IsMatch(line)) continue;
+            result.MatchLines.Add(line);
+            if (current is null)
+                result.MatchCandidates.Add(new ItemMatchCandidate { DisplayText = line, SearchText = line });
+            else current.DescriptionLines.Add(line);
+        }
+        FinishAffix();
         return result;
+
+        // 一个显式头和后续有效描述共同占一个候选。未知头也结束上一块，自身仍走宽松匹配。
+        void FinishAffix()
+        {
+            if (current is null) return;
+            var text = current.SearchText;
+            result.MatchCandidates.Add(new ItemMatchCandidate { DisplayText = text, SearchText = text, IsExplicitAffix = true });
+            current = null;
+        }
     }
 
     /// <summary>兼容现有调用：返回用于宽松匹配的文本行。</summary>
@@ -208,7 +167,7 @@ public static partial class AffixEngine
         if (rarityLineIndex < 0) return "";
         for (var i = rarityLineIndex + 1; i < rawLines.Length; i++)
         {
-            var line = rawLines[i].Trim();
+            var line = rawLines[i];
             if (line.Length == 0) continue;
             if (IsSectionSeparator(line)) return "";
             return line;
@@ -263,16 +222,6 @@ public static partial class AffixEngine
     private static bool IsParentheticalNote(string line)
         => (line.StartsWith('(') && line.EndsWith(')')) ||
            (line.StartsWith('（') && line.EndsWith('）'));
-
-    private static bool IsSkipped(string line)
-    {
-        if (ItemClassField.IsMatch(line)) return true;
-        foreach (var pattern in SkipPatterns)
-        {
-            if (pattern.IsMatch(line)) return true;
-        }
-        return false;
-    }
 
     /// <summary>
     /// 检查词缀行是否满足规则（对齐 DEV_GUIDE §92-97 + Python check_affixes）：

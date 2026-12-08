@@ -59,8 +59,20 @@ public static class CraftStateSync
     /// </summary>
     public static bool HasItemStateChanged(string baseline, string candidate)
     {
-        if (string.IsNullOrWhiteSpace(candidate)) return false;
-        return !string.Equals(NormalizeItemText(baseline), NormalizeItemText(candidate), StringComparison.Ordinal);
+        var right = candidate.AsSpan().Trim();
+        if (right.IsEmpty) return false;
+        ArgumentNullException.ThrowIfNull(baseline);
+        var left = baseline.AsSpan().Trim();
+        while (true)
+        {
+            var common = left.CommonPrefixLength(right);
+            if (common == left.Length && common == right.Length) return false;
+            // 若公共前缀停在 CR，两侧可能分别是 CR 和 CRLF，须从该 CR 开始消费一次换行。
+            if (common > 0 && left[common - 1] == '\r') common--;
+            left = left[common..];
+            right = right[common..];
+            if (!ConsumeLineBreak(ref left) || !ConsumeLineBreak(ref right)) return true;
+        }
     }
 
     internal static bool CanApplyOperation(CraftCurrencyOperation operation, CraftItemState before)
@@ -156,8 +168,10 @@ public static class CraftStateSync
             => item.ExplicitAffixes.Where(affix => affix.IsFractured).Select(affix => affix.SearchText).Order(StringComparer.Ordinal);
     }
 
-    internal static string NormalizeItemText(string text)
-        => text.Replace("\r\n", "\n", StringComparison.Ordinal)
-               .Replace('\r', '\n')
-               .Trim();
+    private static bool ConsumeLineBreak(ref ReadOnlySpan<char> text)
+    {
+        if (text.IsEmpty || text[0] is not ('\r' or '\n')) return false;
+        text = text[(text.StartsWith("\r\n") ? 2 : 1)..];
+        return true;
+    }
 }

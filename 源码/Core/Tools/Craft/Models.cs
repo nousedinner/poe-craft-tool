@@ -157,7 +157,7 @@ public sealed class ItemParseResult
     public string ItemClass { get; set; } = "";
     internal bool IsMap => ItemClass == MapClass;
     public IReadOnlyDictionary<string, decimal> Properties { get; set; } =
-        new System.Collections.ObjectModel.ReadOnlyDictionary<string, decimal>(new Dictionary<string, decimal>());
+        System.Collections.ObjectModel.ReadOnlyDictionary<string, decimal>.Empty;
     public int? Tier { get; set; }
     public bool IsCorrupted { get; set; }
     public bool IsUnidentified { get; set; }

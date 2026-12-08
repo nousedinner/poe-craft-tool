@@ -2,6 +2,24 @@ using ShiKe.Tools.Craft;
 
 internal static class CraftLoopChecks
 {
+    public static void SnapshotComparisonPreservesOriginalTextEquivalence()
+    {
+        string[] breaks = ["", " ", "\t", "\n", "\r", "\r\n", "\n\r", "\r\r\n", "\n\n", "\u0085", "\u2028"];
+        var texts = breaks.SelectMany(first => breaks.Select(second => $" A{first}B{second}C\u3000"))
+            .Concat(["", "\r\n\t", "内 部", "内部", "a\vb", "a\nb", "\uFEFF 测", "测"]).ToArray();
+        string Normalize(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        foreach (var previous in texts)
+        {
+            var snapshot = new CraftItemSnapshot(previous);
+            var baseline = Normalize(previous);
+            foreach (var candidate in texts)
+            {
+                var expected = !string.IsNullOrWhiteSpace(candidate) && baseline != Normalize(candidate);
+                Equal(expected, snapshot.HasChangedTo(candidate), "同文判定须逐字等价于原换行规范化");
+            }
+        }
+    }
+
     public static void Mode2DecisionMatrixKeepsContracts()
     {
         var rules = Rules();

@@ -4,6 +4,23 @@ using ShiKe.Tools.Craft;
 // 合成完整物品文本包住用户提供的原始词缀；验证读取门禁、解析、匹配和通货判定，不发送输入。
 internal static partial class ItemParsingChecks
 {
+    public static void ExplicitBlockBoundariesKeepCandidateOrder()
+    {
+        string[] lines = ["Item Class: Gloves", "Rarity: Rare", "手套", "--------",
+            "{ Prefix Modifier }", "第一行", "Vendor Price: 物品", "（说明）", "第二行",
+            "｛ 未知类型 ｝", "保留的散行", "{ Suffix Modifier }", "  ", "空行后的散行",
+            "{ 前缀属性 }", "---", "分隔后的散行", "{ 後綴 }", "末尾正文"];
+        var parsed = AffixEngine.ParseItem(string.Join("\r\n", lines));
+        string[] expected = ["手套", "{ Prefix Modifier } 第一行 第二行", "｛ 未知类型 ｝", "保留的散行",
+            "{ Suffix Modifier }", "空行后的散行", "{ 前缀属性 }", "分隔后的散行", "{ 後綴 } 末尾正文"];
+        Require(parsed.MatchCandidates.Select(candidate => candidate.SearchText).SequenceEqual(expected) &&
+                parsed.MatchCandidates.All(candidate => candidate.SearchText == candidate.DisplayText),
+            "未知头、空行、分隔和文件末尾必须各自在原位置结束词缀块");
+        Require(parsed.HeaderLineCount == 5 && parsed.PrefixCount == 2 && parsed.SuffixCount == 2 &&
+                parsed.ExplicitAffixes[0].DescriptionLines.SequenceEqual(new[] { "第一行", "第二行" }),
+            "元数据与括号说明应被跳过，后续有效描述仍归同一个显式头");
+    }
+
     private const string SocketDescription = "插槽中寶石增加 30% 保留效用 — 無法使用的值";
     private const string SocketAffix = """
         { 後綴 "塑者之"(階層: 1)— 寶石 }
